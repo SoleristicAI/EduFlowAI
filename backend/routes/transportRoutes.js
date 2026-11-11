@@ -425,33 +425,40 @@ router.get('/trips/active', protect, async (req, res) => {
     }
 });
 
-// ==========================================================
-// 🔥 BULK STUDENT TRANSPORT ASSIGNMENT ENGINE 🔥
-// ==========================================================
-
 // @route   PUT /api/transport/assign-students
 // @desc    Assign routes and stops to multiple students at once
 router.put('/assign-students', protect, transportAuth, async (req, res) => {
     try {
         const { assignments, routeId } = req.body;
-        // assignments will be an array: [{ studentId, stopName, stopPrice }]
+        // assignments array: [{ studentId, stopName, stopPrice, startDate }]
 
         if (!assignments || assignments.length === 0) {
             return res.status(400).json({ message: "No students selected for assignment." });
         }
 
-        // Saare selected bacchon ko DB mein update kar rahe hain
         for (let assign of assignments) {
-            await User.findByIdAndUpdate(assign.studentId, {
+            const student = await User.findById(assign.studentId);
+            if (!student) continue;
+
+            let updatePayload = {
                 transportRoute: routeId,
                 transportStop: {
                     stopName: assign.stopName,
                     price: assign.stopPrice
-                },
-                // 👇🔥 YE LINE MISSING THI BHAII 🔥👇
-                transportStartDate: new Date() // Naya assign hote hi aaj ki date lock!
-                // 👆👆👆👆👆👆👆👆👆👆👆👆👆👆👆👆
-            });
+                }
+            };
+
+            // 👇🔥 THE MASTER FIX: CUSTOM DATE LOCK 🔥👇
+            if (assign.startDate) {
+                // Agar Admin ne date choose ki hai, toh seedha wahi date daalo!
+                updatePayload.transportStartDate = new Date(assign.startDate);
+            } else if (!student.transportStartDate) {
+                // Agar date choose nahi ki, aur purani bhi nahi thi, toh default aaj ki daalo!
+                updatePayload.transportStartDate = new Date();
+            }
+            // 👆👆👆👆👆👆👆👆👆👆👆👆👆👆👆👆
+
+            await User.findByIdAndUpdate(assign.studentId, updatePayload);
         }
 
         res.json({ message: `${assignments.length} Students successfully assigned to the route! ✅` });

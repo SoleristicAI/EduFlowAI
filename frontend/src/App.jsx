@@ -54,6 +54,7 @@ import DigitalMaterial from './pages/DigitalMaterial';
 import TeacherLiveClass from './pages/teacher/TeacherLiveClass';
 import StudentAttendance from './pages/StudentAttendance';
 import AdminAttendance from './pages/AdminAttendance';
+import UserProfile from './pages/UserProfile';
 import AdminGlobalNotice from './pages/AdminGlobalNotice';
 import ManageUsers from './pages/ManageUsers';
 import AdminEditTimetable from './pages/AdminEditTimetable';
@@ -159,6 +160,12 @@ function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const { isDarkMode, isMatrixActive } = useTheme();
+
+  useEffect(() => {
+      // Ye website se dark mode ka kachra hamesha ke liye hata dega
+      document.documentElement.classList.remove('dark');
+      localStorage.removeItem('theme');
+  }, []);
 
   useEffect(() => {
     const savedUser = localStorage.getItem('user');
@@ -437,13 +444,21 @@ function App() {
     );
   }
 
-  const dashboardPaths = ["/", "/dashboard", "/superadmin/dashboard", "/finance/dashboard", "/transport/dashboard", "/librarian/dashboard"];
+  // useEffect(() => {
+  //     // Ye website se dark mode ka kachra hamesha ke liye hata dega
+  //     document.documentElement.classList.remove('dark');
+  //     localStorage.removeItem('theme');
+  // }, []);
+
+ const dashboardPaths = ["/", "/dashboard", "/superadmin/dashboard", "/finance/dashboard", "/transport/dashboard", "/librarian/dashboard"];
   const isDashboard = dashboardPaths.includes(location.pathname);
 
   return (
-    <div className="min-h-screen relative bg-[#F8FAFC]">
-      {isDarkMode && isMatrixActive && <VisualMatrix />}
-      {isDashboard && (
+    // 🔥 FIX 1: Main div ka background sirf wahi set karo jahan zaroori ho, takki Library/Transport ke apne colors clash na karein. 🔥
+   <div className="relative min-h-screen bg-[#F8FAFC]">
+      
+      {/* Sirf tabhi Navbar dikhao jab user Admin NAHI hai */}
+      {isDashboard && user?.role !== 'admin' && (
         <div className="print:hidden">
           <Navbar
             user={user}
@@ -453,24 +468,30 @@ function App() {
           />
         </div>
       )}
-      <main className={`relative z-0 pb-32 overflow-x-hidden ${isDashboard ? 'pt-20' : 'pt-6'} bg-[#F8FAFC]`}>
+
+     <main className={`relative z-0 overflow-x-hidden ${
+          user?.role === 'admin' 
+          ? 'h-screen w-full' 
+          : (isDashboard ? 'pt-20 pb-32 min-h-screen' : 'pt-6 pb-32 min-h-screen')
+      } bg-[#F8FAFC]`}>
         <Routes>
           {/* Main Dashboard Logic based on Role */}
           <Route path="/" element={
             user.role === 'superadmin' ? <SuperAdminDashboard /> :
-              user.role === 'admin' ? <AdminHome searchQuery={searchQuery} /> :
+              user.role === 'admin' ? <AdminHome searchQuery={searchQuery} onSupportClick={() => setIsTechModalOpen(true)} /> :
                 user.role === 'finance' ? <FinanceDashboard searchQuery={searchQuery} /> :
                   user.role === 'transport_incharge' ? <TransportDashboard /> :
-                    user.role === 'librarian' ? <LibrarianDashboard /> : // 🔥 LIBRARIAN HOME
+                    user.role === 'librarian' ? <LibrarianDashboard /> : 
                       user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
                         <StudentHome user={user} searchQuery={searchQuery} />
           } />
+          
           <Route path="/dashboard" element={
             user.role === 'superadmin' ? <SuperAdminDashboard /> :
-              user.role === 'admin' ? <AdminHome searchQuery={searchQuery} /> :
+              user.role === 'admin' ? <AdminHome searchQuery={searchQuery} onSupportClick={() => setIsTechModalOpen(true)} /> :
                 user.role === 'finance' ? <FinanceDashboard searchQuery={searchQuery} /> :
                   user.role === 'transport_incharge' ? <TransportDashboard /> :
-                    user.role === 'librarian' ? <LibrarianDashboard /> : // 🔥 LIBRARIAN HOME
+                    user.role === 'librarian' ? <LibrarianDashboard /> : 
                       user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
                         <StudentHome user={user} searchQuery={searchQuery} />
           } />
@@ -516,6 +537,7 @@ function App() {
           <Route path="/transport/exemptions" element={<TransportExemptions />} />
           <Route path="/finance/transport-ledger/:id" element={<TransportLedger />} />
           <Route path="/admin/library-setup" element={<LibrarySetup />} />
+          <Route path="/admin/user-profile/:id" element={<UserProfile />} />
 
           {/* 🔥 LIBRARY ROUTE 🔥 */}
           <Route path="/librarian/dashboard" element={<LibrarianDashboard />} />

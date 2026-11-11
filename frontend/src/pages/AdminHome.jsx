@@ -1,338 +1,719 @@
-import React, { useState, useEffect } from 'react';
-import { Users, CreditCard, Megaphone, PlusCircle, Database, X, MessageSquare, UserCheck, Bot, ClipboardCheck, Activity, BarChart3, ClipboardList, Zap, FileText, Download, Calendar, ArrowRight, ShieldCheck,Bus } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+    Users, Bot, Activity, PlusCircle, BarChart3, Megaphone, Headphones, ChevronDown,
+    ClipboardList, Database, UserCheck, Calendar, ClipboardCheck,
+    MessageSquare, Zap, Bus, Search, Bell, Moon, Sun, Plus, School,
+    LayoutDashboard, CheckCircle, User, Settings, LogOut, Image as ImageIcon
+} from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
 import API from '../api';
 import Toast from '../components/Toast';
-import { motion } from 'framer-motion';
 
-const AdminHome = ({ searchQuery }) => {
+const AdminHome = ({ onSupportClick }) => {
     const navigate = useNavigate();
-    const [showTeacherForm, setShowTeacherForm] = useState(false);
-    const [showStudentForm, setShowStudentForm] = useState(false);
-    const [loading, setLoading] = useState(false);
-    const [isFinance, setIsFinance] = useState(false);
+    const location = useLocation();
+
+    // States
+    const [isDarkMode, setIsDarkMode] = useState(false);
+    const [showAddMenu, setShowAddMenu] = useState(false);
+    const [showProfileMenu, setShowProfileMenu] = useState(false);
+    const [searchMenuQuery, setSearchMenuQuery] = useState('');
     const [msg, setMsg] = useState('');
-    const [liveStats, setLiveStats] = useState({ students: 0, teachers: 0, fees: 0 });
-    
-    // Logo State
+    const [globalSearch, setGlobalSearch] = useState('');
+    const [searchResults, setSearchResults] = useState({ students: [], faculty: [], finance: [] });
+    const [isSearching, setIsSearching] = useState(false);
+    const searchRef = useRef(null);
+
+    // Data States
+    const [activeSession, setActiveSession] = useState('Loading...');
+    const [liveStats, setLiveStats] = useState({ students: 0, teachers: 0, staff: 0 });
+
+    // School Logo State
+    const [schoolLogoImg, setSchoolLogoImg] = useState(null);
     const [hasLogo, setHasLogo] = useState(false);
 
+    // Chart States
+    const [chartData, setChartData] = useState({ totalCollected: 0, totalCombined: 0, totalPending: 0, defaulterCount: 0, monthly: [], daily: [] });
+    const [chartFilter, setChartFilter] = useState('monthly'); // 'monthly' ya 'daily'
+    const [isChartFilterOpen, setIsChartFilterOpen] = useState(false);
+    const chartFilterRef = useRef(null);
+    const [showLogoutModal, setShowLogoutModal] = useState(false);
+
+    const currentUser = JSON.parse(localStorage.getItem('user')) || {};
+    const adminName = currentUser.name || 'Admin';
+    const defaultLogoPlaceholder = "https://cdn-icons-png.flaticon.com/512/8074/8074804.png";
+
+    // Refs
+    const addMenuRef = useRef(null);
+    const profileMenuRef = useRef(null);
+
+    // Initial Data & Theme Fetch
     useEffect(() => {
-        checkLogoStatus();
+        const checkTheme = () => {
+            const isDark = localStorage.getItem('theme') === 'dark' ||
+                (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            setIsDarkMode(isDark);
+            if (isDark) {
+                document.documentElement.classList.add('dark');
+            } else {
+                document.documentElement.classList.remove('dark');
+            }
+        };
+        checkTheme();
+
+        const fetchInitData = async () => {
+            try {
+                const { data: sessionData } = await API.get('/users/admin/session-config');
+                setActiveSession(sessionData.activeSession || '2025-2026');
+
+                const { data: statsData } = await API.get('/users/admin/live-stats');
+                setLiveStats({
+                    students: statsData.totalStudents || 0,
+                    teachers: statsData.totalTeachers || 0,
+                    staff: statsData.totalStaff || 0
+                });
+
+                const { data: chartResponse } = await API.get('/fees/admin/dashboard-chart');
+                setChartData({
+                    totalCollected: chartResponse.totalCollected || 0,
+                    totalCombined: chartResponse.totalCombined || 0,
+                    totalPending: chartResponse.totalPending || 0,
+                    defaulterCount: chartResponse.defaulterCount || 0,
+                    monthly: chartResponse.chartMonthly || [],
+                    daily: chartResponse.chartDaily || []
+                });
+
+                const { data: logoData } = await API.get('/school/logo');
+                if (logoData.logo) {
+                    setSchoolLogoImg(logoData.logo);
+                    setHasLogo(true);
+                } else {
+                    setHasLogo(false);
+                }
+            } catch (err) {
+                console.error("Failed to initialize dashboard data", err);
+            }
+        };
+        fetchInitData();
     }, []);
 
-    const checkLogoStatus = async () => {
-        try {
-            const { data } = await API.get('/school/logo');
-            setHasLogo(!!data.logo); 
-        } catch (err) {
-            console.log("Failed to verify institutional logo status.");
+    // Outside click for Dropdowns
+    useEffect(() => {
+        const handleClickOutside = (event) => {
+            if (addMenuRef.current && !addMenuRef.current.contains(event.target)) setShowAddMenu(false);
+            if (profileMenuRef.current && !profileMenuRef.current.contains(event.target)) setShowProfileMenu(false);
+            if (searchRef.current && !searchRef.current.contains(event.target)) setGlobalSearch('');
+            if (chartFilterRef.current && !chartFilterRef.current.contains(event.target)) setIsChartFilterOpen(false);
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, []);
+
+    // Global Search API Call (Debounced)
+    useEffect(() => {
+        if (globalSearch.length < 2) {
+            setSearchResults({ students: [], faculty: [], finance: [] });
+            return;
+        }
+
+        const delayDebounceFn = setTimeout(async () => {
+            setIsSearching(true);
+            try {
+                // Backend endpoint jo sabhi users layega
+                const { data } = await API.get(`/users/search?query=${globalSearch}`);
+
+                // Categorize results based on roles
+                const students = data.filter(u => u.role === 'student');
+                const faculty = data.filter(u => u.role === 'teacher' || u.role === 'staff');
+                const finance = data.filter(u => u.role === 'finance');
+
+                setSearchResults({ students, faculty, finance });
+            } catch (err) {
+                console.error("Search failed");
+            } finally {
+                setIsSearching(false);
+            }
+        }, 500); // 500ms delay taaki har keypress par api call na ho
+
+        return () => clearTimeout(delayDebounceFn);
+    }, [globalSearch]);
+
+    // Theme Toggle Function
+    const toggleTheme = () => {
+        setIsDarkMode((prev) => {
+            const newTheme = !prev;
+            if (newTheme) {
+                document.documentElement.classList.add('dark');
+                localStorage.setItem('theme', 'dark');
+            } else {
+                document.documentElement.classList.remove('dark');
+                localStorage.setItem('theme', 'light');
+            }
+            return newTheme;
+        });
+    };
+
+    const handleLogout = () => {
+        const backup = localStorage.getItem('superadmin_backup');
+        if (backup) {
+            localStorage.setItem('user', backup);
+            localStorage.removeItem('superadmin_backup');
+            window.location.href = '/superadmin/dashboard';
+        } else {
+            localStorage.removeItem('user');
+            window.location.reload();
         }
     };
 
-    useEffect(() => {
-        const fetchLiveStats = async () => {
-            try {
-                const { data } = await API.get('/users/admin/live-stats');
-                setLiveStats({
-                    students: data.totalStudents,
-                    teachers: data.totalTeachers,
-                    fees: data.totalFees
-                });
-            } catch (err) { console.error("Stats Fetch Error", err); }
-        };
-        fetchLiveStats();
-    }, []);
-
-    const [subData, setSubData] = useState(null);
-    const [transactions, setTransactions] = useState([]);
-    const [teacherData, setTeacherData] = useState({
-        name: '', email: '', password: '', subjects: '', assignedClass: '',
-        fatherName: '', motherName: '', dob: '', gender: 'Male', religion: '',
-        phone: '', address: { pincode: '', district: '', state: '', fullAddress: '' }
-    });
-
-    const [studentData, setStudentData] = useState({
-        name: '', email: '', password: '', grade: '',
-        fatherName: '', motherName: '', dob: '', gender: 'Male', religion: '', admissionNo: '',
-        phone: '', address: { pincode: '', district: '', state: '', fullAddress: '' }
-    });
-
-    useEffect(() => {
-        const fetchData = async () => {
-            try {
-                const { data: sub } = await API.get('/school/subscription-status');
-                setSubData(sub.subscription);
-                const { data: txs } = await API.get('/school/transactions');
-                setTransactions(txs);
-            } catch (err) { console.error("Data Fetch Error", err); }
-        };
-        fetchData();
-    }, []);
-
-    const downloadInvoice = async (txId, txNumber) => {
-        try {
-            const response = await API.get(`/school/invoice/${txId}`, { responseType: 'blob' });
-            const url = window.URL.createObjectURL(new Blob([response.data]));
-            const link = document.createElement('a');
-            link.href = url;
-            link.setAttribute('download', `Invoice-${txNumber}.pdf`);
-            document.body.appendChild(link);
-            link.click();
-        } catch (err) { alert("Could not download invoice."); }
-    };
-
-    const handleAdvancePayment = async () => {
-        if (!window.confirm("Confirm Advance Payment for next month?")) return;
-        setLoading(true);
-        try {
-            const { data } = await API.post('/school/pay-advance');
-            setMsg(data.message);
-            setSubData(data.subscription);
-            const { data: updatedTxs } = await API.get('/school/transactions');
-            setTransactions(updatedTxs);
-        } catch (err) { alert("Payment Gateway Simulated."); }
-        finally { setLoading(false); }
-    };
-
-    const handleAddTeacher = async (e) => {
-        e.preventDefault();
-        setLoading(true);
-        try {
-            const currentUser = JSON.parse(localStorage.getItem('user'));
-            const sId = currentUser?.schoolId;
-
-            const processedData = {
-                ...teacherData,
-                role: isFinance ? 'finance' : 'teacher',
-                schoolId: sId,
-                assignedClass: isFinance ? null : (teacherData.assignedClass?.trim().toUpperCase() || null),
-                subjects: isFinance ? [] : (teacherData.subjects ? teacherData.subjects.split(',').map(s => s.trim()) : [])
-            };
-
-            const { data } = await API.post('/auth/register', processedData);
-            setMsg(`${isFinance ? 'Finance personnel' : 'Faculty node'} active: Emp id ${data.generatedId} ⚡`);
-            setShowTeacherForm(false);
-            setIsFinance(false);
-            setTeacherData({
-                name: '', email: '', password: '', subjects: '', assignedClass: '',
-                fatherName: '', motherName: '', dob: '', gender: 'Male', religion: '',
-                phone: '', address: { pincode: '', district: '', state: '', fullAddress: '' }
-            });
-        } catch (err) { alert(err.response?.data?.message || "Error adding teacher"); } finally { setLoading(false); }
-    };
-
-    const handleAddStudent = async (e) => {
-        e.preventDefault();
-        setLoading(true);
-        try {
-            const currentUser = JSON.parse(localStorage.getItem('user'));
-            const sId = currentUser?.schoolId;
-
-            const processedData = {
-                ...studentData,
-                role: 'student',
-                schoolId: sId,
-                address: {
-                    pincode: studentData.address.pincode,
-                    district: studentData.address.district,
-                    state: studentData.address.state,
-                    fullAddress: studentData.address.fullAddress
-                }
-            };
-
-            const { data } = await API.post('/auth/register', processedData);
-            setMsg(`Student enrolled: Id ${data.generatedId} ⚡`);
-            setShowStudentForm(false);
-            setStudentData({
-                name: '', email: '', password: '', grade: '',
-                fatherName: '', motherName: '', dob: '', gender: 'Male', religion: '', admissionNo: '',
-                phone: '', address: { pincode: '', district: '', state: '', fullAddress: '' }
-            });
-        } catch (err) { alert(err.response?.data?.message || "Error adding student"); } finally { setLoading(false); }
-    };
-
-    // 🔥 Premium Grid Stats Array (Updated for separate cards) 🔥
-    const adminStats = [
-        {
-            label: 'Total students',
-            value: liveStats.students.toLocaleString(),
-            icon: <Users size={28} />,
-            bg: 'bg-emerald-50',
-            text: 'text-emerald-500'
-        },
-        {
-            label: 'Total teachers',
-            value: liveStats.teachers.toLocaleString(),
-            icon: <Bot size={28} />,
-            bg: 'bg-violet-50',
-            text: 'text-violet-500'
-        },
-        {
-            label: 'Fees collected',
-            value: `₹${liveStats.fees >= 100000 ? (liveStats.fees / 100000).toFixed(1) + 'L' : liveStats.fees.toLocaleString()}`,
-            icon: <Activity size={28} />,
-            bg: 'bg-blue-50',
-            text: 'text-[#42A5F5]'
-        },
-    ];
-
-    const currentUser = JSON.parse(localStorage.getItem('user'));
-    
-    // 🔥 FEATURE ACCESS CHECKS 🔥
-    const hasStandardFeatures = currentUser?.schoolData?.hasStandardFeatures !== false; // Undefined/true = ON, False = OFF
+    // --- MODULE LOGIC (SIDEBAR) ---
+    const hasStandardFeatures = currentUser?.schoolData?.hasStandardFeatures !== false;
     const hasTransportAccess = currentUser?.schoolData?.hasTransportFeature || false;
     const hasLibraryAccess = currentUser?.schoolData?.hasLibraryFeature || false;
 
-    // 1. BASE MODULE (Hamesha dikhega)
-    let managementModules = [
-        { id: 'add-student', title: 'Classes & Students', btnText: 'Manage Students', icon: <PlusCircle size={24} />, desc: 'Enroll new students', iconBg: 'bg-blue-50 text-blue-500', btnColor: 'bg-blue-500 hover:bg-blue-600 shadow-blue-200' },
+    let sidebarModules = [
+        { id: 'dashboard', title: 'Dashboard', route: '/admin/dashboard', icon: <LayoutDashboard size={20} /> },
+        { id: 'add-student', title: 'Classes & Students', route: '/admin/add-student', icon: <PlusCircle size={20} /> },
     ];
 
-    // 2. CORE ERP MODULES (Sirf tab dikhenge jab SuperAdmin ne ON kiya ho)
     if (hasStandardFeatures) {
-        managementModules.push(
-            { id: 'add-staff', title: 'Manage staff', btnText: 'Manage Teachers', icon: <Users size={24} />, desc: 'Assign roles & classes', iconBg: 'bg-indigo-50 text-indigo-500', btnColor: 'bg-indigo-500 hover:bg-indigo-600 shadow-indigo-200' },
-            { id: 'attendance-report', title: 'Performance', btnText: 'View Reports', icon: <BarChart3 size={24} />, desc: 'Class wise performance', iconBg: 'bg-cyan-50 text-cyan-500', btnColor: 'bg-cyan-500 hover:bg-cyan-600 shadow-cyan-200' },
-            { id: 'notice', title: 'Publish notice', btnText: 'Send Notice', icon: <Megaphone size={24} />, desc: 'Send notice to all', iconBg: 'bg-orange-50 text-orange-500', btnColor: 'bg-orange-500 hover:bg-orange-600 shadow-orange-200' },
-            { id: 'notice-feed', title: 'Notice archive', btnText: 'View Archive', icon: <ClipboardList size={24} />, desc: 'Manage & delete notices', iconBg: 'bg-red-50 text-red-500', btnColor: 'bg-red-500 hover:bg-red-600 shadow-red-200' },
-            { id: 'timetable', title: 'Timetable', btnText: 'Manage Matrix', icon: <Database size={24} />, desc: 'Schedule all classes', iconBg: 'bg-blue-50 text-[#42A5F5]', btnColor: 'bg-[#42A5F5] hover:bg-blue-600 shadow-blue-200' },
-            { id: 'edit-timetable', title: 'Edit timetable', btnText: 'Edit Timetable', icon: <Database size={24} />, desc: 'Modify existing schedules', iconBg: 'bg-rose-50 text-rose-500', btnColor: 'bg-rose-500 hover:bg-rose-600 shadow-rose-200' },
-            { id: 'faculty-tracking', title: 'Faculty schedule', btnText: 'Track Faculty', icon: <UserCheck size={24} />, desc: "View Teacher Schedules", iconBg: 'bg-emerald-50 text-emerald-500', btnColor: 'bg-emerald-500 hover:bg-emerald-600 shadow-emerald-200' },
-            { id: 'datesheet-engine', title: 'Datesheet Engine', btnText: 'Create Exams', icon: <Calendar size={24} />, desc: 'Exam scheduler', iconBg: 'bg-violet-50 text-violet-500', btnColor: 'bg-violet-500 hover:bg-violet-600 shadow-violet-200' },
-            { id: 'admit-card', title: 'Admit Cards', btnText: 'Issue Cards', icon: <ClipboardCheck size={24} />, desc: 'Exam hall tickets', iconBg: 'bg-indigo-50 text-indigo-500', btnColor: 'bg-indigo-500 hover:bg-indigo-600 shadow-indigo-200' },
-            { id: 'academic-calendar', title: 'Academic Calendar', btnText: 'View Calendar', icon: <Calendar size={24} />, desc: 'Manage holidays, exams & PTMs', iconBg: 'bg-rose-50 text-rose-500', btnColor: 'bg-rose-500 hover:bg-rose-600 shadow-rose-200' },
-            { id: 'feedback-engine', title: 'Feedback Engine', btnText: 'View Feedback', icon: <MessageSquare size={24} />, desc: 'Request teacher evaluations', iconBg: 'bg-teal-50 text-teal-500', btnColor: 'bg-teal-500 hover:bg-teal-600 shadow-teal-200' },
-            { id: 'manage-users', title: 'User Management', btnText: 'Manage Users', icon: <Users size={24} />, desc: 'Edit or Delete personnel', iconBg: 'bg-blue-50 text-[#42A5F5]', btnColor: 'bg-[#42A5F5] hover:bg-blue-600 shadow-blue-200' },
-            { id: 'session-upgrade', title: 'Session upgrade', btnText: 'Upgrade Now', icon: <Zap size={24} />, desc: 'Promote students to next class', iconBg: 'bg-emerald-50 text-emerald-500', btnColor: 'bg-emerald-500 hover:bg-emerald-600 shadow-emerald-200' }
+        sidebarModules.push(
+            { id: 'add-staff', title: 'Manage Staff', route: '/admin/add-teacher', icon: <Users size={20} /> },
+            { id: 'attendance-report', title: 'Performance Reports', route: '/admin/attendance-report', icon: <BarChart3 size={20} /> },
+            { id: 'notice', title: 'Publish Notice', route: '/admin/global-notice', icon: <Megaphone size={20} /> },
+            { id: 'notice-feed', title: 'Notice Archive', route: '/notice-feed', icon: <ClipboardList size={20} /> },
+            { id: 'timetable', title: 'Timetable Matrix', route: '/admin/timetable', icon: <Database size={20} /> },
+            { id: 'edit-timetable', title: 'Edit Timetable', route: '/admin/edit-timetable', icon: <Database size={20} /> },
+            { id: 'faculty-tracking', title: 'Faculty Schedule', route: '/admin/faculty-tracking', icon: <UserCheck size={20} /> },
+            { id: 'datesheet-engine', title: 'Datesheet Engine', route: '/admin/datesheet', icon: <Calendar size={20} /> },
+            { id: 'admit-card', title: 'Admit Cards', route: '/admin/admit-card', icon: <ClipboardCheck size={20} /> },
+            { id: 'academic-calendar', title: 'Academic Calendar', route: '/admin/academic-calendar', icon: <Calendar size={20} /> },
+            { id: 'feedback-engine', title: 'Feedback Engine', route: '/admin/feedback', icon: <MessageSquare size={20} /> },
+            { id: 'manage-users', title: 'User Management', route: '/admin/manage-users', icon: <Users size={20} /> },
+            { id: 'session-upgrade', title: 'Session Upgrade', route: '/admin/session-upgrade', icon: <Zap size={20} /> }
         );
     }
 
-    // 3. PREMIUM MODULES (Individual checks)
     if (hasTransportAccess) {
-        managementModules.push({
-            id: 'transport-setup', title: 'Transport Fleet', btnText: 'Manage Transport', icon: <Bus size={24} />, desc: 'Assign Incharge & Buses', iconBg: 'bg-amber-50 text-amber-500', btnColor: 'bg-amber-500 hover:bg-amber-600 shadow-amber-200'
-        });
+        sidebarModules.push({ id: 'transport-setup', title: 'Transport Fleet', route: '/admin/transport-setup', icon: <Bus size={20} /> });
     }
 
     if (hasLibraryAccess) {
-        managementModules.push({
-            id: 'library-setup', title: 'Digital Library', btnText: 'Manage Library', icon: <Database size={24} />, desc: 'Assign Librarian & Books', iconBg: 'bg-indigo-50 text-indigo-500', btnColor: 'bg-indigo-500 hover:bg-indigo-600 shadow-indigo-200'
-        });
+        sidebarModules.push({ id: 'library-setup', title: 'Digital Library', route: '/admin/library-setup', icon: <Database size={20} /> });
     }
 
+    const filteredSidebar = sidebarModules.filter(m => m.title.toLowerCase().includes(searchMenuQuery.toLowerCase()));
+
     return (
-        // EXACT TOP MARGIN AS YOUR ORIGINAL CODE
-        <div className="px-5 -mt-17 space-y-6 relative z-10 font-sans italic">
+        <div className="flex h-screen bg-slate-50 dark:bg-[#0F172A] font-sans transition-colors duration-300">
 
-            {/* --- PREMIUM STATS CARDS (Matching Image Style) --- */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                {adminStats.map((stat, i) => (
-                    <motion.div 
-                        initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }}
-                        key={i} 
-                        className="bg-white rounded-[2rem] p-6 shadow-sm hover:shadow-md border border-slate-100 flex items-center gap-6 transition-all"
-                    >
-                        <div className={`w-16 h-16 rounded-full flex items-center justify-center ${stat.bg} ${stat.text}`}>
-                            {stat.icon}
-                        </div>
-                        <div>
-                            <p className="text-[12px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">
-                                {stat.label}
-                            </p>
-                            <p className="text-3xl font-black text-slate-800 tracking-tighter">
-                                {stat.value}
-                            </p>
-                        </div>
-                    </motion.div>
-                ))}
-            </div>
-
-            {/* --- DYNAMIC SCHOOL LOGO MANAGER BUTTON --- */}
-            <div className="flex justify-center mt-2 mb-4">
-                <button
-                    onClick={() => navigate('/admin/school-logo')}
-                    className={`border-2 px-8 py-3 rounded-full font-black uppercase tracking-widest text-[13px] shadow-sm active:scale-95 transition-all flex items-center gap-3 ${hasLogo
-                        ? 'bg-emerald-50/60 border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-400 hover:shadow-emerald-100'
-                        : 'bg-red-50/60 border-red-200 text-red-600 hover:bg-red-50 hover:border-red-400 hover:shadow-red-100'
-                        }`}
-                >
-                    <span className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${hasLogo ? 'bg-emerald-100 text-emerald-600' : 'bg-red-100 text-red-500'}`}>
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                            <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
-                            <circle cx="9" cy="9" r="2" />
-                            <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-                        </svg>
+            {/* ==================== LEFT SIDEBAR ==================== */}
+            <aside className="w-64 bg-white dark:bg-[#1E293B] border-r border-slate-200 dark:border-slate-800 flex flex-col hidden lg:flex shrink-0 transition-colors duration-300">
+                <div className="h-20 flex items-center px-6 border-b border-slate-200 dark:border-slate-800 shrink-0">
+                    <span className="text-2xl font-black italic text-slate-800 dark:text-white flex items-center gap-2">
+                        <School size={28} className="text-[#42A5F5]" /> EduFlowAI
                     </span>
-                    <span>{hasLogo ? 'School Logo Verified' : 'Upload School Logo'}</span>
-                </button>
-            </div>
+                </div>
 
-            {/* --- PREMIUM MODULES GRID (Matched with Photo) --- */}
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5">
-                {managementModules
-                    .filter(m => m.title.toLowerCase().includes(searchQuery?.toLowerCase() || ''))
-                    .map((m, i) => (
-                        <motion.div 
-                            initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.03 }}
-                            key={i} 
-                            onClick={() => {
-                                if (m.id === 'manage-users') navigate('/admin/manage-users');
-                                if (m.id === 'add-student') navigate('/admin/add-student');
-                                if (m.id === 'add-staff') navigate('/admin/add-teacher');
-                                if (m.id === 'timetable') navigate('/admin/timetable');
-                                if (m.id === 'faculty-tracking') navigate('/admin/faculty-tracking');
-                                if (m.id === 'fees') navigate('/admin/fees');
-                                if (m.id === 'attendance-report') navigate('/admin/attendance-report');
-                                if (m.id === 'notice') navigate('/admin/global-notice');
-                                if (m.id === 'notice-feed') navigate('/notice-feed');
-                                if (m.id === 'edit-timetable') navigate('/admin/edit-timetable');
-                                if (m.id === 'datesheet-engine') navigate('/admin/datesheet');
-                                if (m.id === 'admit-card') navigate('/admin/admit-card');
-                                if (m.id === 'academic-calendar') navigate('/admin/academic-calendar');
-                                if (m.id === 'feedback-engine') navigate('/admin/feedback');
-                                if (m.id === 'session-upgrade') navigate('/admin/session-upgrade');
-                                if (m.id === 'transport-setup') navigate('/admin/transport-setup');
-                                if (m.id === 'library-setup') navigate('/admin/library-setup');
-                            }} 
-                            className="bg-white rounded-[2rem] p-5 border border-slate-100 flex flex-col items-center text-center cursor-pointer group shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300"
-                        >
-                            {/* Circular Icon */}
-                            <div className={`w-16 h-16 rounded-full flex items-center justify-center mb-4 transition-transform group-hover:scale-110 ${m.iconBg}`}>
-                                {m.icon}
-                            </div>
-                            
-                            {/* Title & Desc */}
-                            <h4 className="font-black text-slate-800 text-[16px] leading-tight italic tracking-tight mb-2">
-                                {m.title}
-                            </h4>
-                            <p className="text-[12px] text-slate-400 font-bold italic tracking-tighter leading-snug flex-grow mb-5">
-                                {m.desc}
-                            </p>
-
-                            {/* Full Width Colored Button */}
-                            <div className={`w-full py-3 rounded-xl text-white font-black text-[12px] uppercase tracking-widest shadow-md transition-all ${m.btnColor}`}>
-                                {m.btnText}
-                            </div>
-                        </motion.div>
-                    ))}
-            </div>
-
-            {/* --- EXACT SAME SYSTEM STATUS FOOTER (NO EXTRA SPACE AT BOTTOM) --- */}
-            <div className="bg-slate-800 rounded-[3rem] p-8 text-white shadow-2xl relative overflow-hidden">
-                <div className="relative z-10 flex items-center justify-between">
-                    <div>
-                        <div className="flex items-center gap-3 mb-2">
-                            <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></div>
-                            <h3 className="font-black text-[16px] uppercase italic tracking-tighter">System: Sovereign</h3>
-                        </div>
-                        <p className="text-[12px] text-white/40 font-black uppercase tracking-widest italic">Encrypted admin session active</p>
-                    </div>
-                    <div className="p-4 bg-white/5 rounded-3xl backdrop-blur-md border border-white/10">
-                        <Activity className="text-[#42A5F5] animate-pulse" size={32} />
+                <div className="p-4 shrink-0">
+                    <div className="relative group">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#42A5F5] transition-colors" size={16} />
+                        <input
+                            type="text"
+                            placeholder="Search menu..."
+                            value={searchMenuQuery}
+                            onChange={(e) => setSearchMenuQuery(e.target.value)}
+                            className="w-full pl-9 pr-4 py-3 bg-slate-100 dark:bg-[#0F172A] rounded-xl text-sm font-bold text-slate-700 dark:text-slate-200 outline-none border border-transparent focus:border-[#42A5F5] transition-all"
+                        />
                     </div>
                 </div>
-            </div>
+
+                <div className="flex-1 overflow-y-auto custom-scrollbar px-3 pb-4">
+                    <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-3 mb-2 mt-2">Main Modules</div>
+                    {filteredSidebar.map((module) => {
+                        const isActive = location.pathname === module.route || (module.id === 'dashboard' && location.pathname === '/admin');
+                        return (
+                            <button
+                                key={module.id}
+                                onClick={() => navigate(module.route)}
+                                className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl mb-1 text-sm font-bold transition-all active:scale-95 ${isActive
+                                    ? 'bg-blue-50 dark:bg-[#42A5F5]/10 text-[#42A5F5]'
+                                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                                    }`}
+                            >
+                                {module.icon}
+                                <span className="truncate">{module.title}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+            </aside>
+
+            {/* ==================== MAIN CONTENT AREA ==================== */}
+            <main className="flex-1 flex flex-col h-screen overflow-hidden">
+
+                {/* --- TOP NAVBAR --- */}
+                <header className="h-20 bg-white dark:bg-[#1E293B] border-b border-slate-200 dark:border-slate-800 flex items-center justify-between px-6 shrink-0 transition-colors duration-300 relative z-30">
+
+                    {/* 🔥 LIVE GLOBAL SEARCH BAR (Input + Dropdown Dono) 🔥 */}
+                    <div className="relative w-64 md:w-96 hidden sm:block group" ref={searchRef}>
+                        <Search className={`absolute left-4 top-1/2 -translate-y-1/2 transition-colors z-10 ${globalSearch ? 'text-[#42A5F5]' : 'text-slate-400'}`} size={16} />
+
+                        {/* THE ACTUAL SEARCH INPUT */}
+                        <input
+                            type="text"
+                            placeholder="Search students or staff..."
+                            value={globalSearch}
+                            onChange={(e) => setGlobalSearch(e.target.value)}
+                            className="w-full pl-10 pr-10 py-2.5 bg-slate-100 dark:bg-[#0F172A] rounded-full text-sm font-bold text-slate-700 dark:text-slate-200 outline-none border border-transparent focus:border-[#42A5F5] transition-all relative z-0"
+                        />
+                        {isSearching && <div className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 border-2 border-slate-300 border-t-[#42A5F5] rounded-full animate-spin"></div>}
+
+                        {/* SEARCH DROPDOWN */}
+                        <AnimatePresence>
+                            {globalSearch.length >= 2 && (
+                                <motion.div
+                                    initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                                    className="absolute left-0 top-12 w-[120%] bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 shadow-2xl rounded-2xl overflow-hidden z-50 max-h-[400px] overflow-y-auto custom-scrollbar"
+                                >
+                                    {/* AGAR SEARCHING CHAL RAHI HAI */}
+                                    {isSearching && (
+                                        <div className="p-6 text-center text-[#42A5F5] font-black uppercase tracking-widest text-xs italic">
+                                            Scanning Database...
+                                        </div>
+                                    )}
+
+                                    {/* AGAR KOI MATCH NAHI MILA */}
+                                    {!isSearching && searchResults.students.length === 0 && searchResults.faculty.length === 0 && searchResults.finance.length === 0 && (
+                                        <div className="p-8 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
+                                            <div className="w-12 h-12 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center">
+                                                <Search size={20} className="text-slate-300 dark:text-slate-600" />
+                                            </div>
+                                            <div>
+                                                <p className="font-black text-slate-600 dark:text-slate-300 text-sm">No User Found</p>
+                                                <p className="text-[10px] font-bold uppercase tracking-widest mt-1">Try another name or ID</p>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* STUDENTS SECTION */}
+                                    {!isSearching && searchResults.students.length > 0 && (
+                                        <div className="mb-2">
+                                            <div className="px-4 py-2 bg-slate-50 dark:bg-slate-800/50 text-[10px] font-black text-slate-400 uppercase tracking-widest sticky top-0 backdrop-blur-md">Students</div>
+                                            {searchResults.students.map(s => (
+                                                <div key={s._id} onClick={() => { setGlobalSearch(''); navigate(`/admin/user-profile/${s._id}`); }} className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 cursor-pointer hover:bg-blue-50 dark:hover:bg-[#42A5F5]/10 transition-colors">
+                                                    <p className="text-[13px] font-bold text-slate-800 dark:text-slate-200">{s.name} • Class: {s.grade} • Adm: {s.admissionNo}</p>
+                                                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-1">Enroll: {s.enrollmentNo}</p>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {/* FACULTY SECTION */}
+                                    {!isSearching && searchResults.faculty.length > 0 && (
+                                        <div className="mb-2">
+                                            <div className="px-4 py-2 bg-slate-50 dark:bg-slate-800/50 text-[10px] font-black text-slate-400 uppercase tracking-widest sticky top-0 backdrop-blur-md">Faculty / Staff</div>
+                                            {searchResults.faculty.map(f => (
+                                                <div key={f._id} onClick={() => { setGlobalSearch(''); navigate(`/admin/user-profile/${f._id}`); }} className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 cursor-pointer hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition-colors">
+                                                    <p className="text-[13px] font-bold text-slate-800 dark:text-slate-200">{f.name} • EMP ID: {f.employeeId || f.enrollmentNo || 'N/A'}</p>
+                                                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-1">Dept: {f.role} {f.assignedClass ? `• Class Tr: ${f.assignedClass}` : ''}</p>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {/* FINANCE SECTION */}
+                                    {!isSearching && searchResults.finance.length > 0 && (
+                                        <div>
+                                            <div className="px-4 py-2 bg-slate-50 dark:bg-slate-800/50 text-[10px] font-black text-slate-400 uppercase tracking-widest sticky top-0 backdrop-blur-md">Finance Admin</div>
+                                            {searchResults.finance.map(fin => (
+                                                <div key={fin._id} onClick={() => { setGlobalSearch(''); navigate(`/admin/user-profile/${fin._id}`); }} className="px-4 py-3 cursor-pointer hover:bg-amber-50 dark:hover:bg-amber-500/10 transition-colors">
+                                                    <p className="text-[13px] font-bold text-slate-800 dark:text-slate-200">{fin.name} • EMP ID: {fin.employeeId || fin.enrollmentNo || 'N/A'}</p>
+                                                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-1">Role: Accountant</p>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+                    </div>
+
+                    <div className="flex items-center gap-3 ml-auto">
+                        <div className="hidden md:flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-full backdrop-blur-md">
+                            <Calendar size={14} className="text-slate-500 dark:text-slate-400" />
+                            <span className="text-xs font-black text-slate-600 dark:text-slate-300 tracking-wider uppercase">Session: {activeSession}</span>
+                        </div>
+
+                        {/* ADD NEW DROPDOWN */}
+                        <div className="relative" ref={addMenuRef}>
+                            <motion.button
+                                whileTap={{ scale: 0.9 }}
+                                onClick={() => setShowAddMenu(!showAddMenu)}
+                                className="w-10 h-10 flex items-center justify-center bg-blue-50 dark:bg-[#42A5F5]/20 border border-blue-100 dark:border-[#42A5F5]/30 text-[#42A5F5] rounded-xl hover:bg-blue-100 transition-colors"
+                            >
+                                <Plus size={20} />
+                            </motion.button>
+
+                            <AnimatePresence>
+                                {showAddMenu && (
+                                    <motion.div
+                                        initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                                        exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                                        className="absolute right-0 top-14 w-64 bg-white dark:bg-[#1E293B] border border-slate-100 dark:border-slate-700 rounded-2xl shadow-xl p-4 z-50"
+                                    >
+                                        <p className="text-xs font-black text-slate-400 mb-3 tracking-widest uppercase">Add New Record</p>
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div onClick={() => { navigate('/admin/add-student'); setShowAddMenu(false); }} className="flex flex-col items-center p-3 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer border border-slate-100 dark:border-slate-700 transition-all">
+                                                <div className="w-10 h-10 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center mb-2"><Users size={20} /></div>
+                                                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Students</span>
+                                            </div>
+                                            <div onClick={() => { navigate('/admin/add-teacher'); setShowAddMenu(false); }} className="flex flex-col items-center p-3 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer border border-slate-100 dark:border-slate-700 transition-all">
+                                                <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mb-2"><Bot size={20} /></div>
+                                                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Teachers</span>
+                                            </div>
+                                            {/* <div onClick={() => { navigate('/admin/add-staff'); setShowAddMenu(false); }} className="flex flex-col items-center p-3 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer border border-slate-100 dark:border-slate-700 transition-all">
+                                                <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mb-2"><UserCheck size={20} /></div>
+                                                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Staffs</span>
+                                            </div> */}
+                                            {/* <div onClick={() => { navigate('/admin/fees'); setShowAddMenu(false); }} className="flex flex-col items-center p-3 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer border border-slate-100 dark:border-slate-700 transition-all">
+                                                <div className="w-10 h-10 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center mb-2"><Activity size={20} /></div>
+                                                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Fee Heads</span>
+                                            </div> */}
+                                        </div>
+                                    </motion.div>
+                                )}
+                            </AnimatePresence>
+                        </div>
+
+                        {/* Theme Toggle Button
+                        <motion.button
+                            whileTap={{ scale: 0.9 }}
+                            onClick={toggleTheme}
+                            className="w-10 h-10 flex items-center justify-center bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10 rounded-xl backdrop-blur-md transition-all"
+                        >
+                            {isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
+                        </motion.button> */}
+
+                        {/* 🔥 NAYA HEADPHONES BUTTON 🔥 */}
+                        <motion.button
+                            whileTap={{ scale: 0.9 }}
+                            onClick={onSupportClick}
+                            className="w-10 h-10 flex items-center justify-center bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10 rounded-xl backdrop-blur-md transition-all"
+                        >
+                            <Headphones size={18} />
+                        </motion.button>
+
+                        {/* 🔥 BELL BUTTON MAIN NAVIGATION ADD KIYA 🔥 */}
+                        <motion.button
+                            whileTap={{ scale: 0.9 }}
+                            onClick={() => navigate('/notice-feed')}
+                            className="w-10 h-10 flex items-center justify-center bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10 rounded-xl backdrop-blur-md transition-all relative"
+                        >
+                            <Bell size={18} />
+                            <span className="absolute top-2 right-2 w-2 h-2 bg-red-500 rounded-full animate-pulse border border-white dark:border-slate-800"></span>
+                        </motion.button>
+
+                        {/* PROFILE MENU DROPDOWN */}
+                        <div className="relative" ref={profileMenuRef}>
+                            <motion.div
+                                whileTap={{ scale: 0.95 }}
+                                onClick={() => setShowProfileMenu(!showProfileMenu)}
+                                className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 p-1 flex items-center justify-center overflow-hidden border-2 border-slate-300 dark:border-slate-600 cursor-pointer hover:border-[#42A5F5] dark:hover:border-[#42A5F5] transition-colors shadow-sm"
+                            >
+                                <img src={schoolLogoImg || defaultLogoPlaceholder} alt="School Logo" className="w-full h-full object-contain" />
+                            </motion.div>
+
+                            <AnimatePresence>
+                                {showProfileMenu && (
+                                    <motion.div
+                                        initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                                        exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                                        className="absolute right-0 top-14 w-56 bg-white dark:bg-[#1E293B] border border-slate-100 dark:border-slate-700 rounded-2xl shadow-xl py-2 z-50"
+                                    >
+                                        <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 mb-2">
+                                            <p className="text-sm font-black text-slate-800 dark:text-white truncate capitalize">{adminName}</p>
+                                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{currentUser?.role || 'Administrator'}</p>
+                                        </div>
+
+                                        <div className="px-2 space-y-1">
+                                            {/* My Account (Navigates to /my-account) */}
+                                            <button onClick={() => { navigate('/my-account'); setShowProfileMenu(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-50 transition-colors text-left">
+                                                <User size={16} className="text-slate-400" /> My Account
+                                            </button>
+
+                                            {/* Settings (Navigates to /settings) */}
+                                            <button onClick={() => { navigate('/settings'); setShowProfileMenu(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-50 transition-colors text-left">
+                                                <Settings size={16} className="text-slate-400" /> Settings
+                                            </button>
+
+                                            <div className="h-px bg-slate-100 my-2 mx-2"></div>
+
+                                            {/* Logout */}
+                                            <button onClick={() => { setShowLogoutModal(true); setShowProfileMenu(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-black text-red-500 hover:bg-red-50 transition-colors text-left tracking-wide">
+                                                <LogOut size={16} /> Logout
+                                            </button>
+                                        </div>
+                                    </motion.div>
+                                )}
+                            </AnimatePresence>
+                        </div>
+                    </div>
+                </header>
+
+                {/* --- DASHBOARD CONTENT --- */}
+                <div className="flex-1 overflow-y-auto custom-scrollbar p-6 lg:p-8">
+
+                    {/* 🔥 YAHAN ADD KIYA HAI "UPDATE LOGO" BUTTON 🔥 */}
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
+                        <div>
+                            <h1 className="text-2xl font-black text-slate-800 dark:text-white">Admin Dashboard</h1>
+                            <p className="text-sm font-bold text-slate-500">Dashboard / Admin Dashboard</p>
+                        </div>
+                        <div className="flex flex-wrap gap-3">
+                            <button onClick={() => navigate('/admin/add-student')} className="bg-[#42A5F5] hover:bg-blue-600 text-white px-5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] shadow-lg shadow-blue-500/30 active:scale-95 transition-all flex items-center gap-2">
+                                <PlusCircle size={16} /> Add New Student
+                            </button>
+
+                            {/* NEW DEDICATED LOGO BUTTON */}
+                            <button onClick={() => navigate('/admin/school-logo')} className="bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 px-5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] transition-all active:scale-95 border border-slate-200 dark:border-slate-700 flex items-center gap-2 shadow-sm">
+                                <ImageIcon size={16} className={hasLogo ? "text-emerald-500" : "text-red-500"} />
+                                {hasLogo ? 'Update Logo' : 'Upload Logo'}
+                            </button>
+
+                            <button onClick={() => navigate('/admin/fees')} className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-white text-slate-700 px-5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] transition-all active:scale-95 border border-slate-200 dark:border-slate-700">
+                                Fees Details
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* THE WELCOME BANNER */}
+                    <div className="bg-[#1E293B] rounded-[2.5rem] p-8 md:p-12 text-white relative overflow-hidden mb-8 shadow-2xl border border-slate-800">
+                        <div className="absolute top-0 right-10 w-64 h-64 bg-blue-500/20 rounded-full blur-3xl"></div>
+                        <div className="absolute -bottom-10 right-40 w-40 h-40 border-[20px] border-blue-500/20 rounded-2xl rotate-12"></div>
+                        <div className="absolute top-10 right-20 w-10 h-10 border-4 border-yellow-400/50 rounded-full"></div>
+
+                        <div className="relative z-10">
+                            <h2 className="text-3xl md:text-4xl font-black tracking-tight mb-2 italic capitalize">Welcome Back, {adminName} 👋</h2>
+                            <p className="text-blue-200 font-bold tracking-wide">Have a Good day at work</p>
+
+                            <div className="mt-10 pt-6 border-t border-white/10 flex justify-between items-center text-[11px] font-black uppercase tracking-widest text-slate-400">
+                                <p className="flex items-center gap-2"><Zap size={14} className="text-[#42A5F5]" /> Secured SuperAdmin Session</p>
+                                <p className="flex items-center gap-2"><CheckCircle size={14} className="text-emerald-400" /> System Updated</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    {!hasLogo && (
+                        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-2xl p-5 mb-8 flex justify-between items-center shadow-sm">
+                            <div className="flex items-center gap-4">
+                                <div className="p-3 bg-red-100 dark:bg-red-900/50 text-red-600 dark:text-red-400 rounded-xl"><Megaphone size={24} /></div>
+                                <div>
+                                    <h4 className="font-black text-red-800 dark:text-red-300 uppercase tracking-widest text-sm">Upload School Logo</h4>
+                                    <p className="text-xs font-bold text-red-600 dark:text-red-400 mt-1">Your institution logo is missing from invoices and reports.</p>
+                                </div>
+                            </div>
+                            <button onClick={() => navigate('/admin/school-logo')} className="bg-red-600 hover:bg-red-700 text-white px-5 py-2.5 rounded-xl font-black uppercase tracking-widest text-[11px] shadow-lg shadow-red-500/30 active:scale-95 transition-all">Upload Now</button>
+                        </motion.div>
+                    )}
+
+                    {/* STATS CARDS */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <motion.div whileHover={{ y: -5 }} className="bg-white dark:bg-[#1E293B] rounded-[2rem] p-6 md:p-8 border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-5 transition-all">
+                            <div className="w-20 h-20 bg-blue-50 dark:bg-blue-900/30 rounded-2xl flex items-center justify-center text-[#42A5F5]">
+                                <Users size={36} />
+                            </div>
+                            <div>
+                                <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1">Total Students</p>
+                                <h3 className="text-4xl font-black text-slate-800 dark:text-white leading-none">{liveStats.students.toLocaleString()}</h3>
+                            </div>
+                        </motion.div>
+
+                        <motion.div whileHover={{ y: -5 }} className="bg-white dark:bg-[#1E293B] rounded-[2rem] p-6 md:p-8 border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-5 transition-all">
+                            <div className="w-20 h-20 bg-emerald-50 dark:bg-emerald-900/30 rounded-2xl flex items-center justify-center text-emerald-500">
+                                <Bot size={36} />
+                            </div>
+                            <div>
+                                <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1">Total Teachers</p>
+                                <h3 className="text-4xl font-black text-slate-800 dark:text-white leading-none">{liveStats.teachers.toLocaleString()}</h3>
+                            </div>
+                        </motion.div>
+
+                        {/* 🔥 3RD CARD: TOTAL STAFF 🔥 */}
+                        <motion.div whileHover={{ y: -5 }} className="bg-white rounded-[2rem] p-6 md:p-8 border border-slate-100 shadow-sm flex items-center gap-5 transition-all">
+                            <div className="w-20 h-20 bg-amber-50 rounded-2xl flex items-center justify-center text-amber-500">
+                                <UserCheck size={36} />
+                            </div>
+                            <div>
+                                <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1">Total Staff</p>
+                                <h3 className="text-4xl font-black text-slate-800 leading-none">
+                                    {liveStats.staff.toLocaleString()}
+                                </h3>
+                            </div>
+                        </motion.div>
+                    </div>
+
+                    {/* 🔥 MASTER REVENUE CHART & PENDING DUES 🔥 */}
+                    <div className="mt-8 bg-white dark:bg-[#1E293B] rounded-[2.5rem] p-6 md:p-8 shadow-xl border border-slate-100 dark:border-slate-800">
+                        {/* Header & Controls */}
+                        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
+                            <div>
+                                <h3 className="text-xl font-black italic uppercase text-slate-800 dark:text-white flex items-center gap-2">
+                                    <Activity className="text-[#42A5F5]" size={24} /> Financial Trajectory
+                                </h3>
+                                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-1">
+                                    Current Session: {activeSession}
+                                </p>
+                            </div>
+
+                            {/* 🔥 CUSTOM ANIMATED DROPDOWN FILTER 🔥 */}
+                            <div className="relative group z-10" ref={chartFilterRef}>
+                                <div
+                                    onClick={() => setIsChartFilterOpen(!isChartFilterOpen)}
+                                    className="flex items-center justify-between w-full md:w-56 bg-slate-50 border border-slate-200 text-slate-700 font-bold uppercase tracking-widest text-[11px] py-3 pl-5 pr-4 rounded-xl outline-none cursor-pointer hover:border-[#42A5F5] transition-all shadow-sm"
+                                >
+                                    <span>{chartFilter === 'monthly' ? 'Monthly Collection' : "Today's Collection"}</span>
+                                    <motion.div animate={{ rotate: isChartFilterOpen ? 180 : 0 }} transition={{ duration: 0.2 }}>
+                                        <ChevronDown size={16} className="text-slate-400" />
+                                    </motion.div>
+                                </div>
+
+                                <AnimatePresence>
+                                    {isChartFilterOpen && (
+                                        <motion.div
+                                            initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                                            exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                                            transition={{ duration: 0.15 }}
+                                            className="absolute right-0 mt-2 w-full bg-white border border-slate-100 shadow-xl rounded-xl overflow-hidden z-50 p-1.5"
+                                        >
+                                            <div
+                                                onClick={() => { setChartFilter('monthly'); setIsChartFilterOpen(false); }}
+                                                className={`px-4 py-3 text-[11px] font-bold uppercase tracking-widest cursor-pointer rounded-lg transition-all active:scale-95 ${chartFilter === 'monthly' ? 'bg-blue-50 text-[#42A5F5]' : 'text-slate-600 hover:bg-slate-50'
+                                                    }`}
+                                            >
+                                                Monthly Collection
+                                            </div>
+                                            <div
+                                                onClick={() => { setChartFilter('daily'); setIsChartFilterOpen(false); }}
+                                                className={`px-4 py-3 text-[11px] font-bold uppercase tracking-widest cursor-pointer rounded-lg transition-all active:scale-95 mt-1 ${chartFilter === 'daily' ? 'bg-blue-50 text-[#42A5F5]' : 'text-slate-600 hover:bg-slate-50'
+                                                    }`}
+                                            >
+                                                Today's Collection
+                                            </div>
+                                        </motion.div>
+                                    )}
+                                </AnimatePresence>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+                            {/* Summary Left Panel */}
+                            <div className="lg:col-span-1 space-y-4">
+                                <div className="p-5 bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800/30 rounded-2xl">
+                                    <p className="text-[10px] font-black text-blue-400 dark:text-blue-300 uppercase tracking-widest mb-1">Total Collected (Academics + Transport)</p>
+                                    <h4 className="text-2xl font-black text-[#42A5F5]">₹{(chartData.totalCombined || 0).toLocaleString()}</h4>
+                                </div>
+                                <div className="p-5 bg-rose-50 dark:bg-rose-900/20 border border-rose-100 dark:border-rose-800/30 rounded-2xl">
+                                    <p className="text-[10px] font-black text-rose-400 dark:text-rose-300 uppercase tracking-widest mb-1">Overall Pending Dues</p>
+                                    <h4 className="text-2xl font-black text-rose-500">₹{chartData.totalPending.toLocaleString()}</h4>
+                                </div>
+                                <div className="p-5 bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800/30 rounded-2xl flex items-center justify-between">
+                                    <div>
+                                        <p className="text-[10px] font-black text-amber-500 dark:text-amber-400 uppercase tracking-widest mb-1">Defaulter Students</p>
+                                        <h4 className="text-2xl font-black text-amber-600">{chartData.defaulterCount}</h4>
+                                    </div>
+                                    <Users size={32} className="text-amber-200 dark:text-amber-700/50" />
+                                </div>
+                            </div>
+
+                            {/* The Actual Bar Chart */}
+                            <div className="lg:col-span-3 h-72">
+                                {chartData[chartFilter].length > 0 ? (
+                                    <ResponsiveContainer width="100%" height="100%">
+                                        <BarChart data={chartData[chartFilter]} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDarkMode ? '#334155' : '#E2E8F0'} />
+                                            <XAxis
+                                                dataKey="name"
+                                                axisLine={false}
+                                                tickLine={false}
+                                                tick={{ fill: isDarkMode ? '#94A3B8' : '#64748B', fontSize: 11, fontWeight: 'bold' }}
+                                                dy={10}
+                                            />
+                                            <YAxis
+                                                axisLine={false}
+                                                tickLine={false}
+                                                tick={{ fill: isDarkMode ? '#94A3B8' : '#64748B', fontSize: 11, fontWeight: 'bold' }}
+                                                tickFormatter={(val) => `₹${val >= 1000 ? (val / 1000) + 'k' : val}`}
+                                            />
+                                            <Tooltip
+                                                cursor={{ fill: isDarkMode ? '#334155' : '#F1F5F9' }}
+                                                contentStyle={{ borderRadius: '1rem', border: 'none', boxShadow: '0 10px 25px rgba(0,0,0,0.1)', backgroundColor: isDarkMode ? '#1E293B' : '#FFF', color: isDarkMode ? '#FFF' : '#000', fontWeight: 'bold' }}
+                                            />
+                                            <Bar dataKey="amount" fill="#42A5F5" radius={[6, 6, 0, 0]} maxBarSize={40} />
+                                        </BarChart>
+                                    </ResponsiveContainer>
+                                ) : (
+                                    <div className="w-full h-full flex flex-col items-center justify-center border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-2xl">
+                                        <Activity size={32} className="text-slate-300 dark:text-slate-600 mb-2" />
+                                        <p className="text-sm font-bold text-slate-400">No Revenue Data for Selected Timeline</p>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </main>
+
+            {/* --- LOGOUT CONFIRMATION MODAL --- */}
+            <AnimatePresence>
+                {showLogoutModal && (
+                    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+                        {/* Backdrop (Blur & Strictly Unclickable) */}
+                        <motion.div 
+                            initial={{ opacity: 0 }} 
+                            animate={{ opacity: 1 }} 
+                            exit={{ opacity: 0 }} 
+                            className="absolute inset-0 bg-slate-900/60 backdrop-blur-md"
+                        />
+
+                        {/* Modal Box */}
+                        <motion.div 
+                            initial={{ scale: 0.9, y: 20, opacity: 0 }} 
+                            animate={{ scale: 1, y: 0, opacity: 1 }} 
+                            exit={{ scale: 0.9, y: 20, opacity: 0 }} 
+                            className="bg-white w-full max-w-sm rounded-[2.5rem] p-8 shadow-2xl relative z-10 text-center border border-slate-100"
+                        >
+                            <div className="w-20 h-20 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner">
+                                <LogOut className="text-red-500" size={32} />
+                            </div>
+                            <h2 className="text-2xl font-black text-slate-800 mb-2 uppercase tracking-tight">Sign Out?</h2>
+                            <p className="text-slate-500 font-bold mb-8 text-sm">
+                                Are you sure you want to end your current session?
+                            </p>
+
+                            <div className="flex gap-4">
+                                <button 
+                                    onClick={handleLogout} 
+                                    className="flex-1 bg-red-500 hover:bg-red-600 text-white py-4 rounded-2xl font-black uppercase tracking-widest shadow-lg shadow-red-500/30 active:scale-95 transition-all"
+                                >
+                                    Confirm
+                                </button>
+                                <button 
+                                    onClick={() => setShowLogoutModal(false)} 
+                                    className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-600 py-4 rounded-2xl font-black uppercase tracking-widest active:scale-95 transition-all"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
 
             {msg && <Toast message={msg} onClose={() => setMsg('')} />}
         </div>

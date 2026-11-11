@@ -22,9 +22,9 @@ const cloudStorage = new CloudinaryStorage({
     },
 });
 
-const uploadCloudinary = multer({ 
+const uploadCloudinary = multer({
     storage: cloudStorage,
-    limits: { fileSize: 5000000 } 
+    limits: { fileSize: 5000000 }
 });
 
 router.post('/add-teacher', protect, adminOnly, async (req, res) => {
@@ -167,11 +167,11 @@ router.get('/students/:grade', protect, async (req, res) => {
             schoolId: req.user.schoolId,
             status: { $nin: ['Alumni', 'Left'] }
         })
-        .select('name email enrollmentNo grade fatherName motherName dob gender religion admissionNo phone address avatar transportRoute transportStop')
-        .populate({
-            path: 'transportRoute',
-            select: 'routeName _id' // Safely sirf jaruri cheezein hi laayega
-        });
+            .select('name email enrollmentNo grade fatherName motherName dob gender religion admissionNo phone address avatar transportRoute transportStop')
+            .populate({
+                path: 'transportRoute',
+                select: 'routeName _id' // Safely sirf jaruri cheezein hi laayega
+            });
 
         res.json(students);
     } catch (error) {
@@ -196,7 +196,7 @@ router.get('/teachers', protect, adminOnly, async (req, res) => {
 router.post('/add-transport-incharge', protect, adminOnly, uploadCloudinary.single('avatar'), async (req, res) => {
     try {
         const { name, email, customId, password, phone, dob, gender, fullAddress, district, state, pincode } = req.body;
-        
+
         const existingUser = await User.findOne({ $or: [{ email }, { customId }] });
         if (existingUser) return res.status(400).json({ message: 'Email or Custom ID already taken!' });
 
@@ -244,7 +244,7 @@ router.put('/update/:id', protect, adminOnly, uploadCloudinary.single('avatar'),
         }
 
         // Address nested object update fix
-        if(req.body.fullAddress !== undefined) {
+        if (req.body.fullAddress !== undefined) {
             user.address = {
                 fullAddress: req.body.fullAddress,
                 district: req.body.district,
@@ -401,12 +401,12 @@ router.post('/finance/add-payment', protect, async (req, res) => {
         // 🔥 TRANSPORT VS ACADEMIC LOGIC 🔥
         const isTransport = feeType === 'Transport';
         const finalFeeCategory = isTransport ? 'Transport Fees' : (feeCategory || 'General');
-        
+
         const routeName = student.transportRoute ? student.transportRoute.routeName : 'N/A';
         const stopName = student.transportStop?.stopName || 'N/A';
-        
-        const finalRemarks = isTransport 
-            ? `TRANSPORT FEE - ROUTE: ${routeName} | STOP: ${stopName}` 
+
+        const finalRemarks = isTransport
+            ? `TRANSPORT FEE - ROUTE: ${routeName} | STOP: ${stopName}`
             : (remarks || `PURPOSE: ${finalFeeCategory}`);
 
         // 🔥 NAYI PAYMENT BANA RAHE HAIN 🔥
@@ -418,9 +418,9 @@ router.post('/finance/add-payment', protect, async (req, res) => {
             session: schoolData.activeSession || '2027-2028',
             recordedGrade: student.grade,
             recordedEnrollmentNo: student.enrollmentNo,
-            
+
             // 👇🔥 THE MASTER FIX: DATABASE KO CLEARLY BATA DIYA KYA HAI 🔥👇
-            feeType: feeType || 'Academic', 
+            feeType: feeType || 'Academic',
             recordedRoute: isTransport ? routeName : null,
             recordedStop: isTransport ? stopName : null,
             // 👆👆👆👆👆👆👆👆👆👆👆👆👆👆👆👆
@@ -538,7 +538,7 @@ router.get('/check-librarian', protect, adminOnly, async (req, res) => {
 router.post('/add-librarian', protect, adminOnly, uploadCloudinary.single('avatar'), async (req, res) => {
     try {
         const { name, email, customId, password, phone, dob, gender, fullAddress, district, state, pincode } = req.body;
-        
+
         const existingUser = await User.findOne({ $or: [{ email }, { customId }] });
         if (existingUser) return res.status(400).json({ message: 'Email or Custom ID already taken!' });
 
@@ -584,31 +584,38 @@ router.get('/available-classes', protect, adminOnly, async (req, res) => {
     }
 });
 
-// --- GET LIVE ADMIN DASHBOARD STATS ---
+// --- GET LIVE ADMIN DASHBOARD STATS (STUDENTS, TEACHERS, & TOTAL STAFF) ---
 router.get('/admin/live-stats', protect, async (req, res) => {
     try {
         const schoolId = req.user.schoolId;
-
-        // 1. Total Students counting
-        const totalStudents = await User.countDocuments({ schoolId, role: 'student' });
-
-        // 2. Total Teachers counting (Teacher + Finance dono ko jod kar)
-        const totalTeachers = await User.countDocuments({
-            schoolId,
-            role: { $in: ['teacher', 'finance'] }
+        const User = require('../models/User'); 
+        
+        // 1. Total Students counting (Left aur Alumni ko chhod kar)
+        const totalStudents = await User.countDocuments({ 
+            schoolId, 
+            role: 'student',
+            status: { $nin: ['Alumni', 'Left'] } 
         });
 
-        // 3. Total Fees Collected (Verified payments only)
-        const Fee = require('../models/Fee');
-        const feesData = await Fee.find({ schoolId, status: 'Verified' });
-        const totalCollected = feesData.reduce((sum, f) => sum + (f.amountPaid || 0), 0);
+        // 2. 🔥 SIRF TEACHERS 🔥 (Strictly 'teacher' role)
+        const totalTeachers = await User.countDocuments({
+            schoolId,
+            role: 'teacher'
+        });
+
+        // 3. 🔥 TOTAL STAFF 🔥 (Sare employees mila kar)
+        const totalStaff = await User.countDocuments({
+            schoolId,
+            role: { $in: ['teacher', 'finance', 'librarian', 'transport_incharge', 'driver', 'staff'] }
+        });
 
         res.json({
             totalStudents,
             totalTeachers,
-            totalFees: totalCollected
+            totalStaff // Ab totalStaff bhej rahe hain UI par
         });
     } catch (error) {
+        console.error("Live Stats Error:", error);
         res.status(500).json({ message: 'Error fetching live stats' });
     }
 });
@@ -640,7 +647,6 @@ router.get('/my-mentor', protect, async (req, res) => {
         res.status(500).json({ message: "Neural Link Error: Mentor data lost." });
     }
 });
-
 
 // 🔥 NAYI API: Har role (Student/Teacher/Admin) ko unki aukaat aur history ke hisaab se session dikhane ke liye 🔥
 router.get('/general/session-info', protect, async (req, res) => {
@@ -861,19 +867,19 @@ router.get('/grades/with-counts', protect, async (req, res) => {
     try {
         const User = require('../models/User');
         const gradesData = await User.aggregate([
-            { 
-                $match: { 
-                    schoolId: req.user.schoolId, 
+            {
+                $match: {
+                    schoolId: req.user.schoolId,
                     role: 'student',
                     grade: { $ne: null },
                     status: { $nin: ['Alumni', 'Left'] } // Sirf active bacche count honge
-                } 
+                }
             },
-            { 
-                $group: { 
-                    _id: '$grade', 
-                    count: { $sum: 1 } 
-                } 
+            {
+                $group: {
+                    _id: '$grade',
+                    count: { $sum: 1 }
+                }
             },
             { $sort: { _id: 1 } } // Class ke naam se alphabetically sort
         ]);
@@ -917,7 +923,7 @@ router.get('/student/birthday-wish', protect, async (req, res) => {
 
         // EXACT MATCH
         if (currentMonth === dobMonth && currentDay === dobDay) {
-            
+
             const wishes = [
                 "May your special day be filled with limitless joy and massive success!",
                 "Wishing you a day as brilliant and unique as your potential!",
@@ -953,6 +959,64 @@ router.get('/student/birthday-wish', protect, async (req, res) => {
     } catch (error) {
         console.error("Birthday engine error:", error);
         res.status(500).json({ message: "Birthday engine error." });
+    }
+});
+
+// ==========================================================
+// 🔥 GLOBAL SEARCH ENGINE (Admin Dashboard) 🔥
+// ==========================================================
+router.get('/search', protect, adminOnly, async (req, res) => {
+    try {
+        const searchQuery = req.query.query;
+
+        if (!searchQuery) {
+            return res.status(400).json([]);
+        }
+
+        // Case-insensitive regex banaya taaki 'a' likhne par 'Arjun' bhi aaye
+        const regex = new RegExp(searchQuery, 'i');
+
+        // Database mein Name, Enrollment No, Admission No, ya Custom ID search karo
+        const results = await User.find({
+            schoolId: req.user.schoolId, // Sirf apne school ke bache/staff dikhega
+            status: { $nin: ['Alumni', 'Left'] }, // Chhod ke gaye hue na aaye
+            $or: [
+                { name: regex },
+                { enrollmentNo: regex },
+                { admissionNo: regex },
+                { employeeId: regex },
+                { customId: regex }
+            ]
+        })
+            .select('name role grade enrollmentNo admissionNo employeeId customId assignedClass avatar') // Sirf zaroori data
+            .limit(15); // Maximum 15 results taaki dropdown fast load ho
+
+        // Frontend mein humne usko role ke hisaab se filter kiya hai (student, faculty, finance)
+        res.json(results);
+    } catch (error) {
+        console.error("Global Search Error:", error);
+        res.status(500).json({ message: 'Search Engine Offline' });
+    }
+});
+
+// ==========================================================
+// 🔥 FETCH SINGLE USER PROFILE (For Search Results) 🔥
+// ==========================================================
+router.get('/:id', protect, async (req, res) => {
+    try {
+        const user = await User.findById(req.params.id).select('-password');
+
+        if (!user) return res.status(404).json({ message: 'User not found' });
+
+        // Security Check: Dusre school ka admin access na kar paaye
+        if (user.schoolId.toString() !== req.user.schoolId.toString()) {
+            return res.status(403).json({ message: 'Unauthorized access to this profile' });
+        }
+
+        res.json(user);
+    } catch (error) {
+        console.error("Profile Fetch Error:", error);
+        res.status(500).json({ message: 'Error fetching profile' });
     }
 });
 

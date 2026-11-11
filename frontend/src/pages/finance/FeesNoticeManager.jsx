@@ -393,9 +393,17 @@ const FeesNoticeManager = () => {
                             </div>
                             <p className="text-[15px] font-bold text-slate-700 capitalize truncate">{std.name}</p>
                           </div>
-                          <div className="flex items-center gap-1 text-slate-800 font-black italic text-[15px] bg-amber-50 border border-amber-100/50 p-2 rounded-xl shrink-0">
-                            <IndianRupee size={11} strokeWidth={2.5} className="text-amber-600" />
-                            {std.totalPending.toLocaleString()}
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <div className="flex items-center gap-1 text-slate-800 font-black italic text-[14px] bg-amber-50 border border-amber-100/50 px-3 py-1 rounded-xl">
+                              <IndianRupee size={11} strokeWidth={2.5} className="text-amber-600" />
+                              {std.totalPending.toLocaleString()} <span className="text-[10px] text-slate-400 ml-1">(Total)</span>
+                            </div>
+                            
+                            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-400 mr-1">
+                                {std.academicPending > 0 && <span className="text-blue-500">Acd: ₹{std.academicPending.toLocaleString()}</span>}
+                                {std.academicPending > 0 && std.transportPending > 0 && <span>|</span>}
+                                {std.transportPending > 0 && <span className="text-emerald-500">Bus: ₹{std.transportPending.toLocaleString()}</span>}
+                            </div>
                           </div>
                         </div>
                       ))}

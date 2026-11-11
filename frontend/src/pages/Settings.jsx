@@ -16,13 +16,13 @@ const Settings = () => {
             bg: 'bg-rose-50', 
             path: '/change-password' 
         },
-        { 
-            title: 'Notifications',
-            subtitle: 'Manage alerts and updates',
-            icon: <Bell size={22}/>, 
-            color: 'text-yellow-500', 
-            bg: 'bg-yellow-50',
-        },
+        // { 
+        //     title: 'Notifications',
+        //     subtitle: 'Manage alerts and updates',
+        //     icon: <Bell size={22}/>, 
+        //     color: 'text-yellow-500', 
+        //     bg: 'bg-yellow-50',
+        // },
         // { 
         //     title: 'Appearance',
         //     subtitle: 'Dark and light mode settings',
@@ -31,13 +31,13 @@ const Settings = () => {
         //     bg: isDarkMode ? 'bg-yellow-50' : 'bg-slate-50',
         //     isTheme: true
         // },
-        { 
-            title: 'Language',
-            subtitle: 'Select your preferred language',
-            icon: <Languages size={22}/>,
-            color: 'text-blue-500',
-            bg: 'bg-blue-50',   
-            },
+        // { 
+        //     title: 'Language',
+        //     subtitle: 'Select your preferred language',
+        //     icon: <Languages size={22}/>,
+        //     color: 'text-blue-500',
+        //     bg: 'bg-blue-50',   
+        //     },
     ];
 
     return (
