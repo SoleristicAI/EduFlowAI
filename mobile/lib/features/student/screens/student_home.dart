@@ -204,7 +204,7 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
     {'title': 'ERP Notices', 'icon': Icons.notifications, 'path': '/erp-notices'},
     {'title': 'Performance', 'icon': Icons.trending_up, 'path': '/performance'},
     {'title': 'Mentorship', 'icon': Icons.people, 'path': '/mentors'},
-    {'title': 'Holidays', 'icon': Icons.calendar_month, 'path': '/holidays'},
+    {'title': 'Calender', 'icon': Icons.calendar_month, 'path': '/holidays'},
     {'title': 'Leave Request', 'icon': Icons.list_alt, 'path': '/leave'},
     {'title': 'My Subjects', 'icon': Icons.menu_book, 'path': '/my-subjects'},
     {'title': 'Live Class', 'icon': Icons.videocam, 'path': '/live-classes'},

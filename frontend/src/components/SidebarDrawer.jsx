@@ -111,7 +111,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
         { icon: <FileText size={20} />, label: 'Assignments', path: '/assignments' },
         { icon: <Bell size={20} />, label: 'ERP Notices', path: '/notices' },
         { icon: <TrendingUp size={20} />, label: 'Performance', path: '/performance' },
-        { icon: <Calendar size={20} />, label: 'Holidays', path: '/holidays' },
+        { icon: <Calendar size={20} />, label: 'Calendar', path: '/holidays' },
         { icon: <Users size={20} />, label: 'Mentorship', path: '/mentors' },
         { icon: <ClipboardList size={20} />, label: 'Leave Request', path: '/leave' },
         { icon: <BookOpen size={20} />, label: 'My Subjects', path: '/my-subjects' },
@@ -592,7 +592,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                             <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
                                                                 <Calendar size={20} />
                                                             </div>
-                                                            <span className="font-bold text-slate-700 text-[15px] italic">Holidays</span>
+                                                            <span className="font-bold text-slate-700 text-[15px] italic">Calendar</span>
                                                         </div>
                                                         <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
                                                     </button>

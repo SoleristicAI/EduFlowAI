@@ -792,7 +792,7 @@ class _SidebarState extends ConsumerState<Sidebar> {
                     isDarkMode: isDarkMode),
                 _MenuItem(
                     icon: Icons.calendar_month,
-                    label: "Holidays",
+                    label: "Calendar",
                     path: '/holidays',
                     onTap: _navigate,
                     isDarkMode: isDarkMode),

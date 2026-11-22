@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Calendar, Plus, Trash2, ChevronDown, RefreshCw, AlertTriangle, Layers, Text, History } from 'lucide-react';
+import {
+    ArrowLeft, Calendar, Plus, Trash2, ChevronDown, RefreshCw, AlertTriangle,
+    Layers, Text, History, Upload, Download, FileSpreadsheet, X, CheckCircle
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import API from '../../api';
 import Toast from '../../components/Toast';
@@ -18,6 +21,13 @@ const AdminAcademicCalendar = () => {
     // Modals & Custom Picker States
     const [showResetConfirm, setShowResetConfirm] = useState(false);
     const [isTypeDropdownOpen, setIsTypeDropdownOpen] = useState(false);
+
+    // 🔥 CSV BULK UPLOAD MODAL STATES 🔥
+    const [showCsvModal, setShowCsvModal] = useState(false);
+    const [csvFileName, setCsvFileName] = useState('');
+    const [parsedCsvRows, setParsedCsvRows] = useState([]);
+    const [isUploadingCsv, setIsUploadingCsv] = useState(false);
+    const csvInputRef = useRef(null);
 
     // Separate calendar open states
     const [isCalendarOpen, setIsDateCalendarOpen] = useState(false);
@@ -70,7 +80,7 @@ const AdminAcademicCalendar = () => {
 
     const triggerToast = (message, type = "success") => {
         setShowToast({ show: true, message, type });
-        setTimeout(() => setShowToast({ show: false, message: '', type: '' }), 3000);
+        setTimeout(() => setShowToast({ show: false, message: '', type: '' }), 3500);
     };
 
     const fetchCalendarEvents = async (sessionParam) => {
@@ -80,6 +90,195 @@ const AdminAcademicCalendar = () => {
             const { data } = await API.get(`/academic-calendar/all-events?session=${query}`);
             setEventsClasses(data);
         } catch (err) { console.error(err); }
+    };
+
+    // =========================================================================
+    // 🔥 CSV TEMPLATE DOWNLOADER & SMART PARSER ENGINE 🔥
+    // =========================================================================
+    const handleDownloadCsvTemplate = () => {
+        const startYear = activeSession?.split('-')[0] || new Date().getFullYear();
+        const endYear = activeSession?.split('-')[1] || (Number(startYear) + 1);
+
+        const csvRows = [
+            ['Title', 'EventType', 'Date', 'ToDate', 'Description'],
+            ['New Academic Session Begins', 'Event', `01-04-${startYear}`, '', 'First day of school for all classes'],
+            ['Summer Vacation', 'Holiday', `15-05-${startYear}`, `30-06-${startYear}`, 'School closed for summer break'],
+            ['Independence Day Celebration', 'Holiday', `15-08-${startYear}`, '', 'Flag hoisting at 8:00 AM'],
+            ['Half Yearly Examinations', 'Exam', `15-09-${startYear}`, `30-09-${startYear}`, 'Term 1 exams for Classes 1 to 12'],
+            ['Parent Teacher Meeting (Term 1)', 'PTM', `10-10-${startYear}`, '', 'Timings: 9:00 AM to 1:00 PM'],
+            ['Winter Vacation', 'Holiday', `25-12-${startYear}`, `05-01-${endYear}`, 'School reopens on 6th January'],
+            ['Annual Final Examinations', 'Exam', `01-03-${endYear}`, `18-03-${endYear}`, 'Final session assessment']
+        ];
+
+        const csvContent = csvRows
+            .map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+            .join('\n');
+
+        const blob = new Blob([`\uFEFF${csvContent}`], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `Academic_Calendar_Template_${activeSession || 'Session'}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+
+        triggerToast("CSV Template Downloaded! Fill & Upload 📄", "success");
+    };
+
+    // RFC-4180 CSV line splitter (handles commas inside quotes cleanly)
+    const splitCsvLine = (line) => {
+        const result = [];
+        let current = '';
+        let inQuotes = false;
+
+        for (let i = 0; i < line.length; i++) {
+            const char = line[i];
+            if (char === '"') {
+                if (inQuotes && line[i + 1] === '"') {
+                    current += '"';
+                    i++;
+                } else {
+                    inQuotes = !inQuotes;
+                }
+            } else if (char === ',' && !inQuotes) {
+                result.push(current.trim());
+                current = '';
+            } else {
+                current += char;
+            }
+        }
+        result.push(current.trim());
+        return result;
+    };
+
+    // Flexible Date Validator (supports DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD)
+    const normalizeCsvDate = (raw) => {
+        if (!raw) return null;
+        const cleaned = String(raw).trim().replace(/\//g, '-');
+        const parts = cleaned.split('-');
+        if (parts.length !== 3) return null;
+
+        let day, month, year;
+        if (parts[0].length === 4) {
+            [year, month, day] = parts.map(Number);
+        } else {
+            [day, month, year] = parts.map(Number);
+            if (year < 100) year += 2000;
+        }
+
+        if (!day || !month || !year || month < 1 || month > 12 || day < 1 || day > 31) return null;
+        const dt = new Date(year, month - 1, day);
+        if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) return null;
+
+        return `${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year}`;
+    };
+
+    const handleCsvFileChange = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        if (!file.name.toLowerCase().endsWith('.csv')) {
+            return triggerToast("Please upload a valid .csv file! ⚠️", "error");
+        }
+
+        setCsvFileName(file.name);
+        const reader = new FileReader();
+
+        reader.onload = (event) => {
+            const rawText = String(event.target?.result || '').replace(/^\uFEFF/, '');
+            const lines = rawText.split(/\r?\n/).filter(l => l.trim() !== '');
+
+            if (lines.length < 2) {
+                setParsedCsvRows([]);
+                return triggerToast("CSV file is empty or missing data rows! ⚠️", "error");
+            }
+
+            // Detect column indexes flexibly from Header row
+            const headers = splitCsvLine(lines[0]).map(h => h.toLowerCase().replace(/[^a-z]/g, ''));
+            const titleIdx = headers.findIndex(h => h.includes('title') || h.includes('name') || h.includes('event'));
+            const typeIdx = headers.findIndex(h => h.includes('type') || h.includes('category'));
+            const dateIdx = headers.findIndex(h => h === 'date' || h === 'fromdate' || h === 'startdate');
+            const toDateIdx = headers.findIndex(h => h === 'todate' || h === 'enddate');
+            const descIdx = headers.findIndex(h => h.includes('desc') || h.includes('note') || h.includes('detail'));
+
+            const validTypeMap = { holiday: 'Holiday', exam: 'Exam', ptm: 'PTM', event: 'Event' };
+            const rows = [];
+
+            for (let i = 1; i < lines.length; i++) {
+                const cols = splitCsvLine(lines[i]);
+                const title = cols[titleIdx >= 0 ? titleIdx : 0] || '';
+                const rawType = cols[typeIdx >= 0 ? typeIdx : 1] || '';
+                const rawDate = cols[dateIdx >= 0 ? dateIdx : 2] || '';
+                const rawToDate = toDateIdx >= 0 ? (cols[toDateIdx] || '') : (cols[3] || '');
+                const description = descIdx >= 0 ? (cols[descIdx] || '') : (cols[4] || '');
+
+                if (!title && !rawType && !rawDate) continue;
+
+                const normalizedType = validTypeMap[rawType.trim().toLowerCase()] || '';
+                const normalizedDate = normalizeCsvDate(rawDate);
+                const normalizedToDate = rawToDate ? normalizeCsvDate(rawToDate) : '';
+
+                const errors = [];
+                if (!title) errors.push('Missing Title');
+                if (!normalizedType) errors.push('Type must be Holiday/Exam/PTM/Event');
+                if (!normalizedDate) errors.push('Invalid Date (use DD-MM-YYYY)');
+
+                rows.push({
+                    rowNumber: i + 1,
+                    title,
+                    eventType: normalizedType || rawType,
+                    date: normalizedDate || rawDate,
+                    toDate: normalizedToDate || '',
+                    description,
+                    isValid: errors.length === 0,
+                    errorText: errors.join(', ')
+                });
+            }
+
+            setParsedCsvRows(rows);
+        };
+
+        reader.readAsText(file);
+        e.target.value = ''; // Reset input so same file can be re-selected
+    };
+
+    const handleBulkCsvUpload = async () => {
+        const validRows = parsedCsvRows.filter(r => r.isValid);
+        if (validRows.length === 0) {
+            return triggerToast("No valid rows to import! Fix CSV errors first ⚠️", "error");
+        }
+
+        setIsUploadingCsv(true);
+        try {
+            const { data } = await API.post('/academic-calendar/bulk-declare', {
+                session: activeSession,
+                events: validRows.map(r => ({
+                    title: r.title,
+                    eventType: r.eventType,
+                    date: r.date,
+                    toDate: r.toDate,
+                    description: r.description
+                }))
+            });
+
+            triggerToast(data.message || `${validRows.length} Events Imported! 📅`, "success");
+            setShowCsvModal(false);
+            setParsedCsvRows([]);
+            setCsvFileName('');
+            fetchCalendarEvents(activeSession);
+        } catch (err) {
+            triggerToast(err.response?.data?.message || "Bulk upload failed! ❌", "error");
+        } finally {
+            setIsUploadingCsv(false);
+        }
+    };
+
+    const closeCsvModal = () => {
+        setShowCsvModal(false);
+        setParsedCsvRows([]);
+        setCsvFileName('');
     };
 
     const handleFormSubmit = async (e) => {
@@ -146,13 +345,16 @@ const AdminAcademicCalendar = () => {
         return dt;
     };
 
+    const validCsvCount = parsedCsvRows.filter(r => r.isValid).length;
+    const invalidCsvCount = parsedCsvRows.length - validCsvCount;
+
     return (
         <div className="min-h-screen bg-[#F8FAFC] pb-24 font-sans italic text-slate-800 text-[15px] overflow-x-hidden fixed inset-0 overflow-y-auto">
             {showToast.show && <Toast message={showToast.message} type={showToast.type} onClose={() => setShowToast({ show: false, message: '', type: '' })} />}
 
             {/* BASE HEADER */}
             <div className="relative text-white px-6 pt-12 pb-24">
-                
+
                 {/* 1. Background Layers - Sent to Back (z-0) */}
                 <div className="absolute inset-0 bg-[#42A5F5] rounded-b-[4rem] shadow-lg z-0"></div>
                 <div className="absolute inset-0 bg-gradient-to-t from-blue-400 to-transparent pointer-events-none opacity-50 rounded-b-[4rem] z-0"></div>
@@ -176,7 +378,7 @@ const AdminAcademicCalendar = () => {
                         <h1 className="text-4xl md:text-4xl font-black italic tracking-tight capitalize whitespace-nowrap">
                             {viewMode === 'declare' ? 'New Schedule' : 'Calendar Hub'}
                         </h1>
-                        
+
                         {/* 🔥 SESSION GLASS DROPDOWN 🔥 */}
                         <div className="relative mt-2">
                             <button
@@ -228,12 +430,20 @@ const AdminAcademicCalendar = () => {
                 {/* VIEW 1: LIST & TIMELINE LOGS */}
                 {viewMode === 'list' && (
                     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-8">
-                        <div className="flex flex-col sm:flex-row gap-4 justify-between items-center bg-white p-5 rounded-[2.5rem] shadow-lg border border-[#E2E8F0]">
-                            <button onClick={() => setViewMode('declare')} className="w-full sm:w-auto bg-[#42A5F5] text-white px-8 py-4 rounded-2xl font-black uppercase tracking-widest text-sm flex items-center justify-center gap-2 hover:bg-blue-600 transition-all shadow-md">
-                                <Plus size={20} /> Declare New Date
-                            </button>
-                            <button onClick={() => setShowResetConfirm(true)} className="w-full sm:w-auto bg-red-50 text-red-500 hover:bg-red-500 hover:text-white px-8 py-4 rounded-2xl font-black uppercase tracking-widest text-sm flex items-center justify-center gap-2 transition-all shadow-sm">
-                                <RefreshCw size={18} /> Reset Academic Year
+                        <div className="flex flex-col lg:flex-row gap-3 justify-between items-center bg-white p-5 rounded-[2.5rem] shadow-lg border border-[#E2E8F0]">
+                            <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+                                <button onClick={() => setViewMode('declare')} className="w-full sm:w-auto bg-[#42A5F5] text-white px-7 py-4 rounded-2xl font-black uppercase tracking-widest text-xs md:text-sm flex items-center justify-center gap-2 hover:bg-blue-600 transition-all shadow-md active:scale-95">
+                                    <Plus size={19} /> Declare New Date
+                                </button>
+
+                                {/* 🔥 NEW: BULK CSV UPLOAD BUTTON 🔥 */}
+                                <button onClick={() => setShowCsvModal(true)} className="w-full sm:w-auto bg-emerald-500 text-white px-7 py-4 rounded-2xl font-black uppercase tracking-widest text-xs md:text-sm flex items-center justify-center gap-2 hover:bg-emerald-600 transition-all shadow-md shadow-emerald-500/20 active:scale-95">
+                                    <FileSpreadsheet size={19} /> Bulk Upload CSV
+                                </button>
+                            </div>
+
+                            <button onClick={() => setShowResetConfirm(true)} className="w-full lg:w-auto bg-red-50 text-red-500 hover:bg-red-500 hover:text-white px-7 py-4 rounded-2xl font-black uppercase tracking-widest text-xs md:text-sm flex items-center justify-center gap-2 transition-all shadow-sm active:scale-95">
+                                <RefreshCw size={17} /> Reset Academic Year
                             </button>
                         </div>
 
@@ -244,6 +454,12 @@ const AdminAcademicCalendar = () => {
                                 <div className="bg-white p-12 md:p-20 rounded-[3.5rem] border border-dashed border-slate-300 text-center shadow-sm">
                                     <Calendar size={64} className="text-blue-200 mx-auto mb-4" />
                                     <p className="text-slate-400 font-bold text-[16px] md:text-lg">No calendar schedules declared for this cycle.</p>
+                                    <button
+                                        onClick={() => setShowCsvModal(true)}
+                                        className="mt-5 inline-flex items-center gap-2 px-6 py-3 bg-emerald-50 text-emerald-600 hover:bg-emerald-500 hover:text-white rounded-2xl font-black uppercase text-xs tracking-widest transition-all"
+                                    >
+                                        <Upload size={15} /> Import Full Year via CSV
+                                    </button>
                                 </div>
                             ) : (
                                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -334,7 +550,6 @@ const AdminAcademicCalendar = () => {
 
                                 {/* TIMELINES RENDERING */}
                                 {durationMode === 'single' ? (
-                                    /* --- SINGLE CALENDAR INPUT --- */
                                     <div className="relative md:col-span-2 lg:col-span-1" ref={dateRef}>
                                         <label className="text-xs font-black text-slate-400 uppercase ml-2 mb-3 block tracking-widest">Calendar Target Date *</label>
                                         <button type="button" onClick={() => setIsDateCalendarOpen(!isCalendarOpen)} className="w-full bg-slate-50 p-5 rounded-3xl border-2 border-slate-200 hover:border-[#42A5F5] font-black text-slate-700 text-left uppercase text-lg flex items-center justify-between transition-all">
@@ -376,9 +591,8 @@ const AdminAcademicCalendar = () => {
                                         </AnimatePresence>
                                     </div>
                                 ) : (
-                                    /* --- MULTIPLE CALENDARS (WITH SMART EXCLUSION LOGIC) --- */
                                     <>
-                                        {/* From Date Calendar (Blocks dates >= To Date) */}
+                                        {/* From Date Calendar */}
                                         <div className="relative" ref={fromDateRef}>
                                             <label className="text-xs font-black text-slate-400 uppercase ml-2 mb-3 block tracking-widest">From Date *</label>
                                             <button type="button" onClick={() => setIsFromCalendarOpen(!isFromCalendarOpen)} className="w-full bg-slate-50 p-5 rounded-3xl border-2 border-slate-200 hover:border-[#42A5F5] font-black text-slate-700 text-left uppercase text-lg flex items-center justify-between transition-all">
@@ -401,12 +615,10 @@ const AdminAcademicCalendar = () => {
                                                                 let startDay = firstDay.getDay(); startDay = startDay === 0 ? 6 : startDay - 1;
                                                                 const today = new Date(); today.setHours(0, 0, 0, 0);
                                                                 const toD = parseDateStr(formData.toDate);
-
                                                                 const days = [];
                                                                 for (let i = 0; i < startDay; i++) days.push(<div key={`empty-${i}`}></div>);
                                                                 for (let d = 1; d <= lastDate; d++) {
                                                                     const tempDate = new Date(year, month, d); tempDate.setHours(0, 0, 0, 0);
-                                                                    // Validation: Block past dates OR dates that are on/after To Date
                                                                     const isDisabled = tempDate < today || (toD && tempDate >= toD);
                                                                     const formattedVal = tempDate.toLocaleDateString('en-GB').replace(/\//g, '-');
                                                                     days.push(
@@ -423,7 +635,7 @@ const AdminAcademicCalendar = () => {
                                             </AnimatePresence>
                                         </div>
 
-                                        {/* To Date Calendar (Blocks dates <= From Date) */}
+                                        {/* To Date Calendar */}
                                         <div className="relative" ref={toDateRef}>
                                             <label className="text-xs font-black text-slate-400 uppercase ml-2 mb-3 block tracking-widest">To Date *</label>
                                             <button type="button" onClick={() => setIsToCalendarOpen(!isToCalendarOpen)} className="w-full bg-slate-50 p-5 rounded-3xl border-2 border-slate-200 hover:border-[#42A5F5] font-black text-slate-700 text-left uppercase text-lg flex items-center justify-between transition-all">
@@ -446,12 +658,10 @@ const AdminAcademicCalendar = () => {
                                                                 let startDay = firstDay.getDay(); startDay = startDay === 0 ? 6 : startDay - 1;
                                                                 const today = new Date(); today.setHours(0, 0, 0, 0);
                                                                 const fromD = parseDateStr(formData.fromDate);
-
                                                                 const days = [];
                                                                 for (let i = 0; i < startDay; i++) days.push(<div key={`empty-${i}`}></div>);
                                                                 for (let d = 1; d <= lastDate; d++) {
                                                                     const tempDate = new Date(year, month, d); tempDate.setHours(0, 0, 0, 0);
-                                                                    // Validation: Block past dates OR dates that are on/before From Date
                                                                     const isDisabled = tempDate < today || (fromD && tempDate <= fromD);
                                                                     const formattedVal = tempDate.toLocaleDateString('en-GB').replace(/\//g, '-');
                                                                     days.push(
@@ -486,6 +696,182 @@ const AdminAcademicCalendar = () => {
                     </motion.div>
                 )}
             </div>
+
+            {/* ========================================================================= */}
+            {/* 🔥 BULK CSV UPLOAD MODAL (TEMPLATE DOWNLOAD + PREVIEW + IMPORT) 🔥        */}
+            {/* ========================================================================= */}
+            <AnimatePresence>
+                {showCsvModal && (
+                    <div className="fixed inset-0 z-[140] flex items-center justify-center p-4">
+                        <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            onClick={closeCsvModal}
+                            className="absolute inset-0 bg-slate-900/60 backdrop-blur-md"
+                        />
+
+                        <motion.div
+                            initial={{ scale: 0.92, y: 20, opacity: 0 }}
+                            animate={{ scale: 1, y: 0, opacity: 1 }}
+                            exit={{ scale: 0.92, y: 20, opacity: 0 }}
+                            className="bg-white w-full max-w-3xl max-h-[90vh] rounded-[2.5rem] p-6 md:p-8 shadow-2xl relative z-10 flex flex-col border border-slate-100"
+                        >
+                            <button
+                                onClick={closeCsvModal}
+                                className="absolute top-6 right-6 p-2.5 bg-slate-100 hover:bg-rose-50 hover:text-rose-500 text-slate-500 rounded-full transition-colors"
+                            >
+                                <X size={20} />
+                            </button>
+
+                            {/* Modal Header */}
+                            <div className="flex items-center gap-4 mb-6 pr-10">
+                                <div className="p-3.5 bg-emerald-50 text-emerald-600 rounded-2xl border border-emerald-100 shrink-0">
+                                    <FileSpreadsheet size={26} />
+                                </div>
+                                <div>
+                                    <h2 className="text-2xl font-black text-slate-800 uppercase tracking-tight">
+                                        Bulk CSV Calendar Import
+                                    </h2>
+                                    <p className="text-xs font-bold text-slate-400 uppercase tracking-widest not-italic mt-0.5">
+                                        Target Session: <span className="text-[#42A5F5]">{activeSession}</span> • Types: Holiday, Exam, PTM, Event
+                                    </p>
+                                </div>
+                            </div>
+
+                            {/* Step 1 & Step 2 Controls */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5 shrink-0">
+                                {/* Download Template Card */}
+                                <div className="p-5 rounded-3xl bg-blue-50/60 border-2 border-blue-100 flex flex-col justify-between gap-3">
+                                    <div>
+                                        <span className="text-[10px] font-black uppercase tracking-widest text-[#42A5F5] not-italic">Step 1 • Format Guide</span>
+                                        <h4 className="text-base font-black text-slate-800 mt-1">Download Sample CSV</h4>
+                                        <p className="text-xs font-semibold text-slate-500 not-italic mt-1">
+                                            Pre-filled with Holidays, Exams, PTMs & multi-day date ranges (DD-MM-YYYY).
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleDownloadCsvTemplate}
+                                        className="w-full py-3 px-4 bg-[#42A5F5] hover:bg-blue-600 text-white rounded-2xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-2 shadow-md transition-all active:scale-95"
+                                    >
+                                        <Download size={15} /> Download Template
+                                    </button>
+                                </div>
+
+                                {/* Upload CSV Card */}
+                                <div className="p-5 rounded-3xl bg-emerald-50/60 border-2 border-dashed border-emerald-300 flex flex-col justify-between gap-3">
+                                    <div>
+                                        <span className="text-[10px] font-black uppercase tracking-widest text-emerald-600 not-italic">Step 2 • Select File</span>
+                                        <h4 className="text-base font-black text-slate-800 mt-1 truncate">
+                                            {csvFileName || 'Upload Filled CSV'}
+                                        </h4>
+                                        <p className="text-xs font-semibold text-slate-500 not-italic mt-1">
+                                            Columns: Title, EventType, Date, ToDate (optional), Description.
+                                        </p>
+                                    </div>
+                                    <input
+                                        ref={csvInputRef}
+                                        type="file"
+                                        accept=".csv,text/csv"
+                                        onChange={handleCsvFileChange}
+                                        className="hidden"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => csvInputRef.current?.click()}
+                                        className="w-full py-3 px-4 bg-emerald-500 hover:bg-emerald-600 text-white rounded-2xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-2 shadow-md transition-all active:scale-95"
+                                    >
+                                        <Upload size={15} /> {csvFileName ? 'Choose Another File' : 'Select CSV File'}
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Step 3: Live Preview Table */}
+                            {parsedCsvRows.length > 0 && (
+                                <div className="flex-1 min-h-0 flex flex-col border border-slate-200 rounded-3xl overflow-hidden mb-5 not-italic">
+                                    <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                                        <span className="text-xs font-black uppercase tracking-widest text-slate-600">
+                                            Preview ({parsedCsvRows.length} Rows Detected)
+                                        </span>
+                                        <div className="flex items-center gap-2 text-[11px] font-black uppercase">
+                                            <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 flex items-center gap-1">
+                                                <CheckCircle size={12} /> {validCsvCount} Valid
+                                            </span>
+                                            {invalidCsvCount > 0 && (
+                                                <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-600 flex items-center gap-1">
+                                                    <AlertTriangle size={12} /> {invalidCsvCount} Invalid
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div className="overflow-y-auto max-h-60 divide-y divide-slate-100">
+                                        {parsedCsvRows.map((row) => (
+                                            <div
+                                                key={row.rowNumber}
+                                                className={`px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${row.isValid ? 'bg-white' : 'bg-rose-50/70'}`}
+                                            >
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                        <span className="text-[10px] font-black text-slate-400">#{row.rowNumber}</span>
+                                                        <span className="font-black text-slate-800 truncate">{row.title || '—'}</span>
+                                                        {row.eventType && (
+                                                            <span className={`px-2 py-0.5 rounded-full border text-[9px] font-black uppercase ${eventColorMap[row.eventType]?.badge || 'bg-rose-100 text-rose-600 border-rose-200'}`}>
+                                                                {row.eventType}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    {row.isValid ? (
+                                                        <p className="text-[11px] font-semibold text-slate-500 mt-0.5 truncate">
+                                                            {row.description || 'No description'}
+                                                        </p>
+                                                    ) : (
+                                                        <p className="text-[11px] font-bold text-rose-600 mt-0.5">
+                                                            ⚠️ {row.errorText}
+                                                        </p>
+                                                    )}
+                                                </div>
+
+                                                <div className="text-left sm:text-right shrink-0">
+                                                    <span className="font-black text-[#42A5F5]">
+                                                        {row.date}{row.toDate ? ` → ${row.toDate}` : ''}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Footer Buttons */}
+                            <div className="flex gap-3 mt-auto shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={closeCsvModal}
+                                    className="flex-1 py-4 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-2xl font-black uppercase tracking-widest text-xs transition-all"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleBulkCsvUpload}
+                                    disabled={isUploadingCsv || validCsvCount === 0}
+                                    className="flex-[2] py-4 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-2xl font-black uppercase tracking-widest text-xs shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition-all active:scale-95"
+                                >
+                                    {isUploadingCsv ? (
+                                        <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                    ) : (
+                                        <>
+                                            <Upload size={15} /> Publish {validCsvCount > 0 ? `${validCsvCount} Events` : 'Schedule'}
+                                        </>
+                                    )}
+                                </button>
+                            </div>
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
 
             {/* --- GLOBAL RESET CONFIRMATION MODAL --- */}
             <AnimatePresence>

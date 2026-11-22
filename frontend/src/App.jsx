@@ -93,6 +93,8 @@ import SuperAdminAccount from './pages/SuperAdminAccount';
 import SuperAdminTechnical from './pages/SuperAdminTechnical';
 import StudentCheckout from './pages/student/StudentCheckout';
 import PaymentMethods from './pages/student/PaymentMethods';
+import AdminFeesDetails from './pages/admin/AdminFeesDetails';
+import AdminAttendanceMonitor from './pages/admin/AdminAttendanceMonitor';
 
 // Landing page
 import LandingPage from './pages/LandingPage';
@@ -524,6 +526,8 @@ function App() {
           <Route path="/admin/session-upgrade" element={<SessionPromotion />} />
           <Route path="/admin/faculty-tracking" element={<FacultyTracking />} />
           <Route path="/admin/faculty-schedule/:empId" element={<FacultyScheduleView />} />
+          <Route path="/admin/fees" element={<AdminFeesDetails />} />
+          <Route path="/admin/attendance-monitor" element={<AdminAttendanceMonitor />} />
 
           {/* Transport Realted filepath */}
           <Route path="/admin/transport-setup" element={<TransportSetup />} />

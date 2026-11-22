@@ -96,11 +96,10 @@ const NoticeFeed = ({ user }) => {
                     const hasControl = isMasterAdmin || isOwner;
 
                     // --- TARGET LABEL LOGIC (FIXED) ---
-                    <br />
                     let targetLabel = "";
 
                     if (n.audience === 'all') {
-                        targetLabel = "All teachers and students";
+                        targetLabel = "Everyone (All Campus)";
                     } else if (n.audience === 'teachers') {
                         targetLabel = "All teachers";
                     } else if (n.audience === 'specific_grade') {

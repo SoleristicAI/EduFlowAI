@@ -305,7 +305,7 @@ class _NoticeFeedState extends ConsumerState<NoticeFeed> {
   }
 
   String _getTargetLabel(Map<String, dynamic> n) {
-    if (n['audience'] == 'all') return "All teachers and students";
+    if (n['audience'] == 'all') return "Everyone (All Campus)";
     if (n['audience'] == 'teachers') return "All teachers";
     if (n['audience'] == 'specific_grade') {
       var targetGrade = n['targetGrade'];
