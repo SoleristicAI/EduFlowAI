@@ -494,7 +494,7 @@ router.get('/check-finance-exists', protect, adminOnly, async (req, res) => {
         });
 
         // Agar mil gaya toh true, warna false
-        res.jsonf({ exists: !!financeTeacher });
+        res.json({ exists: !!financeTeacher });
     } catch (error) {
         res.status(500).json({ message: 'Error checking finance record' });
     }
@@ -736,6 +736,17 @@ router.post('/admin/finalize-session', protect, adminOnly, async (req, res) => {
         const { nextSession } = req.body;
         const school = await require('../models/School').findById(req.user.schoolId);
 
+        // 🔥 BACKUP FREEZE: Agar promote ke time archive nahi bana tha, toh session badalne se pehle freeze kar lo 🔥
+        const FeeSessionArchive = require('../models/FeeSessionArchive');
+        const alreadyArchived = await FeeSessionArchive.findOne({
+            schoolId: req.user.schoolId,
+            session: school.activeSession
+        });
+        if (!alreadyArchived) {
+            const { freezeSessionFinancials } = require('../utils/feeExecutiveEngine');
+            await freezeSessionFinancials(req.user.schoolId);
+        }
+
         school.activeSession = nextSession; // Naya saal shuru!
         school.upgradedClasses = []; // Purane locks clear kardo naye saal ke liye
         school.sessionStartDate = new Date(); // Jis din lock hoga, us din se pichli dates block!
@@ -789,6 +800,17 @@ router.post('/admin/promote-students', protect, adminOnly, async (req, res) => {
 
         if (!studentUpdates || studentUpdates.length === 0) {
             return res.status(400).json({ message: "No students selected for promotion." });
+        }
+
+        // 🔥 MASTER FREEZE: Pehli class promote hone se THEEK PEHLE purana session lock kar lo (original classes + active students intact rahenge) 🔥
+        const FeeSessionArchive = require('../models/FeeSessionArchive');
+        const alreadyArchived = await FeeSessionArchive.findOne({
+            schoolId: req.user.schoolId,
+            session: currentSession
+        });
+        if (!alreadyArchived) {
+            const { freezeSessionFinancials } = require('../utils/feeExecutiveEngine');
+            await freezeSessionFinancials(req.user.schoolId);
         }
 
         for (let update of studentUpdates) {
@@ -1017,6 +1039,23 @@ router.get('/:id', protect, async (req, res) => {
     } catch (error) {
         console.error("Profile Fetch Error:", error);
         res.status(500).json({ message: 'Error fetching profile' });
+    }
+});
+
+// --- GET ALL CAMPUS STAFF FOR ADMIN DASHBOARD SPOTLIGHT ---
+router.get('/admin/all-staff', protect, adminOnly, async (req, res) => {
+    try {
+        const staffMembers = await User.find({
+            schoolId: req.user.schoolId,
+            role: { $in: ['teacher', 'finance', 'librarian', 'transport_incharge', 'driver', 'staff'] }
+        })
+            .select('name avatar role employeeId customId phone email assignedClass subjects gender createdAt')
+            .sort({ role: 1, name: 1 });
+
+        res.json(staffMembers);
+    } catch (error) {
+        console.error("Fetch All Staff Error:", error);
+        res.status(500).json({ message: 'Failed to load staff directory' });
     }
 });
 

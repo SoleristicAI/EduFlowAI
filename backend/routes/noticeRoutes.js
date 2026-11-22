@@ -28,46 +28,62 @@ router.post('/create', protect, async (req, res) => {
     }
 });
 
-// --- DAY 134: FETCH NOTICES (WITH STRICT FINANCE FILTERING) ---
+// --- STRICT ROLE-BASED NOTICE ISOLATION ---
 router.get('/my-notices', protect, async (req, res) => {
     try {
+        const userRole = (req.user.role || '').toLowerCase();
         let baseQuery = { schoolId: req.user.schoolId };
 
-        if (req.user.role === 'student') {
-            const studentGrade = req.user.grade ? req.user.grade.trim().toUpperCase() : '';
+        if (userRole === 'admin' || userRole === 'superadmin') {
+            // Admin ko poora school oversight milega (sab notices)
+        }
+        else if (userRole === 'student') {
+            const rawGrade = req.user.grade ? req.user.grade.trim() : '';
+            const gradeMatcher = rawGrade
+                ? [new RegExp(`^${rawGrade.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), 'All']
+                : ['All'];
+
             baseQuery.$or = [
                 { audience: 'all' },
-                // ✅ FIX: Ab bache ko wo notice bhi dikhega jisme 'All' likha ho 
-                // ya phir specifically uski apni class likhi ho
-                { 
-                    audience: 'specific_grade', 
-                    targetGrade: { $in: [studentGrade, 'All'] } 
+                // Sirf apni exact class ya "All classes" wale notices
+                {
+                    audience: 'specific_grade',
+                    targetGrade: { $in: gradeMatcher }
                 }
             ];
-        } 
-        // FIX: Finance Teacher ke liye alag logic
-        else if (req.user.role === 'finance') {
-            baseQuery.$or = [
-                { audience: 'all' },       // Jo Admin ne sabko bheje (Teachers + Students)
-                { audience: 'teachers' }    // Jo Admin ne sirf staff/teachers ko bheje
-            ];
         }
-        else if (req.user.role === 'teacher') {
+        else if (userRole === 'teacher') {
+            // Teachers ko: All, Teachers-only, aur khud ke post kiye hue
             baseQuery.$or = [
                 { audience: 'all' },
                 { audience: 'teachers' },
-                { postedBy: req.user._id } // Khud ke bheje hue
+                { postedBy: req.user._id }
             ];
+        }
+        else if (userRole === 'finance') {
+            // Finance Teacher ko: All aur Teachers-only (class-wise nahi)
+            baseQuery.$or = [
+                { audience: 'all' },
+                { audience: 'teachers' }
+            ];
+        }
+        else {
+            // 🔥 STRICT LOCK FOR ALL CUSTOM ID ROLES (librarian, transport_incharge, driver, staff, etc.) 🔥
+            // Inko SIRF wahi notice dikhega jo sabko ("all") bheja gaya ho — na class ka, na teachers-only!
+            baseQuery.audience = 'all';
         }
 
         const notices = await Notice.find(baseQuery)
             .populate('postedBy', 'name role')
             .sort({ createdAt: -1 });
 
-        const unreadCount = req.user.role === 'admin' ? 0 : notices.filter(n => !n.viewedBy?.includes(req.user._id)).length;
+        const unreadCount = (userRole === 'admin' || userRole === 'superadmin')
+            ? 0
+            : notices.filter(n => !n.viewedBy?.some(id => id.toString() === req.user._id.toString())).length;
 
         res.json({ notices, unreadCount });
     } catch (error) {
+        console.error("Notice Fetch Error:", error);
         res.status(500).json({ message: 'Error fetching notices' });
     }
 });

@@ -1767,4 +1767,75 @@ router.get('/transport-summary', protect, async (req, res) => {
     }
 });
 
+// =========================================================================
+// 🔥 ADMIN EXECUTIVE FINANCIAL OVERVIEW (LIVE + ARCHIVED SESSION TRAVEL) 🔥
+// =========================================================================
+router.get('/admin/executive-overview', protect, async (req, res) => {
+    try {
+        if (!['admin', 'superadmin'].includes(req.user.role)) {
+            return res.status(403).json({ message: 'Access Denied: Admin Clearance Required! 🛑' });
+        }
+
+        const { compileExecutiveOverview } = require('../utils/feeExecutiveEngine');
+        const requestedSession = req.query.session || null;
+        const result = await compileExecutiveOverview(req.user.schoolId, requestedSession);
+
+        res.json(result);
+    } catch (error) {
+        console.error("ADMIN_EXECUTIVE_FEES_ERROR:", error);
+        res.status(500).json({ message: 'Failed to compile executive financial overview' });
+    }
+});
+
+// =========================================================================
+// 🔥 ADMIN TARGETED FEE REMINDER (ONLY DEFAULTERS) (/api/fees/admin/send-reminder) 🔥
+// =========================================================================
+router.post('/admin/send-reminder', protect, async (req, res) => {
+    try {
+        if (!['admin', 'superadmin'].includes(req.user.role)) {
+            return res.status(403).json({ message: 'Access Denied: Admin Only! 🛑' });
+        }
+
+        const { message, targetStudentIds } = req.body;
+        if (!message || !message.trim()) {
+            return res.status(400).json({ message: 'Reminder message cannot be empty!' });
+        }
+
+        // Frontend se IDs aayi toh wahi use karo, warna backend khud live defaulters nikal lega
+        let defaulterIds = Array.isArray(targetStudentIds) && targetStudentIds.length > 0
+            ? targetStudentIds
+            : null;
+
+        if (!defaulterIds) {
+            const { compileExecutiveOverview } = require('../utils/feeExecutiveEngine');
+            const liveData = await compileExecutiveOverview(req.user.schoolId, null);
+            defaulterIds = (liveData.defaulters || []).map(d => d._id);
+        }
+
+        if (defaulterIds.length === 0) {
+            return res.status(400).json({ message: 'No pending fee defaulters found! ✅' });
+        }
+
+        const FeeNotice = require('../models/FeeNotice');
+        const notice = await FeeNotice.create({
+            schoolId: req.user.schoolId,
+            title: '🚨 Urgent Fee Reminder (Admin Office)',
+            content: message.trim(),
+            noticeType: 'fee_alert',
+            isTargeted: true,
+            targetStudents: defaulterIds
+        });
+
+        res.status(201).json({
+            success: true,
+            message: `Fee reminder sent privately to ${defaulterIds.length} defaulters! 📢`,
+            targetedCount: defaulterIds.length,
+            notice
+        });
+    } catch (error) {
+        console.error("ADMIN_REMINDER_ERROR:", error);
+        res.status(500).json({ message: 'Failed to broadcast fee reminder' });
+    }
+});
+
 module.exports = router;

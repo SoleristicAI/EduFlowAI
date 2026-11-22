@@ -26,10 +26,22 @@ router.post('/publish', protect, financeOnly, async (req, res) => {
     }
 });
 
-// 2. GET: Student sirf apne school ke saare fees notices dekhega (http://localhost:5000/api/fee-notices/view)
+// 2. GET: Student ko saare normal (Finance) notices + sirf apne targeted (Admin) notices dikhenge
 router.get('/view', protect, async (req, res) => {
     try {
-        const notices = await FeeNotice.find({ schoolId: req.user.schoolId }).sort({ createdAt: -1 });
+        let query = { schoolId: req.user.schoolId };
+
+        if (req.user.role === 'student') {
+            query.$or = [
+                { isTargeted: { $ne: true } }, // Finance teacher ke sabhi school-wide notices
+                { isTargeted: true, targetStudents: req.user._id } // Admin ka notice sirf agar ye student defaulter list mein ho
+            ];
+        } else if (req.user.role === 'finance') {
+            // Finance teacher ko apni history mein sirf apne normal notices dikhenge
+            query.isTargeted = { $ne: true };
+        }
+
+        const notices = await FeeNotice.find(query).sort({ createdAt: -1 });
         res.json({ success: true, notices });
     } catch (error) {
         res.status(500).json({ message: 'Error fetching notices' });
