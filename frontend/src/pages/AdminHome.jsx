@@ -4,7 +4,7 @@ import {
     ClipboardList, Database, UserCheck, Calendar, ClipboardCheck,
     MessageSquare, Zap, Bus, Search, Bell, Moon, Sun, Plus, School,
     LayoutDashboard, CheckCircle, User, Settings, LogOut, Image as ImageIcon,
-    BookOpen, ArrowUpRight, X, Sparkles, Edit3, Wallet, Clock, ChevronLeft, ChevronRight, Phone, Mail
+    BookOpen, ArrowUpRight, X, Sparkles, Edit3, Wallet, Clock, ChevronLeft, ChevronRight, Phone, Mail, Trophy
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -88,6 +88,13 @@ const AdminHome = ({ onSupportClick }) => {
         unmarkedClasses: [],
         pendingLeavesCount: 0,
         lowAttendanceCount: 0
+    });
+
+    // 🔥 ACADEMIC PERFORMANCE & TOPPERS PULSE STATE 🔥
+    const [academicPulse, setAcademicPulse] = useState({
+        overview: { schoolAverage: 0, passRate: 0, totalPublishedExams: 0, needsAttentionCount: 0, topClass: null },
+        schoolToppers: [],
+        classAnalytics: []
     });
 
     const openDefaulterSpotlight = async () => {
@@ -184,6 +191,20 @@ const AdminHome = ({ onSupportClick }) => {
                     }
                 } catch (attErr) {
                     console.error("Live attendance pulse fetch failed", attErr);
+                }
+
+                // 🔥 FETCH PUBLISHED EXAM TOPPERS & ACADEMIC PULSE 🔥
+                try {
+                    const { data: acadRes } = await API.get('/exam-results/admin/school-analytics');
+                    if (acadRes) {
+                        setAcademicPulse({
+                            overview: acadRes.overview || {},
+                            schoolToppers: acadRes.schoolToppers || [],
+                            classAnalytics: acadRes.classAnalytics || []
+                        });
+                    }
+                } catch (acadErr) {
+                    console.error("Academic analytics pulse fetch failed", acadErr);
                 }
 
                 const { data: statsData } = await API.get('/users/admin/live-stats');
@@ -292,6 +313,10 @@ const AdminHome = ({ onSupportClick }) => {
             category: 'Overview',
             items: [
                 { id: 'dashboard', title: 'Dashboard', route: '/admin/dashboard', icon: <LayoutDashboard size={18} /> },
+                ...(hasStandardFeatures ? [
+                    { id: 'attendance-monitor', title: 'Live Attendance Hub', route: '/admin/attendance-monitor', icon: <CheckCircle size={18} /> },
+                    { id: 'academic-performance', title: 'Academic Insights', route: '/admin/academic-performance', icon: <Trophy size={18} /> },
+                ] : [])
             ]
         },
         {
@@ -383,387 +408,11 @@ const AdminHome = ({ onSupportClick }) => {
         };
     }, [searchMenuQuery, hasStandardFeatures, hasTransportAccess, hasLibraryAccess]);
 
-    return (
-        <div className="flex h-screen bg-[#F4F7FB] dark:bg-[#0B1120] font-sans transition-colors duration-300 overflow-hidden">
+  return (
+        <div className="w-full min-h-full bg-[#F4F7FB] dark:bg-[#0B1120] font-sans transition-colors duration-300">
 
-            {/* 🔥 SCOPED SCROLLBAR CLEANUP (Removes ugly dark native scrollbar completely) 🔥 */}
-            <style>{`
-                .sidebar-hide-native-scroll {
-                    -ms-overflow-style: none;
-                    scrollbar-width: none;
-                }
-                .sidebar-hide-native-scroll::-webkit-scrollbar {
-                    display: none;
-                    width: 0;
-                    height: 0;
-                }
-                .dashboard-smooth-scroll {
-                    scrollbar-width: thin;
-                    scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
-                }
-                .dashboard-smooth-scroll::-webkit-scrollbar {
-                    width: 6px;
-                }
-                .dashboard-smooth-scroll::-webkit-scrollbar-track {
-                    background: transparent;
-                }
-                .dashboard-smooth-scroll::-webkit-scrollbar-thumb {
-                    background: rgba(148, 163, 184, 0.35);
-                    border-radius: 9999px;
-                }
-                .dashboard-smooth-scroll::-webkit-scrollbar-thumb:hover {
-                    background: rgba(66, 165, 245, 0.65);
-                }
-            `}</style>
-
-            {/* ==================== LEFT SIDEBAR (ENHANCED & CATEGORIZED) ==================== */}
-            <aside className="w-72 bg-white dark:bg-[#131C31] border-r border-slate-200/80 dark:border-slate-800/80 flex-col hidden lg:flex shrink-0 transition-colors duration-300 shadow-[4px_0_24px_rgba(15,23,42,0.03)] relative z-20">
-
-                {/* Brand Header */}
-                <div className="h-20 flex items-center justify-between px-6 border-b border-slate-100 dark:border-slate-800/80 shrink-0">
-                    <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#42A5F5] to-blue-600 text-white flex items-center justify-center shadow-lg shadow-blue-500/25">
-                            <School size={22} />
-                        </div>
-                        <div>
-                            <span className="text-xl font-black italic text-slate-800 dark:text-white tracking-tight block leading-none">
-                                EduFlowAI
-                            </span>
-                            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-[#42A5F5] mt-1 block">
-                                Admin Console
-                            </span>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Sidebar Search */}
-                <div className="px-4 pt-5 pb-3 shrink-0">
-                    <div className="relative group">
-                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#42A5F5] transition-colors" size={15} />
-                        <input
-                            type="text"
-                            placeholder="Filter modules..."
-                            value={searchMenuQuery}
-                            onChange={(e) => setSearchMenuQuery(e.target.value)}
-                            className="w-full pl-10 pr-9 py-2.5 bg-slate-100/80 dark:bg-[#0B1120] rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 placeholder:text-slate-400 outline-none border border-slate-200/60 dark:border-slate-800 focus:border-[#42A5F5] focus:bg-white dark:focus:bg-[#0F172A] transition-all"
-                        />
-                        {searchMenuQuery && (
-                            <button
-                                onClick={() => setSearchMenuQuery('')}
-                                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                            >
-                                <X size={14} />
-                            </button>
-                        )}
-                    </div>
-                </div>
-
-                {/* Categorized Menu + Custom Floating Smooth Scroll Indicator */}
-                <div className="relative flex-1 min-h-0">
-                    <div
-                        ref={sidebarScrollRef}
-                        onScroll={handleSidebarScroll}
-                        className="h-full overflow-y-auto sidebar-hide-native-scroll px-4 pt-2 pb-8 space-y-6"
-                    >
-                        {filteredCategories.length === 0 ? (
-                            <div className="py-12 text-center">
-                                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">No module found</p>
-                            </div>
-                        ) : (
-                            filteredCategories.map((group) => (
-                                <div key={group.category} className="space-y-1.5">
-                                    {/* Category Header */}
-                                    <div className="flex items-center gap-2 px-3 mb-2">
-                                        <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.18em] whitespace-nowrap">
-                                            {group.category}
-                                        </span>
-                                        <div className="h-px flex-1 bg-slate-100 dark:bg-slate-800/80" />
-                                    </div>
-
-                                    {/* Category Items */}
-                                    {group.items.map((module) => {
-                                        const isActive = location.pathname === module.route || (module.id === 'dashboard' && location.pathname === '/admin');
-                                        return (
-                                            <button
-                                                key={module.id}
-                                                onClick={() => navigate(module.route)}
-                                                className={`group relative w-full flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-[13px] font-bold transition-all duration-200 active:scale-[0.98] ${isActive
-                                                    ? 'bg-gradient-to-r from-[#42A5F5]/15 via-blue-500/10 to-transparent text-[#42A5F5] shadow-[inset_0_0_0_1px_rgba(66,165,245,0.2)]'
-                                                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-100'
-                                                    }`}
-                                            >
-                                                {/* Active Glowing Left Pill */}
-                                                {isActive && (
-                                                    <motion.span
-                                                        layoutId="activeSidebarPill"
-                                                        className="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-[#42A5F5] shadow-[0_0_10px_rgba(66,165,245,0.8)]"
-                                                    />
-                                                )}
-
-                                                <span className={`p-1.5 rounded-xl transition-colors ${isActive
-                                                    ? 'bg-[#42A5F5] text-white shadow-sm shadow-blue-500/30'
-                                                    : 'bg-slate-100/90 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 group-hover:text-[#42A5F5] group-hover:bg-blue-50 dark:group-hover:bg-[#42A5F5]/15'
-                                                    }`}>
-                                                    {module.icon}
-                                                </span>
-                                                <span className="truncate flex-1 text-left tracking-tight">{module.title}</span>
-                                                {isActive && <span className="w-1.5 h-1.5 rounded-full bg-[#42A5F5]" />}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            ))
-                        )}
-                    </div>
-
-                    {/* 🔥 CUSTOM SMOOTH FLEXIBLE SCROLL LINE (Moves fluidly with scroll) 🔥 */}
-                    {scrollThumb.visible && (
-                        <div className="pointer-events-none absolute top-0 right-1.5 bottom-0 w-1.5 flex justify-center">
-                            {/* Subtle Faint Track */}
-                            <div className="w-[2px] h-[calc(100%-24px)] my-3 rounded-full bg-slate-200/50 dark:bg-slate-800/60" />
-                            {/* Dynamic Flexible Glowing Pill */}
-                            <motion.div
-                                animate={{
-                                    y: scrollThumb.top,
-                                    height: scrollThumb.height,
-                                    width: isSidebarScrolling ? 4.5 : 3,
-                                    opacity: isSidebarScrolling ? 1 : 0.55
-                                }}
-                                transition={{
-                                    y: { type: 'spring', stiffness: 420, damping: 36, mass: 0.4 },
-                                    height: { duration: 0.2 },
-                                    width: { duration: 0.2 },
-                                    opacity: { duration: 0.25 }
-                                }}
-                                className={`absolute top-0 rounded-full ${isSidebarScrolling
-                                    ? 'bg-gradient-to-b from-[#42A5F5] to-blue-600 shadow-[0_0_10px_rgba(66,165,245,0.65)]'
-                                    : 'bg-slate-300 dark:bg-slate-600'
-                                    }`}
-                            />
-                        </div>
-                    )}
-                </div>
-
-                {/* Bottom Session Footer Strip */}
-                <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 shrink-0">
-                    <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200/60 dark:border-slate-800">
-                        <div className="flex items-center gap-2 min-w-0">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                            <span className="text-[11px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-wider truncate">
-                                {activeSession}
-                            </span>
-                        </div>
-                        <span className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                            Live
-                        </span>
-                    </div>
-                </div>
-            </aside>
-
-            {/* ==================== MAIN CONTENT AREA ==================== */}
-            <main className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
-
-                {/* --- TOP NAVBAR (GLASSMORPHIC) --- */}
-                <header className="h-20 bg-white/85 dark:bg-[#131C31]/85 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between px-6 lg:px-8 shrink-0 transition-colors duration-300 relative z-30">
-
-                    {/* 🔥 LIVE GLOBAL SEARCH BAR (Input + Dropdown Dono) 🔥 */}
-                    <div className="relative w-64 md:w-[420px] hidden sm:block group" ref={searchRef}>
-                        <Search className={`absolute left-4 top-1/2 -translate-y-1/2 transition-colors z-10 ${globalSearch ? 'text-[#42A5F5]' : 'text-slate-400 group-focus-within:text-[#42A5F5]'}`} size={16} />
-
-                        <input
-                            type="text"
-                            placeholder="Search students, teachers, IDs..."
-                            value={globalSearch}
-                            onChange={(e) => setGlobalSearch(e.target.value)}
-                            className="w-full pl-11 pr-10 py-2.5 bg-slate-100/90 dark:bg-[#0B1120] rounded-2xl text-sm font-bold text-slate-700 dark:text-slate-200 placeholder:text-slate-400 outline-none border border-slate-200/60 dark:border-slate-800 focus:border-[#42A5F5] focus:bg-white dark:focus:bg-[#0F172A] focus:ring-4 focus:ring-blue-500/10 transition-all relative z-0"
-                        />
-                        {isSearching && (
-                            <div className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 border-2 border-slate-300 border-t-[#42A5F5] rounded-full animate-spin"></div>
-                        )}
-                        {!isSearching && globalSearch && (
-                            <button
-                                onClick={() => setGlobalSearch('')}
-                                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                            >
-                                <X size={15} />
-                            </button>
-                        )}
-
-                        {/* SEARCH DROPDOWN */}
-                        <AnimatePresence>
-                            {globalSearch.length >= 2 && (
-                                <motion.div
-                                    initial={{ opacity: 0, y: 10, scale: 0.98 }}
-                                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                                    exit={{ opacity: 0, y: 6 }}
-                                    className="absolute left-0 top-13 w-full md:w-[115%] bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 shadow-2xl rounded-2xl overflow-hidden z-50 max-h-[400px] overflow-y-auto dashboard-smooth-scroll"
-                                >
-                                    {isSearching && (
-                                        <div className="p-6 text-center text-[#42A5F5] font-black uppercase tracking-widest text-xs italic">
-                                            Scanning Database...
-                                        </div>
-                                    )}
-
-                                    {!isSearching && searchResults.students.length === 0 && searchResults.faculty.length === 0 && searchResults.finance.length === 0 && (
-                                        <div className="p-8 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
-                                            <div className="w-12 h-12 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center">
-                                                <Search size={20} className="text-slate-300 dark:text-slate-600" />
-                                            </div>
-                                            <div>
-                                                <p className="font-black text-slate-600 dark:text-slate-300 text-sm">No User Found</p>
-                                                <p className="text-[10px] font-bold uppercase tracking-widest mt-1">Try another name or ID</p>
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {!isSearching && searchResults.students.length > 0 && (
-                                        <div className="mb-2">
-                                            <div className="px-4 py-2 bg-slate-50 dark:bg-slate-800/80 text-[10px] font-black text-slate-400 uppercase tracking-widest sticky top-0 backdrop-blur-md">Students</div>
-                                            {searchResults.students.map(s => (
-                                                <div key={s._id} onClick={() => { setGlobalSearch(''); navigate(`/admin/user-profile/${s._id}`); }} className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 cursor-pointer hover:bg-blue-50 dark:hover:bg-[#42A5F5]/10 transition-colors">
-                                                    <p className="text-[13px] font-bold text-slate-800 dark:text-slate-200">{s.name} • Class: {s.grade} • Adm: {s.admissionNo}</p>
-                                                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-1">Enroll: {s.enrollmentNo}</p>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
-
-                                    {!isSearching && searchResults.faculty.length > 0 && (
-                                        <div className="mb-2">
-                                            <div className="px-4 py-2 bg-slate-50 dark:bg-slate-800/80 text-[10px] font-black text-slate-400 uppercase tracking-widest sticky top-0 backdrop-blur-md">Faculty / Staff</div>
-                                            {searchResults.faculty.map(f => (
-                                                <div key={f._id} onClick={() => { setGlobalSearch(''); navigate(`/admin/user-profile/${f._id}`); }} className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 cursor-pointer hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition-colors">
-                                                    <p className="text-[13px] font-bold text-slate-800 dark:text-slate-200">{f.name} • EMP ID: {f.employeeId || f.enrollmentNo || 'N/A'}</p>
-                                                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-1">Dept: {f.role} {f.assignedClass ? `• Class Tr: ${f.assignedClass}` : ''}</p>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
-
-                                    {!isSearching && searchResults.finance.length > 0 && (
-                                        <div>
-                                            <div className="px-4 py-2 bg-slate-50 dark:bg-slate-800/80 text-[10px] font-black text-slate-400 uppercase tracking-widest sticky top-0 backdrop-blur-md">Finance Admin</div>
-                                            {searchResults.finance.map(fin => (
-                                                <div key={fin._id} onClick={() => { setGlobalSearch(''); navigate(`/admin/user-profile/${fin._id}`); }} className="px-4 py-3 cursor-pointer hover:bg-amber-50 dark:hover:bg-amber-500/10 transition-colors">
-                                                    <p className="text-[13px] font-bold text-slate-800 dark:text-slate-200">{fin.name} • EMP ID: {fin.employeeId || fin.enrollmentNo || 'N/A'}</p>
-                                                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-1">Role: Accountant</p>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
-                                </motion.div>
-                            )}
-                        </AnimatePresence>
-                    </div>
-
-                    <div className="flex items-center gap-3 ml-auto">
-                        <div className="hidden md:flex items-center gap-2 px-4 py-2 bg-blue-50/80 dark:bg-[#42A5F5]/10 border border-blue-100 dark:border-[#42A5F5]/20 rounded-xl backdrop-blur-md">
-                            <Calendar size={14} className="text-[#42A5F5]" />
-                            <span className="text-[11px] font-black text-slate-700 dark:text-slate-200 tracking-wider uppercase">Session: {activeSession}</span>
-                        </div>
-
-                        {/* ADD NEW DROPDOWN */}
-                        <div className="relative" ref={addMenuRef}>
-                            <motion.button
-                                whileTap={{ scale: 0.92 }}
-                                onClick={() => setShowAddMenu(!showAddMenu)}
-                                className="w-10 h-10 flex items-center justify-center bg-gradient-to-br from-[#42A5F5] to-blue-600 text-white rounded-xl shadow-md shadow-blue-500/25 hover:brightness-105 transition-all"
-                            >
-                                <Plus size={20} />
-                            </motion.button>
-
-                            <AnimatePresence>
-                                {showAddMenu && (
-                                    <motion.div
-                                        initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                                        exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                                        className="absolute right-0 top-14 w-64 bg-white dark:bg-[#1E293B] border border-slate-200/80 dark:border-slate-700 rounded-2xl shadow-2xl p-4 z-50"
-                                    >
-                                        <p className="text-[10px] font-black text-slate-400 mb-3 tracking-widest uppercase">Add New Record</p>
-                                        <div className="grid grid-cols-2 gap-3">
-                                            <div onClick={() => { navigate('/admin/add-student'); setShowAddMenu(false); }} className="flex flex-col items-center p-3.5 rounded-xl hover:bg-blue-50/70 dark:hover:bg-slate-800 cursor-pointer border border-slate-100 dark:border-slate-700 hover:border-blue-200 transition-all">
-                                                <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-500/20 text-blue-600 dark:text-[#42A5F5] flex items-center justify-center mb-2"><Users size={18} /></div>
-                                                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Students</span>
-                                            </div>
-                                            <div onClick={() => { navigate('/admin/add-teacher'); setShowAddMenu(false); }} className="flex flex-col items-center p-3.5 rounded-xl hover:bg-emerald-50/70 dark:hover:bg-slate-800 cursor-pointer border border-slate-100 dark:border-slate-700 hover:border-emerald-200 transition-all">
-                                                <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-2"><Bot size={18} /></div>
-                                                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Teachers</span>
-                                            </div>
-                                        </div>
-                                    </motion.div>
-                                )}
-                            </AnimatePresence>
-                        </div>
-
-                        {/* HEADPHONES SUPPORT BUTTON */}
-                        <motion.button
-                            whileTap={{ scale: 0.92 }}
-                            onClick={onSupportClick}
-                            title="Support Desk"
-                            className="w-10 h-10 flex items-center justify-center bg-slate-100/90 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-white/10 hover:text-[#42A5F5] rounded-xl transition-all"
-                        >
-                            <Headphones size={18} />
-                        </motion.button>
-
-                        {/* BELL NOTICE BUTTON */}
-                        <motion.button
-                            whileTap={{ scale: 0.92 }}
-                            onClick={() => navigate('/notice-feed')}
-                            title="Notice Feed"
-                            className="w-10 h-10 flex items-center justify-center bg-slate-100/90 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-white/10 hover:text-[#42A5F5] rounded-xl transition-all relative"
-                        >
-                            <Bell size={18} />
-                            <span className="absolute top-2 right-2 w-2 h-2 bg-rose-500 rounded-full animate-pulse ring-2 ring-white dark:ring-slate-900"></span>
-                        </motion.button>
-
-                        {/* PROFILE MENU DROPDOWN */}
-                        <div className="relative" ref={profileMenuRef}>
-                            <motion.div
-                                whileTap={{ scale: 0.95 }}
-                                onClick={() => setShowProfileMenu(!showProfileMenu)}
-                                className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 p-1 flex items-center justify-center overflow-hidden border-2 border-slate-200 dark:border-slate-700 cursor-pointer hover:border-[#42A5F5] dark:hover:border-[#42A5F5] transition-colors shadow-sm"
-                            >
-                                <img src={schoolLogoImg || defaultLogoPlaceholder} alt="School Logo" className="w-full h-full object-contain" />
-                            </motion.div>
-
-                            <AnimatePresence>
-                                {showProfileMenu && (
-                                    <motion.div
-                                        initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                                        exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                                        className="absolute right-0 top-14 w-56 bg-white dark:bg-[#1E293B] border border-slate-200/80 dark:border-slate-700 rounded-2xl shadow-2xl py-2 z-50"
-                                    >
-                                        <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 mb-2">
-                                            <p className="text-sm font-black text-slate-800 dark:text-white truncate capitalize">{adminName}</p>
-                                            <p className="text-[10px] font-bold text-[#42A5F5] uppercase tracking-widest mt-0.5">{currentUser?.role || 'Administrator'}</p>
-                                        </div>
-
-                                        <div className="px-2 space-y-1">
-                                            <button onClick={() => { navigate('/my-account'); setShowProfileMenu(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-left">
-                                                <User size={16} className="text-slate-400" /> My Account
-                                            </button>
-
-                                            <button onClick={() => { navigate('/settings'); setShowProfileMenu(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-left">
-                                                <Settings size={16} className="text-slate-400" /> Settings
-                                            </button>
-
-                                            <div className="h-px bg-slate-100 dark:bg-slate-700 my-2 mx-2"></div>
-
-                                            <button onClick={() => { setShowLogoutModal(true); setShowProfileMenu(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-black text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors text-left tracking-wide">
-                                                <LogOut size={16} /> Logout
-                                            </button>
-                                        </div>
-                                    </motion.div>
-                                )}
-                            </AnimatePresence>
-                        </div>
-                    </div>
-                </header>
-
-                {/* --- DASHBOARD CONTENT --- */}
-                <div className="flex-1 overflow-y-auto dashboard-smooth-scroll p-6 lg:p-8 space-y-7">
+            {/* --- DASHBOARD CONTENT --- */}
+            <div className="p-6 lg:p-8 space-y-7">
 
                     {/* PAGE TITLE & QUICK ACTION BUTTONS */}
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -1285,6 +934,168 @@ const AdminHome = ({ onSupportClick }) => {
                         </div>
                     </div>
 
+                    {/* 🔥 ACADEMIC PERFORMANCE & CLASS TOPPERS PULSE (REDIRECTS TO DEEP INSIGHTS) 🔥 */}
+                    <div className="bg-white dark:bg-[#131C31] rounded-[2.25rem] p-6 md:p-8 shadow-sm border border-slate-200/70 dark:border-slate-800">
+                        {/* Header */}
+                        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                            <div className="flex items-center gap-3.5">
+                                <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/15 text-amber-500">
+                                    <Trophy size={22} />
+                                </div>
+                                <div>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <h3 className="text-xl font-black italic uppercase text-slate-800 dark:text-white tracking-tight">
+                                            Academic Performance & Toppers
+                                        </h3>
+                                        <span className="px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] font-black uppercase tracking-wider">
+                                            {academicPulse.overview?.totalPublishedExams || 0} Exams Published
+                                        </span>
+                                    </div>
+                                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
+                                        Session {activeSession} • Overall Merit, Class Health & Top Scholars
+                                    </p>
+                                </div>
+                            </div>
+
+                            <button
+                                onClick={() => navigate('/admin/academic-performance')}
+                                className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-105 text-white text-[11px] font-black uppercase tracking-widest shadow-md shadow-amber-500/20 transition-all active:scale-95"
+                            >
+                                Full Academic Insights <ArrowUpRight size={15} />
+                            </button>
+                        </div>
+
+                        {(academicPulse.overview?.totalPublishedExams || 0) === 0 ? (
+                            <div className="py-10 px-6 rounded-3xl border-2 border-dashed border-slate-200 dark:border-slate-800 text-center">
+                                <Trophy size={34} className="mx-auto text-slate-300 dark:text-slate-600 mb-2.5" />
+                                <p className="text-sm font-black text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                                    No Exam Results Published Yet for {activeSession}
+                                </p>
+                                <p className="text-xs font-semibold text-slate-400 mt-1">
+                                    As soon as class teachers publish report cards, campus toppers & class averages will sync here automatically.
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+
+                                {/* Left: School Average Ring + Pass Rate & Attention */}
+                                <div
+                                    onClick={() => navigate('/admin/academic-performance?tab=classes')}
+                                    className="lg:col-span-4 cursor-pointer p-5 rounded-3xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 hover:border-[#42A5F5]/60 flex items-center gap-5 transition-all"
+                                >
+                                    <div className="relative w-24 h-24 shrink-0 flex items-center justify-center">
+                                        <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
+                                            <circle cx="50" cy="50" r="40" fill="none" stroke="currentColor" strokeWidth="10" className="text-slate-200 dark:text-slate-800" />
+                                            <circle
+                                                cx="50" cy="50" r="40" fill="none" stroke="currentColor" strokeWidth="10"
+                                                strokeLinecap="round"
+                                                strokeDasharray={251.3}
+                                                strokeDashoffset={251.3 - (251.3 * Math.min(100, academicPulse.overview?.schoolAverage || 0)) / 100}
+                                                className="text-[#42A5F5] transition-all duration-700"
+                                            />
+                                        </svg>
+                                        <div className="absolute text-center">
+                                            <span className="text-lg font-black text-slate-800 dark:text-white leading-none block">
+                                                {academicPulse.overview?.schoolAverage || 0}%
+                                            </span>
+                                            <span className="text-[8px] font-black uppercase text-slate-400">Avg</span>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex-1 space-y-2.5">
+                                        <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#131C31] border border-emerald-100 dark:border-emerald-500/20 flex items-center justify-between">
+                                            <span className="text-[10px] font-black uppercase text-slate-500">Pass Rate</span>
+                                            <span className="text-sm font-black text-emerald-500">{academicPulse.overview?.passRate || 0}%</span>
+                                        </div>
+                                        <div
+                                            onClick={(e) => { e.stopPropagation(); navigate('/admin/academic-performance?tab=attention'); }}
+                                            className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#131C31] border border-rose-100 dark:border-rose-500/20 hover:border-rose-400 flex items-center justify-between transition-all"
+                                        >
+                                            <span className="text-[10px] font-black uppercase text-slate-500">Below 40%</span>
+                                            <span className="text-sm font-black text-rose-500">{academicPulse.overview?.needsAttentionCount || 0}</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Middle: Top 3 Campus Scholars */}
+                                <div className="lg:col-span-5 p-5 rounded-3xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 flex flex-col justify-between">
+                                    <div className="flex items-center justify-between mb-3">
+                                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                            Campus Top 3 Rankers
+                                        </span>
+                                        <button
+                                            onClick={() => navigate('/admin/academic-performance?tab=toppers')}
+                                            className="text-[10px] font-black uppercase tracking-wider text-[#42A5F5] hover:underline"
+                                        >
+                                            All Class Toppers →
+                                        </button>
+                                    </div>
+
+                                    <div className="space-y-2">
+                                        {(academicPulse.schoolToppers || []).slice(0, 3).map((stu, idx) => (
+                                            <div
+                                                key={`${stu.studentId}-${stu.grade}`}
+                                                onClick={() => navigate('/admin/academic-performance?tab=toppers')}
+                                                className="cursor-pointer p-2.5 px-3 rounded-2xl bg-white dark:bg-[#131C31] border border-slate-100 dark:border-slate-800 hover:border-amber-300 flex items-center justify-between gap-3 transition-all"
+                                            >
+                                                <div className="flex items-center gap-3 min-w-0">
+                                                    <span className={`w-7 h-7 rounded-lg font-black text-[11px] flex items-center justify-center shrink-0 ${
+                                                        idx === 0 ? 'bg-amber-400 text-slate-900'
+                                                            : idx === 1 ? 'bg-slate-200 text-slate-700'
+                                                                : 'bg-orange-200 text-orange-800'
+                                                    }`}>
+                                                        #{idx + 1}
+                                                    </span>
+                                                    <div className="min-w-0">
+                                                        <p className="text-xs font-black text-slate-800 dark:text-white capitalize truncate">
+                                                            {stu.name}
+                                                        </p>
+                                                        <p className="text-[10px] font-bold text-slate-400 uppercase">
+                                                            Class {stu.grade}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <span className="text-sm font-black text-emerald-500 shrink-0">
+                                                    {stu.percentage}%
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* Right: Top Classes Quick Snapshot */}
+                                <div
+                                    onClick={() => navigate('/admin/academic-performance?tab=classes')}
+                                    className="lg:col-span-3 cursor-pointer p-5 rounded-3xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 hover:border-[#42A5F5]/60 flex flex-col justify-between transition-all"
+                                >
+                                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-3 block">
+                                        Class Averages
+                                    </span>
+
+                                    <div className="space-y-3">
+                                        {(academicPulse.classAnalytics || [])
+                                            .filter(c => c.evaluatedStudents > 0)
+                                            .slice(0, 4)
+                                            .map(cls => (
+                                                <div key={cls.grade} className="space-y-1">
+                                                    <div className="flex justify-between text-[11px] font-black uppercase">
+                                                        <span className="text-slate-700 dark:text-slate-200">Class {cls.grade}</span>
+                                                        <span className="text-[#42A5F5]">{cls.classAverage}%</span>
+                                                    </div>
+                                                    <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                                                        <div
+                                                            style={{ width: `${cls.classAverage}%` }}
+                                                            className="h-full bg-gradient-to-r from-[#42A5F5] to-blue-600 rounded-full"
+                                                        />
+                                                    </div>
+                                                </div>
+                                            ))}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
                     {/* 🔥 UPCOMING ACADEMIC SCHEDULE (HOLIDAYS, EXAMS, PTMs & EVENTS) 🔥 */}
                     <div className="bg-white dark:bg-[#131C31] rounded-[2.25rem] p-6 md:p-8 shadow-sm border border-slate-200/70 dark:border-slate-800">
                         {/* Header & Filter Pills */}
@@ -1453,7 +1264,6 @@ const AdminHome = ({ onSupportClick }) => {
                     </div>
 
                 </div>
-            </main>
 
             {/* 🔥 FULL-SCREEN DEFAULTER SPOTLIGHT MODAL (ONE BY ONE VIEWER) 🔥 */}
             <AnimatePresence>
@@ -2123,50 +1933,6 @@ const AdminHome = ({ onSupportClick }) => {
                         </div>
                     );
                 })()}
-            </AnimatePresence>
-
-            {/* --- LOGOUT CONFIRMATION MODAL --- */}
-            <AnimatePresence>
-                {showLogoutModal && (
-                    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            className="absolute inset-0 bg-slate-900/60 backdrop-blur-md"
-                        />
-
-                        <motion.div
-                            initial={{ scale: 0.9, y: 20, opacity: 0 }}
-                            animate={{ scale: 1, y: 0, opacity: 1 }}
-                            exit={{ scale: 0.9, y: 20, opacity: 0 }}
-                            className="bg-white dark:bg-[#1E293B] w-full max-w-sm rounded-[2.5rem] p-8 shadow-2xl relative z-10 text-center border border-slate-100 dark:border-slate-700"
-                        >
-                            <div className="w-20 h-20 bg-rose-50 dark:bg-rose-500/15 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner">
-                                <LogOut className="text-rose-500" size={32} />
-                            </div>
-                            <h2 className="text-2xl font-black text-slate-800 dark:text-white mb-2 uppercase tracking-tight">Sign Out?</h2>
-                            <p className="text-slate-500 dark:text-slate-400 font-bold mb-8 text-sm">
-                                Are you sure you want to end your current session?
-                            </p>
-
-                            <div className="flex gap-4">
-                                <button
-                                    onClick={handleLogout}
-                                    className="flex-1 bg-rose-500 hover:bg-rose-600 text-white py-4 rounded-2xl font-black uppercase tracking-widest text-xs shadow-lg shadow-rose-500/30 active:scale-95 transition-all"
-                                >
-                                    Confirm
-                                </button>
-                                <button
-                                    onClick={() => setShowLogoutModal(false)}
-                                    className="flex-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 py-4 rounded-2xl font-black uppercase tracking-widest text-xs active:scale-95 transition-all"
-                                >
-                                    Cancel
-                                </button>
-                            </div>
-                        </motion.div>
-                    </div>
-                )}
             </AnimatePresence>
 
             {msg && <Toast message={msg} onClose={() => setMsg('')} />}

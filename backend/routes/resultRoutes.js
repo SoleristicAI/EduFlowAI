@@ -324,4 +324,309 @@ router.get('/student-performance/:studentId', protect, async (req, res) => {
     }
 });
 
+// =========================================================================
+// 🔥 10. ADMIN: SCHOOL-WIDE ACADEMIC PERFORMANCE, CLASS TOPPERS & ANALYTICS 🔥
+// =========================================================================
+router.get('/admin/school-analytics', protect, async (req, res) => {
+    try {
+        if (!['admin', 'superadmin'].includes(req.user.role)) {
+            return res.status(403).json({ message: 'Access Denied: Admin Clearance Required! 🛑' });
+        }
+
+        const schoolId = req.user.schoolId;
+        const requestedSession = req.query.session || null;
+        const examTitleFilter = req.query.examTitle || 'ALL';
+
+        const [school, resultSessions, historySessions] = await Promise.all([
+            School.findById(schoolId).select('activeSession schoolName'),
+            Result.distinct('session', { schoolId }),
+            User.distinct('academicHistory.session', { schoolId })
+        ]);
+
+        const activeSession = school?.activeSession || '2026-2027';
+        const targetSession = requestedSession || activeSession;
+
+        const sessionSet = new Set([activeSession]);
+        resultSessions.forEach(s => s && sessionSet.add(s));
+        historySessions.forEach(s => s && sessionSet.add(s));
+        const availableSessions = Array.from(sessionSet).sort((a, b) => b.localeCompare(a));
+
+        const sessionFilter = targetSession === '2026-2027'
+            ? { $or: [{ session: targetSession }, { session: { $exists: false } }] }
+            : { session: targetSession };
+
+        // Fetch all results (published + pending) for target session
+        const allSessionResults = await Result.find({
+            schoolId,
+            ...sessionFilter
+        }).sort({ createdAt: -1 }).lean();
+
+        const publishedAll = allSessionResults.filter(r => r.status === 'published');
+        const pendingAll = allSessionResults.filter(r => r.status !== 'published');
+
+        // Distinct Published Exam Titles for Filter Dropdown
+        const availableExams = Array.from(new Set(publishedAll.map(r => r.examTitle).filter(Boolean)));
+
+        // Filter by selected Exam Title (if not ALL)
+        const publishedResults = examTitleFilter === 'ALL'
+            ? publishedAll
+            : publishedAll.filter(r => r.examTitle === examTitleFilter);
+
+        // Batch-fetch student avatars & phones in ONE query
+        const studentIdSet = new Set();
+        publishedResults.forEach(resObj => {
+            (resObj.studentMarks || []).forEach(sm => {
+                if (sm.studentId) studentIdSet.add(sm.studentId.toString());
+            });
+        });
+
+        const studentDocs = studentIdSet.size > 0
+            ? await User.find({ _id: { $in: Array.from(studentIdSet) } })
+                .select('name avatar phone enrollmentNo grade')
+                .lean()
+            : [];
+
+        const studentMetaMap = {};
+        studentDocs.forEach(u => {
+            studentMetaMap[u._id.toString()] = u;
+        });
+
+        // Helper: Logical grade sorting (Nursery -> LKG -> UKG -> 1..12)
+        const getGradeOrder = (g) => {
+            const str = String(g || '').toUpperCase().trim();
+            if (str.includes('NUR')) return -3;
+            if (str.includes('LKG')) return -2;
+            if (str.includes('UKG')) return -1;
+            if (str.includes('PREP')) return 0;
+            const match = str.match(/\d+/);
+            return match ? parseInt(match[0], 10) : 999;
+        };
+
+        // Aggregate per-class student scores & school-wide subject mastery
+        const classStudentsMap = {}; // grade -> { studentId -> aggregated stats }
+        const classExamCountMap = {}; // grade -> count of published exams
+        const subjectStatsMap = {}; // subjectName -> { obtained, max, passCount, totalEntries, highestPct }
+
+        publishedResults.forEach(resObj => {
+            const grade = (resObj.grade || 'Unknown').trim();
+            const maxPerSub = Number(resObj.maxMarks) || 0;
+            if (maxPerSub <= 0) return;
+
+            if (!classStudentsMap[grade]) classStudentsMap[grade] = {};
+            classExamCountMap[grade] = (classExamCountMap[grade] || 0) + 1;
+
+            (resObj.studentMarks || []).forEach(sm => {
+                if (!sm.studentId || !Array.isArray(sm.marks) || sm.marks.length === 0) return;
+                const sId = sm.studentId.toString();
+                const meta = studentMetaMap[sId] || {};
+
+                if (!classStudentsMap[grade][sId]) {
+                    classStudentsMap[grade][sId] = {
+                        studentId: sId,
+                        name: meta.name || sm.name || 'Student',
+                        enrollmentNo: sm.enrollmentNo || meta.enrollmentNo || 'N/A',
+                        avatar: meta.avatar || '',
+                        phone: meta.phone || '',
+                        grade,
+                        totalObtained: 0,
+                        totalMax: 0,
+                        examsCount: 0,
+                        subjectMap: {}
+                    };
+                }
+
+                const entry = classStudentsMap[grade][sId];
+                let examObtained = 0;
+                let examMax = 0;
+
+                sm.marks.forEach(m => {
+                    const subName = (m.subjectName || 'General').trim();
+                    const obt = m.status === 'Present' ? (Number(m.marksObtained) || 0) : 0;
+                    examObtained += obt;
+                    examMax += maxPerSub;
+
+                    // Student's subject breakdown
+                    if (!entry.subjectMap[subName]) {
+                        entry.subjectMap[subName] = { obtained: 0, max: 0 };
+                    }
+                    entry.subjectMap[subName].obtained += obt;
+                    entry.subjectMap[subName].max += maxPerSub;
+
+                    // School-wide subject analytics
+                    const subPct = (obt / maxPerSub) * 100;
+                    if (!subjectStatsMap[subName]) {
+                        subjectStatsMap[subName] = {
+                            subjectName: subName,
+                            obtained: 0,
+                            max: 0,
+                            passCount: 0,
+                            totalEntries: 0,
+                            highestPct: 0
+                        };
+                    }
+                    subjectStatsMap[subName].obtained += obt;
+                    subjectStatsMap[subName].max += maxPerSub;
+                    subjectStatsMap[subName].totalEntries += 1;
+                    if (subPct >= 40) subjectStatsMap[subName].passCount += 1;
+                    if (subPct > subjectStatsMap[subName].highestPct) subjectStatsMap[subName].highestPct = subPct;
+                });
+
+                if (examMax > 0) {
+                    entry.totalObtained += examObtained;
+                    entry.totalMax += examMax;
+                    entry.examsCount += 1;
+                }
+            });
+        });
+
+        // Map pending collections by grade
+        const pendingByGrade = {};
+        const pendingCollections = pendingAll.map(p => {
+            const g = (p.grade || 'Unknown').trim();
+            if (!pendingByGrade[g]) pendingByGrade[g] = [];
+            pendingByGrade[g].push(p.examTitle);
+
+            const totalSubs = (p.subjects || []).length;
+            const doneSubs = (p.subjects || []).filter(s => s.isSubmitted).length;
+            return {
+                _id: p._id,
+                grade: g,
+                examTitle: p.examTitle,
+                submittedSubjects: doneSubs,
+                totalSubjects: totalSubs
+            };
+        });
+
+        // Build Class-Wise Analytics, Global Ranked Students & Needs Attention
+        const allGradesSet = new Set([...Object.keys(classStudentsMap), ...Object.keys(pendingByGrade)]);
+        const classAnalytics = [];
+        const allEvaluatedStudents = [];
+
+        Array.from(allGradesSet)
+            .sort((a, b) => getGradeOrder(a) - getGradeOrder(b))
+            .forEach(grade => {
+                const rawStudents = Object.values(classStudentsMap[grade] || {})
+                    .filter(st => st.totalMax > 0)
+                    .map(st => {
+                        const percentage = Number(((st.totalObtained / st.totalMax) * 100).toFixed(1));
+                        const subjects = Object.keys(st.subjectMap).map(subName => {
+                            const s = st.subjectMap[subName];
+                            return {
+                                subjectName: subName,
+                                obtained: s.obtained,
+                                max: s.max,
+                                percentage: s.max > 0 ? Number(((s.obtained / s.max) * 100).toFixed(1)) : 0
+                            };
+                        }).sort((a, b) => b.percentage - a.percentage);
+
+                        const weakSubjects = subjects.filter(s => s.percentage < 40).map(s => s.subjectName);
+
+                        return {
+                            studentId: st.studentId,
+                            name: st.name,
+                            enrollmentNo: st.enrollmentNo,
+                            avatar: st.avatar,
+                            phone: st.phone,
+                            grade,
+                            totalObtained: st.totalObtained,
+                            totalMax: st.totalMax,
+                            percentage,
+                            examsCount: st.examsCount,
+                            subjects,
+                            weakSubjects,
+                            status: percentage >= 85 ? 'Excellent' : percentage >= 70 ? 'Good' : percentage >= 40 ? 'Average' : 'Critical'
+                        };
+                    })
+                    .sort((a, b) => b.percentage - a.percentage || b.totalObtained - a.totalObtained)
+                    .map((st, idx) => ({ ...st, classRank: idx + 1 }));
+
+                rawStudents.forEach(st => allEvaluatedStudents.push(st));
+
+                const evalCount = rawStudents.length;
+                const classAverage = evalCount > 0
+                    ? Number((rawStudents.reduce((s, x) => s + x.percentage, 0) / evalCount).toFixed(1))
+                    : 0;
+                const passCount = rawStudents.filter(x => x.percentage >= 40).length;
+                const passRate = evalCount > 0 ? Math.round((passCount / evalCount) * 100) : 0;
+
+                classAnalytics.push({
+                    grade,
+                    publishedExamsCount: classExamCountMap[grade] || 0,
+                    pendingExamsCount: (pendingByGrade[grade] || []).length,
+                    pendingExamTitles: pendingByGrade[grade] || [],
+                    evaluatedStudents: evalCount,
+                    classAverage,
+                    passRate,
+                    highestScore: evalCount > 0 ? rawStudents[0].percentage : 0,
+                    lowestScore: evalCount > 0 ? rawStudents[evalCount - 1].percentage : 0,
+                    top3: rawStudents.slice(0, 3),
+                    meritList: rawStudents
+                });
+            });
+
+        // School-Wide Toppers (Top 10 across campus)
+        const schoolToppers = [...allEvaluatedStudents]
+            .sort((a, b) => b.percentage - a.percentage || b.totalObtained - a.totalObtained)
+            .slice(0, 10)
+            .map((st, idx) => ({ ...st, schoolRank: idx + 1 }));
+
+        // Students Needing Attention (< 40% overall OR failed in any subject)
+        const needsAttention = allEvaluatedStudents
+            .filter(st => st.percentage < 40 || st.weakSubjects.length > 0)
+            .sort((a, b) => a.percentage - b.percentage);
+
+        // Subject Analytics
+        const subjectAnalytics = Object.values(subjectStatsMap)
+            .map(s => ({
+                subjectName: s.subjectName,
+                average: s.max > 0 ? Number(((s.obtained / s.max) * 100).toFixed(1)) : 0,
+                highestPct: Number(s.highestPct.toFixed(1)),
+                passRate: s.totalEntries > 0 ? Math.round((s.passCount / s.totalEntries) * 100) : 0,
+                evaluatedCount: s.totalEntries
+            }))
+            .sort((a, b) => b.average - a.average);
+
+        // Overview KPIs
+        const totalEval = allEvaluatedStudents.length;
+        const schoolAverage = totalEval > 0
+            ? Number((allEvaluatedStudents.reduce((s, x) => s + x.percentage, 0) / totalEval).toFixed(1))
+            : 0;
+        const schoolPassCount = allEvaluatedStudents.filter(x => x.percentage >= 40).length;
+        const passRate = totalEval > 0 ? Math.round((schoolPassCount / totalEval) * 100) : 0;
+        const excellenceCount = allEvaluatedStudents.filter(x => x.percentage >= 85).length;
+
+        const evaluatedClasses = classAnalytics.filter(c => c.evaluatedStudents > 0);
+        const topClassObj = evaluatedClasses.length > 0
+            ? [...evaluatedClasses].sort((a, b) => b.classAverage - a.classAverage)[0]
+            : null;
+
+        res.json({
+            session: targetSession,
+            activeSession,
+            availableSessions,
+            schoolName: school?.schoolName || 'School Administration',
+            examTitleFilter,
+            availableExams,
+            overview: {
+                schoolAverage,
+                passRate,
+                totalPublishedExams: publishedResults.length,
+                totalPendingExams: pendingCollections.length,
+                totalEvaluatedStudents: totalEval,
+                excellenceCount,
+                needsAttentionCount: needsAttention.length,
+                topClass: topClassObj ? { grade: topClassObj.grade, average: topClassObj.classAverage } : null
+            },
+            schoolToppers,
+            classAnalytics,
+            subjectAnalytics,
+            needsAttention,
+            pendingCollections
+        });
+    } catch (error) {
+        console.error("ADMIN_ACADEMIC_ANALYTICS_ERROR:", error);
+        res.status(500).json({ message: 'Failed to compile school academic performance analytics' });
+    }
+});
+
 module.exports = router;

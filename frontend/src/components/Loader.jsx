@@ -2,7 +2,7 @@ import React from 'react';
 
 const Loader = () => {
     return (
-        <div className="fixed inset-0 flex flex-col items-center justify-center bg-[#F8FAFC] z-[9999]">
+        <div className="eduflow-loader-overlay fixed inset-0 flex flex-col items-center justify-center bg-[#F8FAFC] z-[9999] overflow-hidden">
             <style>{`
                 .cat-container {
                     position: relative;

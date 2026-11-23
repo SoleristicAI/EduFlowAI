@@ -85,6 +85,7 @@ import StudentLedger from './pages/finance/StudentLedger';
 import FeeReports from './pages/finance/FeeReports';
 import FeeSetup from './pages/finance/FeeSetup';
 import TechnicalSupportModal from './components/TechnicalSupportModal';
+import AdminLayout from './components/AdminLayout';
 
 // Day 64: SuperAdmin Module Imports
 import SuperAdminDashboard from './pages/SuperAdminDashboard';
@@ -95,6 +96,7 @@ import StudentCheckout from './pages/student/StudentCheckout';
 import PaymentMethods from './pages/student/PaymentMethods';
 import AdminFeesDetails from './pages/admin/AdminFeesDetails';
 import AdminAttendanceMonitor from './pages/admin/AdminAttendanceMonitor';
+import AdminAcademicPerformance from './pages/admin/AdminAcademicPerformance';
 
 // Landing page
 import LandingPage from './pages/LandingPage';
@@ -471,11 +473,13 @@ function App() {
         </div>
       )}
 
-     <main className={`relative z-0 overflow-x-hidden ${
-          user?.role === 'admin' 
-          ? 'h-screen w-full' 
-          : (isDashboard ? 'pt-20 pb-32 min-h-screen' : 'pt-6 pb-32 min-h-screen')
-      } bg-[#F8FAFC]`}>
+     <AdminLayout
+          isAdmin={user?.role === 'admin'}
+          onSupportClick={() => setIsTechModalOpen(true)}
+          fallbackClassName={`relative z-0 overflow-x-hidden ${
+              isDashboard ? 'pt-20 pb-32 min-h-screen' : 'pt-6 pb-32 min-h-screen'
+          } bg-[#F8FAFC]`}
+     >
         <Routes>
           {/* Main Dashboard Logic based on Role */}
           <Route path="/" element={
@@ -497,6 +501,8 @@ function App() {
                       user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
                         <StudentHome user={user} searchQuery={searchQuery} />
           } />
+
+          <Route path="/admin/dashboard" element={user.role === 'admin' ? <AdminHome searchQuery={searchQuery} /> : <Navigate to="/" />} />
 
           {/* SuperAdmin Specific Routes - Day 64 */}
           <Route path="/superadmin/dashboard" element={<SuperAdminDashboard />} />
@@ -528,6 +534,7 @@ function App() {
           <Route path="/admin/faculty-schedule/:empId" element={<FacultyScheduleView />} />
           <Route path="/admin/fees" element={<AdminFeesDetails />} />
           <Route path="/admin/attendance-monitor" element={<AdminAttendanceMonitor />} />
+          <Route path="/admin/academic-performance" element={<AdminAcademicPerformance />} />
 
           {/* Transport Realted filepath */}
           <Route path="/admin/transport-setup" element={<TransportSetup />} />
@@ -616,7 +623,7 @@ function App() {
 
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
-      </main>
+      </AdminLayout>
 
       <AnimatePresence>
         {isTechModalOpen && (
