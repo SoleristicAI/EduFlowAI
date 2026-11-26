@@ -177,6 +177,13 @@ class _FinanceTransportLedgerState
 
     final String routeName = audit?['routeName'] ?? 'Not Assigned';
     final String stopName = audit?['stopName'] ?? 'Not Assigned';
+
+    final num monthlyRate = audit?['monthlyRate'] ?? 0;
+    final num baseMonthlyRate = audit?['baseMonthlyRate'] ?? monthlyRate;
+    final Map<String, dynamic>? concessionInfo = audit?['concessionInfo'] != null
+        ? Map<String, dynamic>.from(audit!['concessionInfo'])
+        : null;
+
     final Map<String, dynamic> historyMap =
         Map<String, dynamic>.from(audit?['paymentHistory'] ?? {});
 
@@ -441,6 +448,43 @@ class _FinanceTransportLedgerState
                                         ],
                                       ),
                                     ),
+                                    // 🔥 ACTIVE TRANSPORT CONCESSION BADGE 🔥
+                                    if (concessionInfo != null) ...[
+                                      const SizedBox(height: 12),
+                                      GestureDetector(
+                                        onTap: () async {
+                                          await context.push('/finance/concessions?studentId=${widget.studentId}');
+                                          if (mounted) {
+                                            _fetchAudit(hideLoader: true, session: activeSession);
+                                          }
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF10B981),
+                                            borderRadius: BorderRadius.circular(18),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.verified_rounded, color: Colors.white, size: 15),
+                                              const SizedBox(width: 8),
+                                              Flexible(
+                                                child: Text(
+                                                  "${(concessionInfo['category'] ?? 'Discount').toString().toUpperCase()}: ₹${NumberFormat('#,##0').format(baseMonthlyRate)} → ₹${NumberFormat('#,##0').format(monthlyRate)}/mo",
+                                                  style: const TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: Colors.white,
+                                                    letterSpacing: 0.5,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ).animate().fadeIn().slideY(begin: 0.1),

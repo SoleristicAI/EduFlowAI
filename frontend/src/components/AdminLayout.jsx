@@ -4,7 +4,7 @@ import {
     ClipboardList, Database, UserCheck, Calendar, ClipboardCheck,
     MessageSquare, Zap, Bus, Search, Bell, Plus, School,
     LayoutDashboard, CheckCircle, User, Settings, LogOut,
-    BookOpen, X, Edit3, Trophy, Menu
+    BookOpen, X, Edit3, Trophy, Menu, Percent, Wallet
 } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -135,6 +135,13 @@ const AdminShell = ({ onSupportClick, children }) => {
                     { id: 'attendance-monitor', title: 'Live Attendance Hub', route: '/admin/attendance-monitor', icon: <CheckCircle size={18} /> },
                     { id: 'academic-performance', title: 'Academic Insights', route: '/admin/academic-performance', icon: <Trophy size={18} /> },
                 ] : [])
+            ]
+        },
+        {
+            category: 'Finance & Fees',
+            items: [
+                { id: 'admin-fees', title: 'Fees Details', route: '/admin/fees', icon: <Wallet size={18} /> },
+                { id: 'admin-concessions', title: 'Discounts & Scholarships', route: '/admin/concessions', icon: <Percent size={18} /> },
             ]
         },
         {

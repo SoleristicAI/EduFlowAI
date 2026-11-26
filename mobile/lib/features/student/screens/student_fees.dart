@@ -508,6 +508,10 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
     final double oneTimeOutstanding =
         (summary?['oneTimeOutstanding'] ?? 0).toDouble();
 
+    final Map<String, dynamic>? concessionInfo = summary?['concessionInfo'] != null
+        ? Map<String, dynamic>.from(summary!['concessionInfo'])
+        : null;
+
     final bool isFeesDone = finalOutstanding <= 0;
 
     String lastDate = "NO ACTIVITY";
@@ -634,6 +638,127 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: Column(
                       children: [
+                        // 🔥 ACTIVE SCHOLARSHIP / CONCESSION BANNER 🔥
+                        if (concessionInfo != null) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(22),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: isDarkMode
+                                    ? [const Color(0xFF065F46), const Color(0xFF0F766E)]
+                                    : [const Color(0xFF10B981), const Color(0xFF0D9488)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(35),
+                              boxShadow: const [
+                                BoxShadow(color: Colors.black12, blurRadius: 14, offset: Offset(0, 6))
+                              ],
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withValues(alpha: 0.2),
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          "${(concessionInfo['category'] ?? 'Concession').toString().toUpperCase()} ACTIVE",
+                                          style: const TextStyle(
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w900,
+                                            color: Colors.white,
+                                            letterSpacing: 1.5,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      const Text(
+                                        "Fee Concession Applied",
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w900,
+                                          color: Colors.white,
+                                          fontStyle: FontStyle.italic,
+                                        ),
+                                      ),
+                                      if (concessionInfo['monthly']?['isApplied'] == true) ...[
+                                        const SizedBox(height: 6),
+                                        Wrap(
+                                          crossAxisAlignment: WrapCrossAlignment.center,
+                                          spacing: 6,
+                                          children: [
+                                            const Text(
+                                              "Monthly:",
+                                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70),
+                                            ),
+                                            Text(
+                                              "₹${NumberFormat('#,##0').format(concessionInfo['monthly']['original'] ?? 0)}",
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold,
+                                                color: Colors.white70,
+                                                decoration: TextDecoration.lineThrough,
+                                                decorationColor: Colors.white70,
+                                              ),
+                                            ),
+                                            Text(
+                                              "→ ₹${NumberFormat('#,##0').format(concessionInfo['monthly']['final'] ?? 0)}/mo",
+                                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Colors.white),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                      if (concessionInfo['oneTime']?['isApplied'] == true) ...[
+                                        const SizedBox(height: 4),
+                                        Wrap(
+                                          crossAxisAlignment: WrapCrossAlignment.center,
+                                          spacing: 6,
+                                          children: [
+                                            const Text(
+                                              "One-Time:",
+                                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70),
+                                            ),
+                                            Text(
+                                              "₹${NumberFormat('#,##0').format(concessionInfo['oneTime']['original'] ?? 0)}",
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold,
+                                                color: Colors.white70,
+                                                decoration: TextDecoration.lineThrough,
+                                                decorationColor: Colors.white70,
+                                              ),
+                                            ),
+                                            Text(
+                                              "→ ₹${NumberFormat('#,##0').format(concessionInfo['oneTime']['final'] ?? 0)}",
+                                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Colors.white),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                      if ((concessionInfo['remarks'] ?? '').toString().trim().isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          "Note: ${concessionInfo['remarks']}",
+                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white70),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                const Icon(Icons.verified_rounded, color: Colors.white38, size: 38),
+                              ],
+                            ),
+                          ).animate().fadeIn(duration: 350.ms).slideY(begin: 0.15),
+                          const SizedBox(height: 16),
+                        ],
                         // --- BALANCE CARDS ---
                         AnimatedContainer(
                           duration: const Duration(milliseconds: 400),

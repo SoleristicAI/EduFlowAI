@@ -4,6 +4,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
+import 'package:intl/intl.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../shared/widgets/custom_loader.dart';
@@ -108,6 +109,7 @@ class _AssignTransportScreenState extends ConsumerState<AssignTransportScreen> {
       'studentId': studentId,
       'stopName': pendingAssignments[studentId]!['stopName'],
       'stopPrice': pendingAssignments[studentId]!['price'],
+      'startDate': pendingAssignments[studentId]!['startDate'],
     }).toList();
 
     if (assignmentArray.isEmpty) {
@@ -463,7 +465,10 @@ class _AssignTransportScreenState extends ConsumerState<AssignTransportScreen> {
                   Text(student['name'], style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: textPrimary)),
                   const SizedBox(height: 4),
                   if (pending != null)
-                    Text("Ready to save: ${pending['stopName']}", style: const TextStyle(color: Colors.green, fontSize: 10, fontWeight: FontWeight.bold))
+                    Text(
+                      "Ready: ${pending['stopName']} • From ${pending['displayDate'] ?? pending['startDate'] ?? ''}",
+                      style: const TextStyle(color: Colors.green, fontSize: 10, fontWeight: FontWeight.bold),
+                    )
                   else if (existing != null)
                     Text(isAssignedHere ? "Already in this bus: ${student['transportStop']?['stopName']}" : "In other bus", style: const TextStyle(color: Colors.orange, fontSize: 10, fontWeight: FontWeight.bold))
                   else
@@ -512,48 +517,466 @@ class _AssignTransportScreenState extends ConsumerState<AssignTransportScreen> {
     }).toList();
   }
 
-  void _showStopSelectionModal(Map<String, dynamic> student, bool isDark, Color cardColor, Color textPrimary, Color textSec) {
+  void _showStopSelectionModal(
+    Map<String, dynamic> student,
+    bool isDark,
+    Color cardColor,
+    Color textPrimary,
+    Color textSec,
+  ) {
+    final stops = selectedRoute?['stops'] as List? ?? [];
+    final existingPending = pendingAssignments[student['_id']];
+
+    // Agar pehle se pending entry hai toh wahi date & stop pre-fill karo
+    DateTime pickedDate = DateTime.now();
+    if (existingPending != null && existingPending['startDate'] != null) {
+      pickedDate = DateTime.tryParse(existingPending['startDate'].toString()) ?? DateTime.now();
+    }
+
+    Map<String, dynamic>? tempSelectedStop;
+    if (existingPending != null) {
+      for (final s in stops) {
+        if (s['stopName'] == existingPending['stopName']) {
+          tempSelectedStop = Map<String, dynamic>.from(s);
+          break;
+        }
+      }
+    }
+
+    String? inlineError;
+
     showModalBottomSheet(
       context: context,
-      backgroundColor: cardColor,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
-      builder: (context) {
-        final stops = selectedRoute?['stops'] as List? ?? [];
-        return Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text("Select Bus Stop", style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: textPrimary)),
-              Text("For: ${student['name']}", style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF42A5F5))),
-              const SizedBox(height: 16),
-              SizedBox(
-                height: 250,
-                child: ListView.builder(
-                  itemCount: stops.length,
-                  itemBuilder: (context, index) {
-                    final stop = stops[index];
-                    return ListTile(
-                      title: Text(stop['stopName'], style: TextStyle(fontWeight: FontWeight.w900, color: textPrimary)),
-                      trailing: Text("₹${stop['monthlyPrice'] ?? stop['monthlyFee'] ?? 0}", style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF42A5F5))),
-                      onTap: () {
-                        setState(() {
-                          pendingAssignments[student['_id']] = {
-                            'stopName': stop['stopName'],
-                            'price': stop['monthlyPrice'] ?? stop['monthlyFee'] ?? 0,
-                          };
-                        });
-                        Navigator.pop(context);
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        final Color boxBg = isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+        final Color borderCol = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.85,
+              ),
+              padding: const EdgeInsets.fromLTRB(24, 14, 24, 24),
+              decoration: BoxDecoration(
+                color: cardColor,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+                border: Border(top: BorderSide(color: borderCol, width: 1.5)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Top Drag Handle
+                  Center(
+                    child: Container(
+                      width: 48,
+                      height: 5,
+                      margin: const EdgeInsets.only(bottom: 16),
+                      decoration: BoxDecoration(
+                        color: borderCol,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+
+                  // Header
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Assign Bus",
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w900,
+                                color: textPrimary,
+                                fontStyle: FontStyle.italic,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              "FOR: ${student['name'].toString().toUpperCase()}",
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF42A5F5),
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => Navigator.pop(sheetContext),
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: boxBg,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(Icons.close, color: textSec, size: 20),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 18),
+
+                  // 🔥 JOIN DATE (FEES START DATE) PICKER 🔥
+                  Row(
+                    children: [
+                      const Icon(Icons.calendar_month_rounded, size: 15, color: Color(0xFF42A5F5)),
+                      const SizedBox(width: 6),
+                      Text(
+                        "JOIN DATE (FEES START DATE)",
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          color: textSec,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  GestureDetector(
+                    onTap: () async {
+                      final DateTime? chosen = await showDatePicker(
+                        context: sheetContext,
+                        initialDate: pickedDate,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2035),
+                        builder: (dateCtx, child) {
+                          return Theme(
+                            data: Theme.of(dateCtx).copyWith(
+                              colorScheme: isDark
+                                  ? const ColorScheme.dark(
+                                      primary: Color(0xFF42A5F5),
+                                      onPrimary: Colors.white,
+                                      surface: Color(0xFF1E293B),
+                                      onSurface: Colors.white,
+                                    )
+                                  : const ColorScheme.light(
+                                      primary: Color(0xFF42A5F5),
+                                      onPrimary: Colors.white,
+                                      surface: Colors.white,
+                                      onSurface: Color(0xFF1E293B),
+                                    ),
+                            ),
+                            child: child!,
+                          );
+                        },
+                      );
+                      if (chosen != null) {
+                        setSheetState(() => pickedDate = chosen);
+                      }
+                    },
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      decoration: BoxDecoration(
+                        color: boxBg,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: borderCol),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            DateFormat('dd MMM yyyy').format(pickedDate),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900,
+                              color: textPrimary,
+                            ),
+                          ),
+                          const Icon(Icons.edit_calendar_rounded, color: Color(0xFF42A5F5), size: 20),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 18),
+
+                  // Boarding Stop Title
+                  Text(
+                    "SELECT BOARDING STOP",
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w900,
+                      color: textSec,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Stops List
+                  Flexible(
+                    child: stops.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 24),
+                            child: Center(
+                              child: Text("No stops configured for this route", style: TextStyle(color: textSec)),
+                            ),
+                          )
+                        : ListView.builder(
+                            shrinkWrap: true,
+                            itemCount: stops.length,
+                            itemBuilder: (context, index) {
+                              final stop = stops[index];
+                              final bool isSel = tempSelectedStop?['stopName'] == stop['stopName'];
+                              final fee = stop['monthlyPrice'] ?? stop['monthlyFee'] ?? 0;
+
+                              return GestureDetector(
+                                onTap: () {
+                                  setSheetState(() {
+                                    tempSelectedStop = Map<String, dynamic>.from(stop);
+                                    inlineError = null;
+                                  });
+                                },
+                                child: Container(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                                  decoration: BoxDecoration(
+                                    color: isSel
+                                        ? const Color(0xFF42A5F5).withValues(alpha: isDark ? 0.18 : 0.08)
+                                        : boxBg,
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      color: isSel ? const Color(0xFF42A5F5) : borderCol,
+                                      width: isSel ? 2 : 1,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Row(
+                                          children: [
+                                            Container(
+                                              width: 20,
+                                              height: 20,
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color: isSel ? const Color(0xFF42A5F5) : textSec,
+                                                  width: 2,
+                                                ),
+                                              ),
+                                              child: isSel
+                                                  ? Center(
+                                                      child: Container(
+                                                        width: 10,
+                                                        height: 10,
+                                                        decoration: const BoxDecoration(
+                                                          color: Color(0xFF42A5F5),
+                                                          shape: BoxShape.circle,
+                                                        ),
+                                                      ),
+                                                    )
+                                                  : null,
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Text(
+                                                stop['stopName'].toString().toUpperCase(),
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: isSel ? const Color(0xFF42A5F5) : textPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Text(
+                                        "₹$fee",
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w900,
+                                          color: isSel ? const Color(0xFF42A5F5) : textSec,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+
+                  if (inlineError != null) ...[
+                    const SizedBox(height: 6),
+                    Center(
+                      child: Text(
+                        inlineError!,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFFF43F5E),
+                        ),
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 14),
+
+                  // Continue Button
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        if (tempSelectedStop == null) {
+                          setSheetState(() => inlineError = "Please select a stop first! 🛑");
+                          return;
+                        }
+                        _showStopConfirmDialog(
+                          sheetContext: sheetContext,
+                          student: student,
+                          stop: tempSelectedStop!,
+                          pickedDate: pickedDate,
+                          cardColor: cardColor,
+                          textPrimary: textPrimary,
+                          textSec: textSec,
+                        );
                       },
-                    );
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: isDark ? const Color(0xFF42A5F5) : const Color(0xFF1E293B),
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                      ),
+                      child: const Text(
+                        "CONTINUE",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showStopConfirmDialog({
+    required BuildContext sheetContext,
+    required Map<String, dynamic> student,
+    required Map<String, dynamic> stop,
+    required DateTime pickedDate,
+    required Color cardColor,
+    required Color textPrimary,
+    required Color textSec,
+  }) {
+    final String formattedDisplay = DateFormat('dd/MM/yyyy').format(pickedDate);
+    final String isoDate = DateFormat('yyyy-MM-dd').format(pickedDate);
+
+    showDialog(
+      context: sheetContext,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: cardColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        title: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFF42A5F5).withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.check_circle_outline_rounded, color: Color(0xFF42A5F5), size: 36),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              "Are you sure?",
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                color: textPrimary,
+                fontSize: 20,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ],
+        ),
+        content: RichText(
+          textAlign: TextAlign.center,
+          text: TextSpan(
+            style: TextStyle(color: textSec, fontSize: 12, fontWeight: FontWeight.bold, height: 1.5),
+            children: [
+              const TextSpan(text: "ADD "),
+              TextSpan(
+                text: student['name'].toString().toUpperCase(),
+                style: TextStyle(color: textPrimary, fontWeight: FontWeight.w900),
+              ),
+              const TextSpan(text: " TO "),
+              TextSpan(
+                text: stop['stopName'].toString().toUpperCase(),
+                style: const TextStyle(color: Color(0xFF42A5F5), fontWeight: FontWeight.w900),
+              ),
+              const TextSpan(text: " FROM "),
+              TextSpan(
+                text: formattedDisplay,
+                style: const TextStyle(color: Color(0xFFF59E0B), fontWeight: FontWeight.w900),
+              ),
+              const TextSpan(text: "?"),
+            ],
+          ),
+        ),
+        actions: [
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: Text(
+                    "CANCEL",
+                    style: TextStyle(color: textSec, fontWeight: FontWeight.w900, fontSize: 11),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () {
+                    setState(() {
+                      pendingAssignments[student['_id']] = {
+                        'stopName': stop['stopName'],
+                        'price': stop['monthlyPrice'] ?? stop['monthlyFee'] ?? 0,
+                        'startDate': isoDate, // Backend ke liye exact YYYY-MM-DD
+                        'displayDate': formattedDisplay, // Card UI ke liye DD/MM/YYYY
+                      };
+                    });
+                    Navigator.pop(dialogContext); // Confirm dialog band
+                    Navigator.pop(sheetContext); // Stop & Date sheet band
                   },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF42A5F5),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: const Text(
+                    "YES, ADD",
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 11),
+                  ),
                 ),
               ),
             ],
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 

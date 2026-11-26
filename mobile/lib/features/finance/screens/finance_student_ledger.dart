@@ -165,6 +165,10 @@ class _FinanceStudentLedgerState extends ConsumerState<FinanceStudentLedger> {
     final bool isFeesDone = finalRemaining <= 0;
     final String statusText = isFeesDone ? "COMPLETED" : "PAYMENT REQUIRED";
 
+    final Map<String, dynamic>? concessionInfo = audit?['concessionInfo'] != null
+        ? Map<String, dynamic>.from(audit!['concessionInfo'])
+        : null;
+
     // Split Review Data
     List<dynamic> monthlyDetails = audit?['structureDetails']?['monthly'] ?? [];
     List<dynamic> oneTimeDetails = audit?['structureDetails']?['oneTime'] ?? [];
@@ -604,6 +608,96 @@ class _FinanceStudentLedgerState extends ConsumerState<FinanceStudentLedger> {
                                   ),
                                 ).animate().fadeIn().slideY(begin: 0.1),
                               ],
+
+                              // 🔥 STUDENT CONCESSION STATUS & QUICK MANAGE BUTTON 🔥
+                              GestureDetector(
+                                onTap: () async {
+                                  await context.push('/finance/concessions?studentId=${widget.studentId}');
+                                  if (mounted) {
+                                    _fetchAudit(hideLoader: true, session: activeSession);
+                                  }
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.all(20),
+                                  decoration: BoxDecoration(
+                                    color: concessionInfo != null
+                                        ? (isDarkMode ? const Color(0xFF064E3B) : const Color(0xFFECFDF5))
+                                        : cardColor,
+                                    borderRadius: BorderRadius.circular(30),
+                                    border: Border.all(
+                                      color: concessionInfo != null
+                                          ? (isDarkMode ? const Color(0xFF059669) : const Color(0xFFA7F3D0))
+                                          : cardBorder,
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 4))
+                                    ],
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: concessionInfo != null
+                                              ? const Color(0xFF10B981)
+                                              : (isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFEFF6FF)),
+                                          borderRadius: BorderRadius.circular(16),
+                                        ),
+                                        child: Icon(
+                                          concessionInfo != null ? Icons.verified_rounded : Icons.percent_rounded,
+                                          color: concessionInfo != null ? Colors.white : const Color(0xFF42A5F5),
+                                          size: 20,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 14),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              concessionInfo != null
+                                                  ? "${(concessionInfo['category'] ?? 'Concession').toString().toUpperCase()} ACTIVE"
+                                                  : "SET DISCOUNT / CUSTOM FEE",
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w900,
+                                                color: concessionInfo != null
+                                                    ? (isDarkMode ? Colors.white : const Color(0xFF065F46))
+                                                    : textColorPrimary,
+                                                fontStyle: FontStyle.italic,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              concessionInfo != null && concessionInfo['monthly']?['isApplied'] == true
+                                                  ? "Monthly: ₹${NumberFormat('#,##0').format(concessionInfo['monthly']['original'] ?? 0)} → ₹${NumberFormat('#,##0').format(concessionInfo['monthly']['final'] ?? 0)}/mo • Tap to edit"
+                                                  : concessionInfo != null
+                                                      ? "Concession applied to this student • Tap to edit"
+                                                      : "Grant scholarship, % off, or custom monthly fee",
+                                              style: TextStyle(
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.bold,
+                                                color: concessionInfo != null
+                                                    ? (isDarkMode ? Colors.white70 : const Color(0xFF047857))
+                                                    : textColorSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.chevron_right,
+                                        color: concessionInfo != null
+                                            ? (isDarkMode ? Colors.white70 : const Color(0xFF059669))
+                                            : textColorSecondary,
+                                        size: 20,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ).animate().fadeIn().slideY(begin: 0.1),
+
+                              const SizedBox(height: 12),
 
                               const SizedBox(height: 16),
                               GestureDetector(

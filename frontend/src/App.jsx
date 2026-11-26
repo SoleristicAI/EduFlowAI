@@ -86,6 +86,7 @@ import FeeReports from './pages/finance/FeeReports';
 import FeeSetup from './pages/finance/FeeSetup';
 import TechnicalSupportModal from './components/TechnicalSupportModal';
 import AdminLayout from './components/AdminLayout';
+import FeeConcessions from './pages/finance/FeeConcessions';
 
 // Day 64: SuperAdmin Module Imports
 import SuperAdminDashboard from './pages/SuperAdminDashboard';
@@ -166,9 +167,9 @@ function App() {
   const { isDarkMode, isMatrixActive } = useTheme();
 
   useEffect(() => {
-      // Ye website se dark mode ka kachra hamesha ke liye hata dega
-      document.documentElement.classList.remove('dark');
-      localStorage.removeItem('theme');
+    // Ye website se dark mode ka kachra hamesha ke liye hata dega
+    document.documentElement.classList.remove('dark');
+    localStorage.removeItem('theme');
   }, []);
 
   useEffect(() => {
@@ -454,13 +455,13 @@ function App() {
   //     localStorage.removeItem('theme');
   // }, []);
 
- const dashboardPaths = ["/", "/dashboard", "/superadmin/dashboard", "/finance/dashboard", "/transport/dashboard", "/librarian/dashboard"];
+  const dashboardPaths = ["/", "/dashboard", "/superadmin/dashboard", "/finance/dashboard", "/transport/dashboard", "/librarian/dashboard"];
   const isDashboard = dashboardPaths.includes(location.pathname);
 
   return (
     // 🔥 FIX 1: Main div ka background sirf wahi set karo jahan zaroori ho, takki Library/Transport ke apne colors clash na karein. 🔥
-   <div className="relative min-h-screen bg-[#F8FAFC]">
-      
+    <div className="relative min-h-screen bg-[#F8FAFC]">
+
       {/* Sirf tabhi Navbar dikhao jab user Admin NAHI hai */}
       {isDashboard && user?.role !== 'admin' && (
         <div className="print:hidden">
@@ -473,13 +474,12 @@ function App() {
         </div>
       )}
 
-     <AdminLayout
-          isAdmin={user?.role === 'admin'}
-          onSupportClick={() => setIsTechModalOpen(true)}
-          fallbackClassName={`relative z-0 overflow-x-hidden ${
-              isDashboard ? 'pt-20 pb-32 min-h-screen' : 'pt-6 pb-32 min-h-screen'
+      <AdminLayout
+        isAdmin={user?.role === 'admin'}
+        onSupportClick={() => setIsTechModalOpen(true)}
+        fallbackClassName={`relative z-0 overflow-x-hidden ${isDashboard ? 'pt-20 pb-32 min-h-screen' : 'pt-6 pb-32 min-h-screen'
           } bg-[#F8FAFC]`}
-     >
+      >
         <Routes>
           {/* Main Dashboard Logic based on Role */}
           <Route path="/" element={
@@ -487,17 +487,17 @@ function App() {
               user.role === 'admin' ? <AdminHome searchQuery={searchQuery} onSupportClick={() => setIsTechModalOpen(true)} /> :
                 user.role === 'finance' ? <FinanceDashboard searchQuery={searchQuery} /> :
                   user.role === 'transport_incharge' ? <TransportDashboard /> :
-                    user.role === 'librarian' ? <LibrarianDashboard /> : 
+                    user.role === 'librarian' ? <LibrarianDashboard /> :
                       user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
                         <StudentHome user={user} searchQuery={searchQuery} />
           } />
-          
+
           <Route path="/dashboard" element={
             user.role === 'superadmin' ? <SuperAdminDashboard /> :
               user.role === 'admin' ? <AdminHome searchQuery={searchQuery} onSupportClick={() => setIsTechModalOpen(true)} /> :
                 user.role === 'finance' ? <FinanceDashboard searchQuery={searchQuery} /> :
                   user.role === 'transport_incharge' ? <TransportDashboard /> :
-                    user.role === 'librarian' ? <LibrarianDashboard /> : 
+                    user.role === 'librarian' ? <LibrarianDashboard /> :
                       user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
                         <StudentHome user={user} searchQuery={searchQuery} />
           } />
@@ -615,6 +615,8 @@ function App() {
           <Route path="/student/checkout" element={<StudentCheckout />} />
           <Route path="/student/payment-methods" element={<PaymentMethods />} />
           <Route path="/finance/fees-notice" element={<FeesNoticeManager />} />
+          <Route path="/finance/concessions" element={<FeeConcessions />} />
+          <Route path="/admin/concessions" element={<FeeConcessions />} />
 
           {/* User Profile & Security */}
           <Route path="/my-account" element={user.role === 'superadmin' ? <SuperAdminAccount user={user} /> : <MyAccount user={user} />} />

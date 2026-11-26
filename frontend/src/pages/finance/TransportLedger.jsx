@@ -113,6 +113,13 @@ const TransportLedger = () => {
                         <p className="text-[14px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
                             Adm No: {audit?.student?.admissionNo || 'N/A'} • Class: {audit?.student?.grade || 'N/A'}
                         </p>
+
+                        {audit?.concessionInfo && (
+                            <div className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-emerald-500 text-white text-xs font-black uppercase tracking-wider shadow-sm not-italic">
+                                <CheckCircle2 size={14} />
+                                {audit.concessionInfo.category}: ₹{audit.baseMonthlyRate} → ₹{audit.monthlyRate}/mo
+                            </div>
+                        )}
                         
                         {/* 🔥 ROUTE & STOP DETAILS 🔥 */}
                         <div className="mt-4 flex items-center gap-4 bg-white/60 p-4 rounded-2xl border border-white/40 w-max backdrop-blur-sm">

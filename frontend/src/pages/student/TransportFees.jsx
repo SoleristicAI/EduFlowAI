@@ -175,6 +175,41 @@ const TransportFees = () => {
 
             <div className="px-5 -mt-16 relative z-20 space-y-6">
 
+                {/* 🔥 ACTIVE TRANSPORT CONCESSION / SCHOLARSHIP BANNER 🔥 */}
+                {summary?.concessionInfo && (
+                    <div className="bg-gradient-to-r from-emerald-500 to-teal-600 p-6 rounded-[2.5rem] text-white shadow-xl flex items-center justify-between gap-4">
+                        <div>
+                            <span className="px-3 py-1 rounded-full bg-white/20 text-[10px] font-black uppercase tracking-widest not-italic">
+                                {summary.concessionInfo.category} Active
+                            </span>
+                            <p className="text-lg font-black mt-2 leading-tight">
+                                Transport Fee Discount Applied
+                            </p>
+                            <p className="text-xs font-bold text-emerald-100 mt-1 not-italic">
+                                Monthly Bus Fee:{' '}
+                                <span className="line-through opacity-75">
+                                    ₹{(summary.baseMonthlyRate ?? summary.concessionInfo.original ?? 0).toLocaleString('en-IN')}
+                                </span>{' '}
+                                →{' '}
+                                <span className="font-black text-white">
+                                    ₹{(summary.monthlyRate ?? 0).toLocaleString('en-IN')}/mo
+                                </span>
+                                {summary.concessionInfo.mode === 'PERCENTAGE'
+                                    ? ` (${summary.concessionInfo.value}% Off)`
+                                    : summary.concessionInfo.discount > 0
+                                        ? ` (Saves ₹${summary.concessionInfo.discount.toLocaleString('en-IN')}/mo)`
+                                        : ''}
+                            </p>
+                            {summary.concessionInfo.remarks && (
+                                <p className="text-[11px] font-semibold text-emerald-50/90 mt-1 not-italic">
+                                    Note: {summary.concessionInfo.remarks}
+                                </p>
+                            )}
+                        </div>
+                        <CheckCircle size={34} className="opacity-40 shrink-0 hidden sm:block" />
+                    </div>
+                )}
+
                 {/* --- ROUTE & STOP DETAILS BOX --- */}
                 <div className="bg-white p-6 rounded-[2.5rem] border border-[#DDE3EA] shadow-lg flex justify-between items-center">
                     <div className="flex items-center gap-4">
@@ -189,7 +224,14 @@ const TransportFees = () => {
                     </div>
                     <div className="text-right">
                         <p className="text-[12px] font-bold text-slate-400 uppercase tracking-widest">Monthly</p>
-                        <p className="text-[20px] font-black text-[#42A5F5]">₹{summary.monthlyRate}</p>
+                        {summary?.concessionInfo && (summary.baseMonthlyRate > summary.monthlyRate) && (
+                            <p className="text-[12px] font-bold text-slate-400 line-through leading-none mt-1">
+                                ₹{summary.baseMonthlyRate.toLocaleString('en-IN')}
+                            </p>
+                        )}
+                        <p className={`text-[20px] font-black ${summary?.concessionInfo ? 'text-emerald-600' : 'text-[#42A5F5]'}`}>
+                            ₹{(summary.monthlyRate ?? 0).toLocaleString('en-IN')}
+                        </p>
                     </div>
                 </div>
 
@@ -227,7 +269,11 @@ const TransportFees = () => {
                 {/* --- PAY NOW ACTION --- */}
                 {finalOutstanding > 0 && (
                     <div className="mt-4">
-                        {summary.pendingSignal ? (
+                        {summary.isActiveSession === false ? (
+                            <div className="w-full py-4 bg-slate-100 text-slate-400 rounded-[2rem] text-[13px] font-black flex items-center justify-center gap-2 border border-slate-200 uppercase tracking-widest">
+                                <AlertCircle size={18} /> Payments locked for archived sessions
+                            </div>
+                        ) : summary.pendingSignal ? (
                             <button className="w-full py-5 bg-[#42A5F5] text-white rounded-[2rem] text-[15px] font-black flex items-center justify-center gap-3 shadow-lg cursor-not-allowed">
                                 <Zap size={18} className="animate-pulse" />
                                 Payment in Verification 📡
@@ -263,7 +309,7 @@ const TransportFees = () => {
                                     {records.map((pay, idx) => (
                                         <div key={idx} className="bg-white p-5 rounded-[2.5rem] border border-[#DDE3EA] flex justify-between items-center shadow-sm">
                                             <div className="flex items-center gap-4">
-                                                <div className="p-3 bg-[#42A5F5]  rounded-2xl">
+                                                <div className="p-3 bg-[#42A5F5] text-white rounded-2xl">
                                                     <Bus size={20} />
                                                 </div>
                                                 <div>

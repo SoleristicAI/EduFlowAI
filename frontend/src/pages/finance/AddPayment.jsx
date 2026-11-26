@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { IndianRupee, User, Calendar, CreditCard, Zap, Layers, ChevronDown, ArrowLeft, CheckCircle2, Bus, BookOpen } from 'lucide-react';
+import { IndianRupee, User, Calendar, CreditCard, Zap, Layers, ChevronDown, ArrowLeft, CheckCircle2, Bus, BookOpen, AlertCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react'; // 🔥 NAYA: QR Code import kiya
@@ -23,6 +23,7 @@ const AddPayment = () => {
     const [upiId, setUpiId] = useState('');
 
     const [feeType, setFeeType] = useState('Academic');
+    const [studentFeeHint, setStudentFeeHint] = useState(null);
 
     const [formData, setFormData] = useState({
         grade: '',
@@ -106,22 +107,44 @@ const AddPayment = () => {
         setActiveFields(resFields.data);
     };
 
-    // Auto-fetch pending transport dues if Transport is selected
+    // Auto-fetch pending dues & active discount hint (Both Academic & Transport)
     useEffect(() => {
-        const fetchTransportDues = async (studentId) => {
+        const fetchStudentDues = async (studentId) => {
             try {
-                const { data } = await API.get(`/fees/audit-transport/${studentId}`);
-                if (data && data.grandTotal !== undefined) {
-                    setFormData(prev => ({ ...prev, amountPaid: data.grandTotal }));
+                if (feeType === 'Transport') {
+                    const { data } = await API.get(`/fees/audit-transport/${studentId}`);
+                    setStudentFeeHint({
+                        type: 'Transport',
+                        grandTotal: data?.grandTotal ?? 0,
+                        monthlyRate: data?.monthlyRate ?? 0,
+                        baseMonthlyRate: data?.baseMonthlyRate ?? 0,
+                        concessionInfo: data?.concessionInfo || null
+                    });
+                    if (data && data.grandTotal !== undefined) {
+                        setFormData(prev => ({ ...prev, amountPaid: data.grandTotal }));
+                    }
+                } else {
+                    const { data } = await API.get(`/fees/audit/${studentId}`);
+                    setStudentFeeHint({
+                        type: 'Academic',
+                        monthlyOutstanding: data?.monthlyOutstanding ?? 0,
+                        oneTimeOutstanding: data?.oneTimeOutstanding ?? 0,
+                        grandTotal: data?.grandTotal ?? 0,
+                        concessionInfo: data?.concessionInfo || null
+                    });
+                    setFormData(prev => ({ ...prev, amountPaid: '' }));
                 }
-            } catch (err) { console.error("Failed to fetch transport dues"); }
+            } catch (err) {
+                console.error("Failed to fetch student fee hint", err);
+                setStudentFeeHint(null);
+            }
         };
 
-        if (feeType === 'Transport' && formData.enrollmentNo) {
+        if (formData.enrollmentNo) {
             const student = students.find(s => s.enrollmentNo === formData.enrollmentNo);
-            if (student) fetchTransportDues(student._id);
-        } else if (feeType === 'Academic') {
-            setFormData(prev => ({ ...prev, amountPaid: '' }));
+            if (student) fetchStudentDues(student._id);
+        } else {
+            setStudentFeeHint(null);
         }
     }, [feeType, formData.enrollmentNo, students]);
 
@@ -314,6 +337,61 @@ const AddPayment = () => {
                                     <Zap size={14} /> 5. Amount To Be Paid
                                 </label>
                             </div>
+
+                            {/* 🔥 LIVE PENDING DUES & ACTIVE DISCOUNT HINT 🔥 */}
+                            {studentFeeHint && (
+                                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5 not-italic">
+                                    {studentFeeHint.type === 'Academic' ? (
+                                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-black">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-100">
+                                                    Monthly Due: ₹{studentFeeHint.monthlyOutstanding.toLocaleString('en-IN')}
+                                                </span>
+                                                <span className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-600 border border-amber-100">
+                                                    One-Time Due: ₹{studentFeeHint.oneTimeOutstanding.toLocaleString('en-IN')}
+                                                </span>
+                                            </div>
+                                            {studentFeeHint.grandTotal > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setFormData(prev => ({ ...prev, amountPaid: studentFeeHint.grandTotal }))}
+                                                    className="px-3.5 py-1.5 rounded-xl bg-[#42A5F5] hover:bg-blue-600 text-white uppercase tracking-wider text-[10px] active:scale-95 transition-all"
+                                                >
+                                                    Fill Total: ₹{studentFeeHint.grandTotal.toLocaleString('en-IN')}
+                                                </button>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-black">
+                                            <span className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-600 border border-amber-100">
+                                                Transport Pending: ₹{studentFeeHint.grandTotal.toLocaleString('en-IN')}
+                                            </span>
+                                            <span className="text-[11px] font-bold text-slate-500">
+                                                Rate: ₹{studentFeeHint.monthlyRate.toLocaleString('en-IN')}/mo
+                                            </span>
+                                        </div>
+                                    )}
+
+                                    {/* Active Scholarship / Discount Badge */}
+                                    {studentFeeHint.concessionInfo && (
+                                        <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-black">
+                                            <CheckCircle2 size={14} className="shrink-0" />
+                                            <span>{studentFeeHint.concessionInfo.category} Active</span>
+                                            {studentFeeHint.type === 'Academic' && studentFeeHint.concessionInfo.monthly?.isApplied && (
+                                                <span className="font-bold">
+                                                    • Monthly: <span className="line-through opacity-60">₹{studentFeeHint.concessionInfo.monthly.original}</span> → ₹{studentFeeHint.concessionInfo.monthly.final}/mo
+                                                </span>
+                                            )}
+                                            {studentFeeHint.type === 'Transport' && (
+                                                <span className="font-bold">
+                                                    • Bus: <span className="line-through opacity-60">₹{studentFeeHint.baseMonthlyRate}</span> → ₹{studentFeeHint.monthlyRate}/mo
+                                                </span>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                            
                             <div className="relative mt-2">
                                 <div className={`absolute left-6 top-1/2 -translate-y-1/2 font-black text-2xl ${feeType === 'Transport' ? 'text-amber-500' : 'text-[#42A5F5]'}`}>
                                     ₹

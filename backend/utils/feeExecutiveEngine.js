@@ -3,6 +3,7 @@ const School = require('../models/School');
 const FeeStructure = require('../models/FeeStructure');
 const Fee = require('../models/Fee');
 const FeeSessionArchive = require('../models/FeeSessionArchive');
+const { applyConcession, getSchoolConcessionMap } = require('./concessionHelper');
 
 // Helper: Extract monthly & one-time rates
 const extractRates = (structure) => {
@@ -85,14 +86,15 @@ const compileExecutiveOverview = async (schoolId, requestedSession = null) => {
         ? { schoolId, role: 'student' } // Past session mein graduated/alumni students bhi check honge
         : { schoolId, role: 'student', status: { $nin: ['Left', 'Alumni'] } };
 
-    const [students, allStructures, allVerifiedPayments] = await Promise.all([
+   const [students, allStructures, allVerifiedPayments, concessionMap] = await Promise.all([
         User.find(studentQuery).select(
             'name avatar grade enrollmentNo phone createdAt transportStop transportStartDate transportRoute academicHistory status'
         ),
         FeeStructure.find({ schoolId }),
         Fee.find({ schoolId, status: 'Verified' })
             .populate('student', 'name grade enrollmentNo')
-            .sort({ date: -1 })
+            .sort({ date: -1 }),
+        getSchoolConcessionMap(schoolId, targetSession)
     ]);
 
     const isLegacySessionActive = !isPastSession && targetSession !== '2026-2027';
@@ -196,7 +198,10 @@ const compileExecutiveOverview = async (schoolId, requestedSession = null) => {
         const classMatch = numericPart ? `Class ${numericPart[0]}` : rawGrade;
 
         const structure = structureMap[classMatch.toLowerCase()] || structureMap[rawGrade.toLowerCase()];
-        const { monthly: monthlyUnit, oneTime: oneTimeFixed } = extractRates(structure);
+        const { monthly: baseMonthlyUnit, oneTime: baseOneTimeFixed } = extractRates(structure);
+        const stuConcession = concessionMap[stuId] || null;
+        const monthlyUnit = applyConcession(baseMonthlyUnit, stuConcession?.monthlyAcademic).final;
+        const oneTimeFixed = applyConcession(baseOneTimeFixed, stuConcession?.oneTimeAcademic).final;
 
         // --- A. ACADEMIC TIMELINE (createdAt) ---
         let effectiveStartDate = joinDate;
@@ -260,7 +265,8 @@ const compileExecutiveOverview = async (schoolId, requestedSession = null) => {
         const paidAcademic = stuCurrPayments.filter(p => p.feeType !== 'Transport').reduce((s, p) => s + (Number(p.amountPaid) || 0), 0);
         const paidTransport = stuCurrPayments.filter(p => p.feeType === 'Transport').reduce((s, p) => s + (Number(p.amountPaid) || 0), 0);
 
-        const transportMonthly = student.transportStop?.price ? Number(student.transportStop.price) : 0;
+        const baseTransportMonthly = student.transportStop?.price ? Number(student.transportStop.price) : 0;
+        const transportMonthly = applyConcession(baseTransportMonthly, stuConcession?.transport).final;
         const isBusRemoved = !student.transportRoute;
         let finalTransportMonths = 0;
         let transportCarryDues = 0;

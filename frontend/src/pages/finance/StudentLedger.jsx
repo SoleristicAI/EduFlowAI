@@ -180,6 +180,44 @@ const StudentLedger = () => {
                     )}
                 </div>
             </div>
+
+            {/* 🔥 STUDENT CONCESSION STATUS & QUICK MANAGE BUTTON 🔥 */}
+            <div className="mb-6">
+                <button
+                    onClick={() => navigate(`/finance/concessions?studentId=${id}`)}
+                    className={`w-full p-5 rounded-[2.5rem] border shadow-sm flex items-center justify-between group transition-all active:scale-[0.98] ${
+                        audit?.concessionInfo
+                            ? 'bg-emerald-50 border-emerald-200 hover:border-emerald-400'
+                            : 'bg-white border-[#DDE3EA] hover:border-[#42A5F5]'
+                    }`}
+                >
+                    <div className="flex items-center gap-4">
+                        <div className={`p-4 rounded-2xl transition-colors ${
+                            audit?.concessionInfo
+                                ? 'bg-emerald-500 text-white'
+                                : 'bg-blue-50 text-[#42A5F5] group-hover:bg-[#42A5F5] group-hover:text-white'
+                        }`}>
+                            <Zap size={22} />
+                        </div>
+                        <div className="text-left">
+                            <h3 className="text-[16px] font-black text-slate-800 uppercase italic leading-tight">
+                                {audit?.concessionInfo
+                                    ? `${audit.concessionInfo.category} Active`
+                                    : 'Set Discount / Custom Fee'}
+                            </h3>
+                            <p className="text-[12px] font-bold text-slate-500 not-italic mt-0.5">
+                                {audit?.concessionInfo?.monthly?.isApplied
+                                    ? `Monthly: ₹${audit.concessionInfo.monthly.original.toLocaleString()} → ₹${audit.concessionInfo.monthly.final.toLocaleString()}/mo • Tap to edit`
+                                    : 'Grant scholarship, % discount, or custom monthly fee for this student'}
+                            </p>
+                        </div>
+                    </div>
+                    <div className="p-3 bg-white/80 text-slate-500 rounded-xl group-hover:text-[#42A5F5] transition-colors">
+                        <ChevronRight size={20} />
+                    </div>
+                </button>
+            </div>
+            
             <div className="mb-10">
                 <button
                     onClick={() => navigate(`/finance/transport-ledger/${id}`)}

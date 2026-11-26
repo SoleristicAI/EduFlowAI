@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart'; // 🔥 NAYA: QR Code package required
+import 'package:intl/intl.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/theme_provider.dart';
 import 'package:dio/dio.dart';
@@ -29,6 +30,8 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
   String amountPaid = '';
   String feeType = 'Academic'; // 🔥 NAYA: Academic or Transport
   String upiId = ''; // 🔥 NAYA: School UPI Gateway ID
+  Map<String, dynamic>? studentFeeHint;
+  bool loadingHint = false;
 
   late String day;
   late String month;
@@ -113,6 +116,9 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
       selectedGrade = grade;
       selectedEnrollmentNo = '';
       students = [];
+      studentFeeHint = null;
+      amountPaid = '';
+      _amountController.clear();
       if (!hideLoader) isInitialLoading = true;
     });
 
@@ -126,19 +132,51 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
     }
   }
 
-  // 🔥 AUTO FETCH TRANSPORT DUES IF TRANSPORT IS SELECTED 🔥
-  Future<void> _fetchTransportDues(String studentId) async {
+  // 🔥 AUTO FETCH PENDING DUES & ACTIVE DISCOUNT HINT (ACADEMIC + TRANSPORT) 🔥
+  Future<void> _fetchStudentFeeHint(String studentId, String targetType) async {
+    if (mounted) setState(() => loadingHint = true);
     try {
-      final res = await ApiClient.dio.get('/fees/audit-transport/$studentId');
-      if (res.data != null && res.data['grandTotal'] != null) {
-        double total = (res.data['grandTotal'] as num).toDouble();
-        setState(() {
-          amountPaid = total.toString();
-          _amountController.text = amountPaid;
-        });
+      if (targetType == 'Transport') {
+        final res = await ApiClient.dio.get('/fees/audit-transport/$studentId');
+        final data = res.data;
+        if (mounted && data != null) {
+          final double total = ((data['grandTotal'] ?? 0) as num).toDouble();
+          final String cleanAmt = total == total.roundToDouble()
+              ? total.toInt().toString()
+              : total.toString();
+          setState(() {
+            studentFeeHint = {
+              'type': 'Transport',
+              'grandTotal': total,
+              'monthlyRate': ((data['monthlyRate'] ?? 0) as num).toDouble(),
+              'baseMonthlyRate': ((data['baseMonthlyRate'] ?? data['monthlyRate'] ?? 0) as num).toDouble(),
+              'concessionInfo': data['concessionInfo'],
+            };
+            amountPaid = cleanAmt;
+            _amountController.text = cleanAmt;
+          });
+        }
+      } else {
+        final res = await ApiClient.dio.get('/fees/audit/$studentId');
+        final data = res.data;
+        if (mounted && data != null) {
+          setState(() {
+            studentFeeHint = {
+              'type': 'Academic',
+              'monthlyOutstanding': ((data['monthlyOutstanding'] ?? 0) as num).toDouble(),
+              'oneTimeOutstanding': ((data['oneTimeOutstanding'] ?? 0) as num).toDouble(),
+              'grandTotal': ((data['grandTotal'] ?? 0) as num).toDouble(),
+              'concessionInfo': data['concessionInfo'],
+            };
+            amountPaid = '';
+            _amountController.clear();
+          });
+        }
       }
     } catch (e) {
-      _showToast("Failed to fetch transport dues", isError: true);
+      if (mounted) setState(() => studentFeeHint = null);
+    } finally {
+      if (mounted) setState(() => loadingHint = false);
     }
   }
 
@@ -428,7 +466,11 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
                                         children: [
                                           Expanded(
                                             child: GestureDetector(
-                                              onTap: () => setState(() => feeType = 'Academic'),
+                                              onTap: () async {
+                                                setState(() => feeType = 'Academic');
+                                                final student = students.firstWhere((s) => s['enrollmentNo'] == selectedEnrollmentNo, orElse: () => null);
+                                                if (student != null) await _fetchStudentFeeHint(student['_id'], 'Academic');
+                                              },
                                               child: AnimatedContainer(
                                                 duration: const Duration(milliseconds: 300),
                                                 padding: const EdgeInsets.symmetric(vertical: 14),
@@ -447,7 +489,7 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
                                               onTap: () async {
                                                 setState(() => feeType = 'Transport');
                                                 final student = students.firstWhere((s) => s['enrollmentNo'] == selectedEnrollmentNo, orElse: () => null);
-                                                if (student != null) await _fetchTransportDues(student['_id']);
+                                                if (student != null) await _fetchStudentFeeHint(student['_id'], 'Transport');
                                               },
                                               child: AnimatedContainer(
                                                 duration: const Duration(milliseconds: 300),
@@ -509,6 +551,167 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
                                   textColorSecondary: textColorSecondary,
                                   child: Column(
                                     children: [
+                                      // 🔥 YAHAN LAGA DIYA HAI LIVE PENDING DUES & DISCOUNT HINT CARD 🔥
+                                      if (loadingHint) ...[
+                                        Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(14),
+                                          margin: const EdgeInsets.only(bottom: 14),
+                                          decoration: BoxDecoration(
+                                            color: inputBg,
+                                            borderRadius: BorderRadius.circular(18),
+                                            border: Border.all(color: cardBorder),
+                                          ),
+                                          child: Row(
+                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            children: [
+                                              const SizedBox(
+                                                width: 14,
+                                                height: 14,
+                                                child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF42A5F5)),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Text(
+                                                "CHECKING PENDING DUES & DISCOUNTS...",
+                                                style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: textColorSecondary, letterSpacing: 1),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ] else if (studentFeeHint != null) ...[
+                                        Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(14),
+                                          margin: const EdgeInsets.only(bottom: 14),
+                                          decoration: BoxDecoration(
+                                            color: inputBg,
+                                            borderRadius: BorderRadius.circular(20),
+                                            border: Border.all(color: cardBorder),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              if (studentFeeHint!['type'] == 'Academic') ...[
+                                                Wrap(
+                                                  spacing: 8,
+                                                  runSpacing: 8,
+                                                  children: [
+                                                    Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                                      decoration: BoxDecoration(
+                                                        color: isDarkMode ? const Color(0xFF4C0519) : const Color(0xFFFFF1F2),
+                                                        borderRadius: BorderRadius.circular(12),
+                                                      ),
+                                                      child: Text(
+                                                        "Monthly Due: ₹${NumberFormat('#,##0').format(studentFeeHint!['monthlyOutstanding'] ?? 0)}",
+                                                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFFF43F5E)),
+                                                      ),
+                                                    ),
+                                                    Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                                      decoration: BoxDecoration(
+                                                        color: isDarkMode ? const Color(0xFF451A03) : const Color(0xFFFFFBEB),
+                                                        borderRadius: BorderRadius.circular(12),
+                                                      ),
+                                                      child: Text(
+                                                        "One-Time Due: ₹${NumberFormat('#,##0').format(studentFeeHint!['oneTimeOutstanding'] ?? 0)}",
+                                                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFFD97706)),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                                if ((studentFeeHint!['grandTotal'] ?? 0) > 0) ...[
+                                                  const SizedBox(height: 10),
+                                                  GestureDetector(
+                                                    onTap: () {
+                                                      final double gTotal = (studentFeeHint!['grandTotal'] as num).toDouble();
+                                                      final String fillVal = gTotal == gTotal.roundToDouble()
+                                                          ? gTotal.toInt().toString()
+                                                          : gTotal.toString();
+                                                      setState(() {
+                                                        amountPaid = fillVal;
+                                                        _amountController.text = fillVal;
+                                                      });
+                                                    },
+                                                    child: Container(
+                                                      width: double.infinity,
+                                                      padding: const EdgeInsets.symmetric(vertical: 9),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(0xFF42A5F5),
+                                                        borderRadius: BorderRadius.circular(12),
+                                                      ),
+                                                      child: Text(
+                                                        "TAP TO FILL TOTAL DUE: ₹${NumberFormat('#,##0').format(studentFeeHint!['grandTotal'] ?? 0)}",
+                                                        textAlign: TextAlign.center,
+                                                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ] else ...[
+                                                Row(
+                                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                  children: [
+                                                    Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                                      decoration: BoxDecoration(
+                                                        color: isDarkMode ? const Color(0xFF451A03) : const Color(0xFFFFFBEB),
+                                                        borderRadius: BorderRadius.circular(12),
+                                                      ),
+                                                      child: Text(
+                                                        "Transport Pending: ₹${NumberFormat('#,##0').format(studentFeeHint!['grandTotal'] ?? 0)}",
+                                                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFFD97706)),
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      "₹${NumberFormat('#,##0').format(studentFeeHint!['monthlyRate'] ?? 0)}/mo",
+                                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: textColorSecondary),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
+
+                                              // Active Scholarship / Discount Pill
+                                              if (studentFeeHint!['concessionInfo'] != null) ...[
+                                                const SizedBox(height: 10),
+                                                Container(
+                                                  width: double.infinity,
+                                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                                  decoration: BoxDecoration(
+                                                    color: isDarkMode ? const Color(0xFF064E3B) : const Color(0xFFECFDF5),
+                                                    borderRadius: BorderRadius.circular(14),
+                                                    border: Border.all(
+                                                      color: isDarkMode ? const Color(0xFF059669) : const Color(0xFFA7F3D0),
+                                                    ),
+                                                  ),
+                                                  child: Row(
+                                                    children: [
+                                                      const Icon(Icons.verified_rounded, color: Color(0xFF10B981), size: 15),
+                                                      const SizedBox(width: 8),
+                                                      Expanded(
+                                                        child: Text(
+                                                          studentFeeHint!['type'] == 'Academic' && studentFeeHint!['concessionInfo']['monthly']?['isApplied'] == true
+                                                              ? "${studentFeeHint!['concessionInfo']['category']} Active • Monthly: ₹${NumberFormat('#,##0').format(studentFeeHint!['concessionInfo']['monthly']['original'] ?? 0)} → ₹${NumberFormat('#,##0').format(studentFeeHint!['concessionInfo']['monthly']['final'] ?? 0)}/mo"
+                                                              : studentFeeHint!['type'] == 'Transport'
+                                                                  ? "${studentFeeHint!['concessionInfo']['category']} Active • Bus: ₹${NumberFormat('#,##0').format(studentFeeHint!['baseMonthlyRate'] ?? 0)} → ₹${NumberFormat('#,##0').format(studentFeeHint!['monthlyRate'] ?? 0)}/mo"
+                                                                  : "${studentFeeHint!['concessionInfo']['category']} Active",
+                                                          style: TextStyle(
+                                                            fontSize: 10,
+                                                            fontWeight: FontWeight.w900,
+                                                            color: isDarkMode ? Colors.white : const Color(0xFF047857),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ).animate().fadeIn(duration: 250.ms),
+                                      ],
+
+                                      // 👇 TERA EXISTING AMOUNT TEXTFIELD (SAME TO SAME) 👇
                                       Container(
                                         decoration: BoxDecoration(
                                             color: inputBg,
@@ -764,6 +967,7 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
                             onTap: () {
                               setState(() => selectedEnrollmentNo = student['enrollmentNo']);
                               Navigator.pop(context);
+                              _fetchStudentFeeHint(student['_id'], feeType);
                             },
                             child: Container(
                               margin: const EdgeInsets.only(bottom: 12),

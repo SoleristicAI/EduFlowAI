@@ -55,6 +55,7 @@ import '../features/finance/screens/finance_fees_tracker.dart';
 import '../features/finance/screens/finance_student_ledger.dart';
 import '../features/finance/screens/finance_transport_ledger.dart';
 import '../features/finance/screens/finance_gateway.dart';
+import '../features/finance/screens/finance_concessions.dart';
 import '../features/transporter/transporter_dashboard.dart';
 import '../features/transporter/manage_fleet_screen.dart';
 import '../features/driver/driver_home.dart';
@@ -403,6 +404,14 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/finance/gateway',
       builder: (context, state) => const FinanceGateway(),
+    ),
+    
+    GoRoute(
+      path: '/finance/concessions',
+      builder: (context, state) {
+        final studentId = state.uri.queryParameters['studentId'];
+        return FinanceConcessions(initialStudentId: studentId);
+      },
     ),
 
     GoRoute(

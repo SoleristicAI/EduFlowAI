@@ -231,6 +231,30 @@ const StudentFees = () => {
                 {/* Main Balance Card */}
                 {/* --- UPGRADED BALANCE CARDS (SAFE VERSION) --- */}
                 <div className="space-y-4">
+                    {/* 🔥 ACTIVE SCHOLARSHIP / CONCESSION BADGE 🔥 */}
+                    {summary?.concessionInfo && (
+                        <div className="bg-gradient-to-r from-emerald-500 to-teal-600 p-6 rounded-[2.5rem] text-white shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <span className="px-3 py-1 rounded-full bg-white/20 text-[10px] font-black uppercase tracking-widest not-italic">
+                                    {summary.concessionInfo.category} Active
+                                </span>
+                                <p className="text-lg font-black mt-2">
+                                    Fee Concession Applied to Your Account
+                                </p>
+                                {summary.concessionInfo.monthly?.isApplied && (
+                                    <p className="text-xs font-bold text-emerald-100 mt-0.5 not-italic">
+                                        Monthly Fee: <span className="line-through opacity-75">₹{summary.concessionInfo.monthly.original.toLocaleString()}</span> → <span className="font-black text-white">₹{summary.concessionInfo.monthly.final.toLocaleString()}/mo</span>
+                                    </p>
+                                )}
+                                {summary.concessionInfo.oneTime?.isApplied && (
+                                    <p className="text-xs font-bold text-emerald-100 mt-0.5 not-italic">
+                                        One-Time Fee: <span className="line-through opacity-75">₹{summary.concessionInfo.oneTime.original.toLocaleString()}</span> → <span className="font-black text-white">₹{summary.concessionInfo.oneTime.final.toLocaleString()}</span>
+                                    </p>
+                                )}
+                            </div>
+                            <CheckCircle size={34} className="opacity-40 shrink-0 hidden sm:block" />
+                        </div>
+                    )}
                     {/* Monthly Fees Status Box */}
                     <div className="bg-white p-8 rounded-[3rem] border border-[#DDE3EA] shadow-lg relative overflow-hidden">
                         <div className="flex justify-between items-start mb-4">

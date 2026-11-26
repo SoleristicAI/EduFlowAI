@@ -256,6 +256,12 @@ class _StudentTransportFeesState extends ConsumerState<StudentTransportFees> {
 
     final double finalOutstanding = (summary?['grandTotal'] ?? 0).toDouble();
     final double advanceMoney = (summary?['advanceBalance'] ?? 0).toDouble();
+
+    final Map<String, dynamic>? concessionInfo = summary?['concessionInfo'] != null
+        ? Map<String, dynamic>.from(summary!['concessionInfo'])
+        : null;
+    final double baseMonthlyRate = (summary?['baseMonthlyRate'] ?? summary?['monthlyRate'] ?? 0).toDouble();
+    final double effectiveMonthlyRate = (summary?['monthlyRate'] ?? 0).toDouble();
     
     final Map<String, dynamic> historyMap = summary?['paymentHistory'] != null ? Map<String, dynamic>.from(summary!['paymentHistory']) : {};
 
@@ -347,6 +353,83 @@ class _StudentTransportFeesState extends ConsumerState<StudentTransportFees> {
                         padding: const EdgeInsets.symmetric(horizontal: 16), // Padding reduced
                         child: Column(
                           children: [
+
+                            // 🔥 ACTIVE TRANSPORT CONCESSION BANNER 🔥
+                            if (concessionInfo != null) ...[
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(18),
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: isDarkMode
+                                        ? [const Color(0xFF065F46), const Color(0xFF0F766E)]
+                                        : [const Color(0xFF10B981), const Color(0xFF0D9488)],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                  borderRadius: BorderRadius.circular(25),
+                                  boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 4))],
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white.withAlpha(51),
+                                              borderRadius: BorderRadius.circular(16),
+                                            ),
+                                            child: Text(
+                                              "${(concessionInfo['category'] ?? 'Concession').toString().toUpperCase()} ACTIVE",
+                                              style: const TextStyle(fontSize: 8, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1.3),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          const Text(
+                                            "Transport Fee Discount Applied",
+                                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Colors.white, fontStyle: FontStyle.italic),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Wrap(
+                                            crossAxisAlignment: WrapCrossAlignment.center,
+                                            spacing: 5,
+                                            children: [
+                                              const Text("Bus Fee:", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white70)),
+                                              Text(
+                                                "₹${NumberFormat('#,##0').format(baseMonthlyRate)}",
+                                                style: const TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Colors.white70,
+                                                  decoration: TextDecoration.lineThrough,
+                                                  decorationColor: Colors.white70,
+                                                ),
+                                              ),
+                                              Text(
+                                                "→ ₹${NumberFormat('#,##0').format(effectiveMonthlyRate)}/mo",
+                                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.white),
+                                              ),
+                                            ],
+                                          ),
+                                          if ((concessionInfo['remarks'] ?? '').toString().trim().isNotEmpty) ...[
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              "Note: ${concessionInfo['remarks']}",
+                                              style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: Colors.white70),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    const Icon(Icons.verified_rounded, color: Colors.white38, size: 30),
+                                  ],
+                                ),
+                              ).animate().fadeIn(duration: 350.ms).slideY(begin: 0.15),
+                              const SizedBox(height: 14),
+                            ],
                             // --- ROUTE & STOP DETAILS BOX ---
                             Container(
                               padding: const EdgeInsets.all(18), // Padding reduced
@@ -389,8 +472,25 @@ class _StudentTransportFeesState extends ConsumerState<StudentTransportFees> {
                                   Column(
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
-                                      Text("MONTHLY", style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: textColorSecondary, letterSpacing: 1.2)), // Font optimized
-                                      Text("₹${summary?['monthlyRate'] ?? 0}", style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Color(0xFF42A5F5))), // Font optimized
+                                      Text("MONTHLY", style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: textColorSecondary, letterSpacing: 1.2)),
+                                      if (concessionInfo != null && baseMonthlyRate > effectiveMonthlyRate)
+                                        Text(
+                                          "₹${NumberFormat('#,##0').format(baseMonthlyRate)}",
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: textColorSecondary,
+                                            decoration: TextDecoration.lineThrough,
+                                          ),
+                                        ),
+                                      Text(
+                                        "₹${NumberFormat('#,##0').format(effectiveMonthlyRate)}",
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w900,
+                                          color: concessionInfo != null ? const Color(0xFF10B981) : const Color(0xFF42A5F5),
+                                        ),
+                                      ),
                                     ],
                                   ),
                                 ],
@@ -473,7 +573,28 @@ class _StudentTransportFeesState extends ConsumerState<StudentTransportFees> {
                             // --- PAY NOW ACTION ---
                             if (finalOutstanding > 0) ...[
                               const SizedBox(height: 18),
-                              summary?['pendingSignal'] != null
+                              summary?['isActiveSession'] == false
+                                  ? Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.symmetric(vertical: 14),
+                                      decoration: BoxDecoration(
+                                        color: isDarkMode ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                                        borderRadius: BorderRadius.circular(25),
+                                        border: Border.all(color: borderColor),
+                                      ),
+                                      child: const Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(Icons.lock, color: Colors.grey, size: 15),
+                                          SizedBox(width: 6),
+                                          Text(
+                                            "PAYMENTS LOCKED FOR PAST SESSIONS",
+                                            style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Colors.grey, letterSpacing: 1),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  : summary?['pendingSignal'] != null
                                   ? Container(
                                       width: double.infinity,
                                       padding: const EdgeInsets.symmetric(vertical: 14),

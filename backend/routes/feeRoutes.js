@@ -7,6 +7,14 @@ const User = require('../models/User'); // <--- YE LINE ADD KARO AGAR NAHI HAI T
 const multer = require('multer');
 const path = require('path');
 
+const FeeConcession = require('../models/FeeConcession');
+const { applyConcession, getStudentConcession, getSchoolConcessionMap, formatConcessionSummary } = require('../utils/concessionHelper');
+
+const financeOrAdmin = (req, res, next) => {
+    if (['finance', 'admin', 'superadmin'].includes(req.user?.role)) return next();
+    return res.status(403).json({ message: 'Access Denied: Finance or Admin Clearance Required! 🛑' });
+};
+
 const storage = multer.diskStorage({
     destination: (req, file, cb) => cb(null, 'uploads/'),
     filename: (req, file, cb) => cb(null, `SCREENSHOT_${Date.now()}${path.extname(file.originalname)}`)
@@ -410,6 +418,14 @@ router.get('/student-summary', protect, async (req, res) => {
             });
         }
 
+        // 🔥 APPLY STUDENT CONCESSION / SCHOLARSHIP (ACADEMIC) 🔥
+        const baseMonthlyUnit = monthlyUnit;
+        const baseOneTimeFixed = oneTimeFixed;
+        const stuConcession = await getStudentConcession(schoolId, studentId, targetSession);
+        monthlyUnit = applyConcession(baseMonthlyUnit, stuConcession?.monthlyAcademic).final;
+        oneTimeFixed = applyConcession(baseOneTimeFixed, stuConcession?.oneTimeAcademic).final;
+        const concessionInfo = formatConcessionSummary(stuConcession, baseMonthlyUnit, baseOneTimeFixed, 0);
+
       // --- ⏳ TIME-FREEZE CALCULATION LOGIC ⏳ ---
         const joinDate = new Date(student.createdAt);
         let calculationEndDate = new Date();
@@ -547,6 +563,7 @@ router.get('/student-summary', protect, async (req, res) => {
             advanceBalance: finalAdvance,
             totalFeesStructure: monthlyUnit,
             feeStructureDetails: structureDetails,
+            concessionInfo,
             paymentHistory: groupedHistory,
             targetSession,
             isActiveSession: !isPastSession,
@@ -621,6 +638,8 @@ router.get('/admin/dashboard-chart', protect, async (req, res) => {
             calculationEndDate = new Date(schoolData.sessionStartDate); 
         }
 
+        const concessionMap = await getSchoolConcessionMap(schoolId, targetSession);
+
         for (let student of students) {
             if (!student.grade) continue;
 
@@ -642,6 +661,10 @@ router.get('/admin/dashboard-chart', protect, async (req, res) => {
                     }
                 });
             }
+
+            const stuConcession = concessionMap[student._id.toString()] || null;
+            monthlyUnit = applyConcession(monthlyUnit, stuConcession?.monthlyAcademic).final;
+            oneTimeFixed = applyConcession(oneTimeFixed, stuConcession?.oneTimeAcademic).final;
 
             // ==========================================
             // 1️⃣ ACADEMIC CALCULATION (Admission Date se)
@@ -671,7 +694,8 @@ router.get('/admin/dashboard-chart', protect, async (req, res) => {
             // ==========================================
             let transportMonthsElapsed = 0;
             let finalTransportBillableMonths = 0;
-            const transportMonthly = student.transportStop?.price ? Number(student.transportStop.price) : 0;
+            const baseTransportMonthly = student.transportStop?.price ? Number(student.transportStop.price) : 0;
+            const transportMonthly = applyConcession(baseTransportMonthly, stuConcession?.transport).final;
             const isBusRemoved = !student.transportRoute;
 
             if (!isBusRemoved) {
@@ -1194,6 +1218,14 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
             });
         }
 
+        // 🔥 APPLY STUDENT CONCESSION / SCHOLARSHIP (ACADEMIC LEDGER) 🔥
+        const baseMonthlyUnit = monthlyUnit;
+        const baseOneTimeFixed = oneTimeFixed;
+        const stuConcession = await getStudentConcession(schoolId, studentId, targetSession);
+        monthlyUnit = applyConcession(baseMonthlyUnit, stuConcession?.monthlyAcademic).final;
+        oneTimeFixed = applyConcession(baseOneTimeFixed, stuConcession?.oneTimeAcademic).final;
+        const concessionInfo = formatConcessionSummary(stuConcession, baseMonthlyUnit, baseOneTimeFixed, 0);
+
         // --- ⏳ TIME-FREEZE CALCULATION LOGIC ⏳ ---
         const joinDate = new Date(student.createdAt);
         let calculationEndDate = new Date(); // Normal
@@ -1331,6 +1363,7 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
             advanceBalance: finalAdvance,
             totalFeesStructure: monthlyUnit,
             structureDetails,
+            concessionInfo,
             history: groupedHistory,
             targetSession, // Frontend ke liye
             isActiveSession: !isPastSession, // 🔥 YEH LINE ADD KAR DE 🔥
@@ -1376,7 +1409,15 @@ router.get('/audit-transport/:studentId', protect, financeOnly, async (req, res)
         }).sort({ date: -1 });
 
         const isBusRemoved = !student.transportRoute;
-        const transportMonthly = student.transportStop?.price ? Number(student.transportStop.price) : 0;
+        const baseTransportMonthly = student.transportStop?.price ? Number(student.transportStop.price) : 0;
+        const stuConcession = await getStudentConcession(schoolId, studentId, targetSession);
+        const transportConcessionCalc = applyConcession(baseTransportMonthly, stuConcession?.transport);
+        const transportMonthly = transportConcessionCalc.final;
+        const transportConcessionInfo = transportConcessionCalc.isApplied ? {
+            category: stuConcession.category,
+            remarks: stuConcession.remarks || '',
+            ...transportConcessionCalc
+        } : null;
 
         let tJoinDate;
         if (student.transportStartDate) {
@@ -1479,6 +1520,8 @@ router.get('/audit-transport/:studentId', protect, financeOnly, async (req, res)
             routeName: isBusRemoved ? 'Bus Removed (Past Dues)' : (student.transportRoute?.routeName || 'Not Assigned'),
             stopName: isBusRemoved ? 'N/A' : (student.transportStop?.stopName || 'Not Assigned'),
             monthlyRate: transportMonthly,
+            baseMonthlyRate: baseTransportMonthly,
+            concessionInfo: transportConcessionInfo,
             grandTotal: remainingMonthly,
             advanceBalance: finalAdvance,
             paymentHistory: groupedHistory,
@@ -1636,7 +1679,15 @@ router.get('/transport-summary', protect, async (req, res) => {
 
         // Agar bacche ki bus hat chuki hai, par uski payment history hai, toh purana udhaar bacha ke rakho
         const isBusRemoved = !student.transportRoute;
-        const transportMonthly = student.transportStop?.price ? Number(student.transportStop.price) : 0;
+        const baseTransportMonthly = student.transportStop?.price ? Number(student.transportStop.price) : 0;
+        const stuConcession = await getStudentConcession(schoolId, studentId, targetSession);
+        const transportConcessionCalc = applyConcession(baseTransportMonthly, stuConcession?.transport);
+        const transportMonthly = transportConcessionCalc.final;
+        const transportConcessionInfo = transportConcessionCalc.isApplied ? {
+            category: stuConcession.category,
+            remarks: stuConcession.remarks || '',
+            ...transportConcessionCalc
+        } : null;
 
         let tJoinDate;
         if (student.transportStartDate) {
@@ -1750,6 +1801,8 @@ router.get('/transport-summary', protect, async (req, res) => {
             routeName: isBusRemoved ? 'Bus Removed (Past Dues)' : (student.transportRoute?.routeName || 'Not Assigned'),
             stopName: isBusRemoved ? 'N/A' : (student.transportStop?.stopName || 'Not Assigned'),
             monthlyRate: transportMonthly,
+            baseMonthlyRate: baseTransportMonthly,
+            concessionInfo: transportConcessionInfo,
             currentMonth: calculationEndDate.toLocaleString('default', { month: 'long' }),
             grandTotal: remainingMonthly,
             advanceBalance: finalAdvance,
@@ -1835,6 +1888,254 @@ router.post('/admin/send-reminder', protect, async (req, res) => {
     } catch (error) {
         console.error("ADMIN_REMINDER_ERROR:", error);
         res.status(500).json({ message: 'Failed to broadcast fee reminder' });
+    }
+});
+
+// =========================================================================
+// 🔥 STUDENT CONCESSION, DISCOUNT & SCHOLARSHIP ENGINE (FINANCE + ADMIN) 🔥
+// =========================================================================
+
+// 1. Classes list for Concession Hub (Finance + Admin)
+router.get('/concessions/classes', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const classes = await User.distinct('grade', {
+            schoolId: req.user.schoolId,
+            role: 'student',
+            status: { $nin: ['Left', 'Alumni'] }
+        });
+        res.json(classes.filter(Boolean));
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to load classes' });
+    }
+});
+
+// 2. Students in a class (Finance + Admin)
+router.get('/concessions/students/:grade', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const students = await User.find({
+            schoolId: req.user.schoolId,
+            role: 'student',
+            grade: req.params.grade,
+            status: { $nin: ['Left', 'Alumni'] }
+        }).select('name enrollmentNo admissionNo grade avatar transportStop transportRoute').sort({ name: 1 });
+        res.json(students);
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to load students' });
+    }
+});
+
+// 3. Student Base Fees + Current Concession Preview (Before/After live calculator ke liye)
+router.get('/concessions/student/:studentId', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const School = require('../models/School');
+        const school = await School.findById(req.user.schoolId).select('activeSession');
+        const targetSession = req.query.session || school?.activeSession || '2026-2027';
+
+        const student = await User.findOne({
+            _id: req.params.studentId,
+            schoolId: req.user.schoolId
+        }).select('name enrollmentNo admissionNo grade avatar phone transportStop transportRoute');
+
+        if (!student) return res.status(404).json({ message: 'Student not found!' });
+
+        const rawGrade = student.grade || '';
+        const numMatch = rawGrade.match(/\d+/);
+        const classMatch = numMatch ? `Class ${numMatch[0]}` : rawGrade;
+
+        const structure = await FeeStructure.findOne({
+            schoolId: req.user.schoolId,
+            $or: [
+                { className: new RegExp(`^${classMatch}$`, 'i') },
+                { className: new RegExp(`^${rawGrade}$`, 'i') }
+            ]
+        });
+
+        let baseMonthly = 0;
+        let baseOneTime = 0;
+        if (structure && structure.fees) {
+            Object.keys(structure.fees).forEach(k => {
+                const item = structure.fees[k];
+                if (item && !item.isNone && item.amount > 0) {
+                    if (item.billingCycle === 'monthly') baseMonthly += Number(item.amount);
+                    else baseOneTime += Number(item.amount);
+                }
+            });
+        }
+
+        const baseTransport = (student.transportRoute && student.transportStop?.price)
+            ? Number(student.transportStop.price)
+            : 0;
+
+        const concession = await getStudentConcession(req.user.schoolId, student._id, targetSession);
+
+        res.json({
+            student,
+            session: targetSession,
+            baseFees: {
+                monthlyAcademic: baseMonthly,
+                oneTimeAcademic: baseOneTime,
+                transport: baseTransport
+            },
+            concession: concession || null
+        });
+    } catch (error) {
+        console.error('CONCESSION_PREVIEW_ERROR:', error);
+        res.status(500).json({ message: 'Failed to load student fee breakdown' });
+    }
+});
+
+// 4. List ALL Active Concessions + Impact Stats (Finance + Admin)
+router.get('/concessions/list', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const School = require('../models/School');
+        const school = await School.findById(req.user.schoolId).select('activeSession');
+        const activeSession = school?.activeSession || '2026-2027';
+        const targetSession = req.query.session || activeSession;
+
+        const [concessions, allStructures] = await Promise.all([
+            FeeConcession.find({
+                schoolId: req.user.schoolId,
+                session: targetSession,
+                isActive: true
+            })
+                .populate('student', 'name enrollmentNo admissionNo grade avatar phone transportStop transportRoute')
+                .sort({ updatedAt: -1 })
+                .lean(),
+            FeeStructure.find({ schoolId: req.user.schoolId }).lean()
+        ]);
+
+        const structureMap = {};
+        allStructures.forEach(s => {
+            if (s.className) structureMap[s.className.toLowerCase().trim()] = s;
+        });
+
+        let totalMonthlyWaived = 0;
+        let totalOneTimeWaived = 0;
+        let totalTransportWaived = 0;
+
+        const enriched = concessions
+            .filter(c => c.student)
+            .map(c => {
+                const rawGrade = c.student.grade || '';
+                const numMatch = rawGrade.match(/\d+/);
+                const classMatch = numMatch ? `Class ${numMatch[0]}` : rawGrade;
+                const st = structureMap[classMatch.toLowerCase()] || structureMap[rawGrade.toLowerCase()];
+
+                let baseMonthly = 0;
+                let baseOneTime = 0;
+                if (st && st.fees) {
+                    Object.keys(st.fees).forEach(k => {
+                        const item = st.fees[k];
+                        if (item && !item.isNone && item.amount > 0) {
+                            if (item.billingCycle === 'monthly') baseMonthly += Number(item.amount);
+                            else baseOneTime += Number(item.amount);
+                        }
+                    });
+                }
+
+                const baseTransport = (c.student.transportRoute && c.student.transportStop?.price)
+                    ? Number(c.student.transportStop.price)
+                    : 0;
+
+                const monthlyCalc = applyConcession(baseMonthly, c.monthlyAcademic);
+                const oneTimeCalc = applyConcession(baseOneTime, c.oneTimeAcademic);
+                const transportCalc = applyConcession(baseTransport, c.transport);
+
+                totalMonthlyWaived += monthlyCalc.discount;
+                totalOneTimeWaived += oneTimeCalc.discount;
+                totalTransportWaived += transportCalc.discount;
+
+                return {
+                    ...c,
+                    computed: {
+                        monthly: monthlyCalc,
+                        oneTime: oneTimeCalc,
+                        transport: transportCalc
+                    }
+                };
+            });
+
+        res.json({
+            session: targetSession,
+            activeSession,
+            stats: {
+                totalStudents: enriched.length,
+                totalMonthlyWaived,
+                totalOneTimeWaived,
+                totalTransportWaived
+            },
+            concessions: enriched
+        });
+    } catch (error) {
+        console.error('CONCESSION_LIST_ERROR:', error);
+        res.status(500).json({ message: 'Failed to load concessions list' });
+    }
+});
+
+// 5. Save or Update Student Concession (Finance + Admin)
+router.post('/concessions/save', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const { studentId, category, remarks, monthlyAcademic, oneTimeAcademic, transport } = req.body;
+        if (!studentId) return res.status(400).json({ message: 'Please select a student!' });
+
+        const School = require('../models/School');
+        const school = await School.findById(req.user.schoolId).select('activeSession');
+        const currentSession = school?.activeSession || '2026-2027';
+
+        const sanitizeRule = (r) => ({
+            mode: ['NONE', 'PERCENTAGE', 'FIXED_DISCOUNT', 'CUSTOM_AMOUNT'].includes(r?.mode) ? r.mode : 'NONE',
+            value: Math.max(0, Number(r?.value) || 0)
+        });
+
+        const mRule = sanitizeRule(monthlyAcademic);
+        const oRule = sanitizeRule(oneTimeAcademic);
+        const tRule = sanitizeRule(transport);
+
+        if (mRule.mode === 'NONE' && oRule.mode === 'NONE' && tRule.mode === 'NONE') {
+            return res.status(400).json({ message: 'Please configure at least one discount or custom fee rule!' });
+        }
+
+        const saved = await FeeConcession.findOneAndUpdate(
+            { schoolId: req.user.schoolId, student: studentId, session: currentSession },
+            {
+                schoolId: req.user.schoolId,
+                student: studentId,
+                session: currentSession,
+                category: category || 'Scholarship',
+                remarks: (remarks || '').trim(),
+                monthlyAcademic: mRule,
+                oneTimeAcademic: oRule,
+                transport: tRule,
+                grantedBy: req.user._id,
+                grantedByName: req.user.name || (req.user.role === 'admin' ? 'Principal / Admin' : 'Finance Office'),
+                grantedByRole: req.user.role,
+                isActive: true
+            },
+            { upsert: true, new: true, setDefaultsOnInsert: true }
+        );
+
+        res.status(201).json({
+            success: true,
+            message: 'Student Fee Concession / Scholarship Saved & Synced! ✅',
+            concession: saved
+        });
+    } catch (error) {
+        console.error('CONCESSION_SAVE_ERROR:', error);
+        res.status(500).json({ message: 'Failed to save fee concession' });
+    }
+});
+
+// 6. Revoke / Delete Concession (Reverts student to standard class structure)
+router.delete('/concessions/:id', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const deleted = await FeeConcession.findOneAndDelete({
+            _id: req.params.id,
+            schoolId: req.user.schoolId
+        });
+        if (!deleted) return res.status(404).json({ message: 'Concession record not found!' });
+        res.json({ success: true, message: 'Concession revoked. Reverted to standard class fee! 🔄' });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to revoke concession' });
     }
 });
 
