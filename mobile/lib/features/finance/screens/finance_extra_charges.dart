@@ -200,7 +200,15 @@ class _FinanceExtraChargesState extends ConsumerState<FinanceExtraCharges> {
     final bool? created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.6),
+      sheetAnimationStyle: const AnimationStyle(
+        duration: Duration(milliseconds: 480),
+        reverseDuration: Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      ),
       builder: (ctx) => _ExtraChargeFormSheet(
         classes: classes,
         lockedStudentId: lockedStudentId,
