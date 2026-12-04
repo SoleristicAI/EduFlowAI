@@ -1,80 +1,149 @@
 const express = require('express');
 const router = express.Router();
 const Notice = require('../models/Notice');
+const User = require('../models/User');
 const { protect } = require('../middleware/authMiddleware');
 
+// Helper: Logical class sorting (Nursery -> LKG -> UKG -> 1..12)
+const sortGradesList = (grades) => {
+    const getWeight = (g) => {
+        const s = String(g || '').toUpperCase().trim();
+        if (s.includes('PLAY') || s.includes('PRE')) return -4;
+        if (s.includes('NUR')) return -3;
+        if (s.includes('LKG') || s.includes('KG1')) return -2;
+        if (s.includes('UKG') || s.includes('KG2')) return -1;
+        if (s.includes('PREP')) return 0;
+        const m = s.match(/\d+/);
+        return m ? parseInt(m[0], 10) : 999;
+    };
+    return [...grades].filter(Boolean).sort((a, b) => getWeight(a) - getWeight(b) || a.localeCompare(b));
+};
+
+// Helper: Role-wise strict visibility filter (used by both /my-notices and /mark-all-read)
+const buildVisibilityQuery = (reqUser) => {
+    const userRole = (reqUser.role || '').toLowerCase();
+    const baseQuery = { schoolId: reqUser.schoolId };
+
+    if (userRole === 'admin' || userRole === 'superadmin') {
+        return baseQuery; // Admin sees every notice in school
+    }
+
+    if (userRole === 'student') {
+        const rawGrade = reqUser.grade ? reqUser.grade.trim() : '';
+        const gradeMatcher = rawGrade
+            ? [new RegExp(`^${rawGrade.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), 'All']
+            : ['All'];
+
+        baseQuery.$or = [
+            { audience: 'all' },
+            { audience: 'specific_grade', targetGrade: { $in: gradeMatcher } },
+            { audience: 'specific_students', targetUsers: reqUser._id }
+        ];
+        return baseQuery;
+    }
+
+    if (['teacher', 'finance', 'librarian', 'transport_incharge', 'staff'].includes(userRole)) {
+        // Librarian, Transport Incharge, Finance & Teachers all receive Staff/Teachers broadcasts + targeted personal notices
+        baseQuery.$or = [
+            { audience: 'all' },
+            { audience: 'teachers' },
+            { audience: 'specific_staff', targetUsers: reqUser._id },
+            { postedBy: reqUser._id }
+        ];
+        return baseQuery;
+    }
+
+    if (userRole === 'driver') {
+        baseQuery.$or = [
+            { audience: 'all' },
+            { audience: 'drivers' },
+            { audience: 'specific_drivers', targetUsers: reqUser._id }
+        ];
+        return baseQuery;
+    }
+
+    // Fallback for any unknown role
+    baseQuery.$or = [
+        { audience: 'all' },
+        { targetUsers: reqUser._id }
+    ];
+    return baseQuery;
+};
+
+// =========================================================================
+// 1. CREATE NOTICE (Granular Targeting + Teacher Safety)
+// =========================================================================
 router.post('/create', protect, async (req, res) => {
     try {
-        const { title, content, audience, targetGrade, category } = req.body;
+        const {
+            title,
+            content,
+            audience = 'all',
+            targetGrade,
+            targetUsers,
+            targetSummary,
+            category = 'General'
+        } = req.body;
 
-        if (req.user.role === 'teacher' && audience !== 'specific_grade') {
-            return res.status(403).json({ message: 'Teachers can only broadcast to specific grades.' });
+        if (!title || !title.trim() || !content || !content.trim()) {
+            return res.status(400).json({ message: 'Notice title and message are required! ⚠️' });
+        }
+
+        const userRole = (req.user.role || '').toLowerCase();
+
+        // Teachers can broadcast to classes or specific students only
+        if (userRole === 'teacher' && !['specific_grade', 'specific_students'].includes(audience)) {
+            return res.status(403).json({ message: 'Teachers can only broadcast to classes or specific students.' });
+        }
+
+        const cleanUsers = Array.isArray(targetUsers) ? targetUsers.filter(Boolean) : [];
+
+        // Validate targeted audiences
+        if (audience === 'specific_grade') {
+            const hasGrades = targetGrade === 'All' || (Array.isArray(targetGrade) && targetGrade.length > 0) || (typeof targetGrade === 'string' && targetGrade.trim().length > 0);
+            if (!hasGrades) {
+                return res.status(400).json({ message: 'Please select at least one class! ⚠️' });
+            }
+        }
+        if (['specific_students', 'specific_staff', 'specific_drivers'].includes(audience) && cleanUsers.length === 0) {
+            return res.status(400).json({ message: 'Please select at least one recipient! ⚠️' });
         }
 
         const notice = await Notice.create({
-            schoolId: req.user.schoolId, // FIXED
-            title,
-            content,
-            audience: audience || 'all',
+            schoolId: req.user.schoolId,
+            title: title.trim(),
+            content: content.trim(),
+            audience,
             targetGrade: audience === 'specific_grade' ? targetGrade : 'All',
-            category: category || 'General',
+            targetUsers: ['specific_students', 'specific_staff', 'specific_drivers'].includes(audience) ? cleanUsers : [],
+            targetSummary: (targetSummary || '').trim(),
+            category,
             postedBy: req.user._id,
             authorRole: req.user.role
         });
 
-        res.status(201).json(notice);
+        const populated = await Notice.findById(notice._id)
+            .populate('postedBy', 'name role')
+            .populate('targetUsers', 'name role grade enrollmentNo employeeId customId');
+
+        res.status(201).json(populated);
     } catch (error) {
+        console.error('CREATE_NOTICE_ERROR:', error);
         res.status(500).json({ message: 'Error creating notice' });
     }
 });
 
-// --- STRICT ROLE-BASED NOTICE ISOLATION ---
+// =========================================================================
+// 2. GET MY NOTICES (STRICT ROLE & RECIPIENT ISOLATION)
+// =========================================================================
 router.get('/my-notices', protect, async (req, res) => {
     try {
         const userRole = (req.user.role || '').toLowerCase();
-        let baseQuery = { schoolId: req.user.schoolId };
-
-        if (userRole === 'admin' || userRole === 'superadmin') {
-            // Admin ko poora school oversight milega (sab notices)
-        }
-        else if (userRole === 'student') {
-            const rawGrade = req.user.grade ? req.user.grade.trim() : '';
-            const gradeMatcher = rawGrade
-                ? [new RegExp(`^${rawGrade.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), 'All']
-                : ['All'];
-
-            baseQuery.$or = [
-                { audience: 'all' },
-                // Sirf apni exact class ya "All classes" wale notices
-                {
-                    audience: 'specific_grade',
-                    targetGrade: { $in: gradeMatcher }
-                }
-            ];
-        }
-        else if (userRole === 'teacher') {
-            // Teachers ko: All, Teachers-only, aur khud ke post kiye hue
-            baseQuery.$or = [
-                { audience: 'all' },
-                { audience: 'teachers' },
-                { postedBy: req.user._id }
-            ];
-        }
-        else if (userRole === 'finance') {
-            // Finance Teacher ko: All aur Teachers-only (class-wise nahi)
-            baseQuery.$or = [
-                { audience: 'all' },
-                { audience: 'teachers' }
-            ];
-        }
-        else {
-            // 🔥 STRICT LOCK FOR ALL CUSTOM ID ROLES (librarian, transport_incharge, driver, staff, etc.) 🔥
-            // Inko SIRF wahi notice dikhega jo sabko ("all") bheja gaya ho — na class ka, na teachers-only!
-            baseQuery.audience = 'all';
-        }
+        const baseQuery = buildVisibilityQuery(req.user);
 
         const notices = await Notice.find(baseQuery)
             .populate('postedBy', 'name role')
+            .populate('targetUsers', 'name role grade enrollmentNo employeeId customId')
             .sort({ createdAt: -1 });
 
         const unreadCount = (userRole === 'admin' || userRole === 'superadmin')
@@ -83,15 +152,19 @@ router.get('/my-notices', protect, async (req, res) => {
 
         res.json({ notices, unreadCount });
     } catch (error) {
-        console.error("Notice Fetch Error:", error);
+        console.error('Notice Fetch Error:', error);
         res.status(500).json({ message: 'Error fetching notices' });
     }
 });
 
+// =========================================================================
+// 3. MARK VISIBLE NOTICES AS READ (Scoped strictly to user's own notices)
+// =========================================================================
 router.put('/mark-all-read', protect, async (req, res) => {
     try {
+        const visibilityQuery = buildVisibilityQuery(req.user);
         await Notice.updateMany(
-            { schoolId: req.user.schoolId, viewedBy: { $ne: req.user._id } }, // FIXED Isolation
+            { ...visibilityQuery, viewedBy: { $ne: req.user._id } },
             { $addToSet: { viewedBy: req.user._id } }
         );
         res.json({ message: 'All notices marked as read' });
@@ -100,68 +173,138 @@ router.put('/mark-all-read', protect, async (req, res) => {
     }
 });
 
+// =========================================================================
+// 4. UPDATE NOTICE (Preserves populated sender & recipients)
+// =========================================================================
 router.put('/:id', protect, async (req, res) => {
     try {
-        const notice = await Notice.findOne({ _id: req.params.id, schoolId: req.user.schoolId }); // FIXED Security
+        const notice = await Notice.findOne({ _id: req.params.id, schoolId: req.user.schoolId });
         if (!notice) return res.status(404).json({ message: 'Notice not found' });
 
-        if (req.user.role === 'admin' || notice.postedBy.toString() === req.user._id.toString()) {
-            const updatedNotice = await Notice.findByIdAndUpdate(req.params.id, req.body, { new: true });
-            res.json(updatedNotice);
-        } else {
-            res.status(403).json({ message: 'Unauthorized' });
+        const isMaster = ['admin', 'superadmin'].includes((req.user.role || '').toLowerCase());
+        const isOwner = notice.postedBy?.toString() === req.user._id.toString();
+
+        if (!isMaster && !isOwner) {
+            return res.status(403).json({ message: 'Unauthorized' });
         }
+
+        if (req.body.title !== undefined) notice.title = req.body.title.trim();
+        if (req.body.content !== undefined) notice.content = req.body.content.trim();
+        if (req.body.category !== undefined) notice.category = req.body.category;
+
+        await notice.save();
+
+        const updated = await Notice.findById(notice._id)
+            .populate('postedBy', 'name role')
+            .populate('targetUsers', 'name role grade enrollmentNo employeeId customId');
+
+        res.json(updated);
     } catch (error) {
         res.status(500).json({ message: 'Update failed' });
     }
 });
 
+// =========================================================================
+// 5. DELETE NOTICE
+// =========================================================================
 router.delete('/:id', protect, async (req, res) => {
     try {
         const notice = await Notice.findOne({ _id: req.params.id, schoolId: req.user.schoolId });
         if (!notice) return res.status(404).json({ message: 'Notice not found' });
 
-        // Ensure user is root admin or owner
-        const isMaster = req.user.role.toLowerCase() === 'admin';
-        const isOwner = notice.postedBy.toString() === req.user._id.toString();
+        const isMaster = ['admin', 'superadmin'].includes((req.user.role || '').toLowerCase());
+        const isOwner = notice.postedBy?.toString() === req.user._id.toString();
 
         if (isMaster || isOwner) {
             await notice.deleteOne();
             res.json({ message: 'Notice deleted successfully' });
         } else {
-            res.status(403).json({ message: 'Neural Access Denied: Unauthorized Node' });
+            res.status(403).json({ message: 'Unauthorized access' });
         }
     } catch (error) {
-        res.status(500).json({ message: 'Internal Matrix Failure' });
+        res.status(500).json({ message: 'Failed to delete notice' });
     }
 });
 
-// --- DAY 127: FETCH DYNAMIC CLASSES FOR DROPDOWN ---
+// =========================================================================
+// 6. META ENDPOINTS FOR NOTICE TARGETING PICKERS
+// =========================================================================
+
+// Active Classes (Sorted Nursery -> 12th)
 router.get('/meta/classes', protect, async (req, res) => {
     try {
-        const User = require('../models/User');
-        // School ke saare students se unique grades uthao
         const classes = await User.distinct('grade', {
             schoolId: req.user.schoolId,
-            role: 'student'
+            role: 'student',
+            status: { $nin: ['Alumni', 'Left'] }
         });
-        res.json(classes.sort());
+        res.json(sortGradesList(classes));
     } catch (error) {
         res.status(500).json({ message: 'Error fetching classes' });
     }
 });
 
-// --- DAY 127: FETCH DYNAMIC TEACHERS FOR DROPDOWN ---
+// Legacy Teachers Endpoint (Kept for backward compatibility)
 router.get('/meta/teachers', protect, async (req, res) => {
     try {
-        const User = require('../models/User');
         const teachers = await User.find({
             schoolId: req.user.schoolId,
             role: 'teacher'
-        }).select('name _id');
+        }).select('name _id role assignedClass employeeId avatar');
         res.json(teachers);
     } catch (error) {
         res.status(500).json({ message: 'Error fetching teachers' });
+    }
+});
+
+// Unified Staff Directory (Teachers + Finance + Librarian + Transport Incharge with clear roles)
+router.get('/meta/staff', protect, async (req, res) => {
+    try {
+        const staff = await User.find({
+            schoolId: req.user.schoolId,
+            role: { $in: ['teacher', 'finance', 'librarian', 'transport_incharge', 'staff'] }
+        })
+            .select('name _id role assignedClass subjects employeeId customId phone avatar')
+            .sort({ role: 1, name: 1 })
+            .lean();
+        res.json(staff);
+    } catch (error) {
+        res.status(500).json({ message: 'Error fetching staff list' });
+    }
+});
+
+// Bus Drivers Directory
+router.get('/meta/drivers', protect, async (req, res) => {
+    try {
+        const drivers = await User.find({
+            schoolId: req.user.schoolId,
+            role: 'driver'
+        })
+            .select('name _id role customId phone avatar')
+            .sort({ name: 1 })
+            .lean();
+        res.json(drivers);
+    } catch (error) {
+        res.status(500).json({ message: 'Error fetching drivers list' });
+    }
+});
+
+// Active Students By Class (For Specific Student Multi-Select)
+router.get('/meta/students/:grade', protect, async (req, res) => {
+    try {
+        const gradeParam = decodeURIComponent(req.params.grade || '').trim();
+        const students = await User.find({
+            schoolId: req.user.schoolId,
+            role: 'student',
+            grade: gradeParam,
+            status: { $nin: ['Alumni', 'Left'] }
+        })
+            .select('name _id grade enrollmentNo admissionNo avatar')
+            .sort({ name: 1 })
+            .lean();
+        res.json(students);
+    } catch (error) {
+        res.status(500).json({ message: 'Error fetching class students' });
     }
 });
 

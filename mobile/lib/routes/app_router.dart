@@ -56,6 +56,8 @@ import '../features/finance/screens/finance_student_ledger.dart';
 import '../features/finance/screens/finance_transport_ledger.dart';
 import '../features/finance/screens/finance_gateway.dart';
 import '../features/finance/screens/finance_concessions.dart';
+import '../features/finance/screens/finance_extra_charges.dart';
+import '../features/finance/screens/finance_alumni_dues.dart';
 import '../features/transporter/transporter_dashboard.dart';
 import '../features/transporter/manage_fleet_screen.dart';
 import '../features/driver/driver_home.dart';
@@ -412,6 +414,19 @@ final appRouter = GoRouter(
         final studentId = state.uri.queryParameters['studentId'];
         return FinanceConcessions(initialStudentId: studentId);
       },
+    ),
+
+    GoRoute(
+      path: '/finance/extra-charges',
+      builder: (context, state) {
+        final studentId = state.uri.queryParameters['studentId'];
+        return FinanceExtraCharges(initialStudentId: studentId);
+      },
+    ),
+
+    GoRoute(
+      path: '/finance/alumni-dues',
+      builder: (context, state) => const FinanceAlumniDues(),
     ),
 
     GoRoute(

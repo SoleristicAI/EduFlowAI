@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
     Wallet, Users, Clock, IndianRupee, TrendingUp, Plus, ArrowRight,
     Zap, CheckCircle, Layers, ShieldCheck, Megaphone, History,
-    ChevronDown, Percent, Award, FileText, Sparkles, ArrowUpRight
+    ChevronDown, Percent, Award, FileText, Sparkles, ArrowUpRight, Receipt, GraduationCap
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
@@ -145,6 +145,22 @@ const FinanceDashboard = ({ searchQuery = '' }) => {
             icon: <Percent size={22} />,
             accent: "bg-emerald-50 text-emerald-600 group-hover:bg-emerald-500 group-hover:text-white",
             path: '/finance/concessions'
+        },
+        {
+            label: "Extra Charges & Fines",
+            subtitle: "ID cards, class fees & student fines",
+            tag: "Ad-Hoc",
+            icon: <Receipt size={22} />,
+            accent: "bg-rose-50 text-rose-500 group-hover:bg-rose-500 group-hover:text-white",
+            path: '/finance/extra-charges'
+        },
+        {
+            label: "Alumni Dues & TC",
+            subtitle: "Recover passed-out student dues",
+            tag: "Clearance",
+            icon: <GraduationCap size={22} />,
+            accent: "bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white",
+            path: '/finance/alumni-dues'
         },
         {
             label: "Students Fees Tracker",

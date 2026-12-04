@@ -10,6 +10,11 @@ const path = require('path');
 const FeeConcession = require('../models/FeeConcession');
 const { applyConcession, getStudentConcession, getSchoolConcessionMap, formatConcessionSummary } = require('../utils/concessionHelper');
 
+const ExtraCharge = require('../models/ExtraCharge');
+const { getStudentExtraCharges, getSchoolExtraChargeMap } = require('../utils/extraChargeHelper');
+
+const AlumniClearance = require('../models/AlumniClearance');
+
 const financeOrAdmin = (req, res, next) => {
     if (['finance', 'admin', 'superadmin'].includes(req.user?.role)) return next();
     return res.status(403).json({ message: 'Access Denied: Finance or Admin Clearance Required! 🛑' });
@@ -526,14 +531,18 @@ router.get('/student-summary', protect, async (req, res) => {
         // Bikram (VIP) ka extra paisa pehle One-Time fees ko kam karega
         const totalCombinedPayment = totalPaidCurrentSession + carryForwardAdvance;
 
+        // 🔥 FETCH STUDENT EXTRA CHARGES / FINES 🔥
+        const extraChargesData = await getStudentExtraCharges(schoolId, studentId, targetSession);
+        const extraChargesTotal = extraChargesData.totalExtra;
+
         let remainingOneTime = Math.max(0, oneTimeFixed - totalCombinedPayment);
         let surplusAfterOneTime = Math.max(0, totalCombinedPayment - oneTimeFixed);
-        
-        // Bacha hua paisa Monthly ko kam karega
-        let totalAvailableForMonthly = surplusAfterOneTime;
 
-        let remainingMonthly = Math.max(0, totalTargetMonthly - totalAvailableForMonthly);
-        let finalAdvance = Math.max(0, totalAvailableForMonthly - totalTargetMonthly);
+        let remainingMonthly = Math.max(0, totalTargetMonthly - surplusAfterOneTime);
+        let surplusAfterMonthly = Math.max(0, surplusAfterOneTime - totalTargetMonthly);
+
+        let remainingExtra = Math.max(0, extraChargesTotal - surplusAfterMonthly);
+        let finalAdvance = Math.max(0, surplusAfterMonthly - extraChargesTotal);
 
         const pendingPayment = await Fee.findOne({ student: studentId, status: 'Pending', ...sessionFilter }).sort({ createdAt: -1 });
 
@@ -557,9 +566,12 @@ router.get('/student-summary', protect, async (req, res) => {
             currentMonth: calculationEndDate.toLocaleString('default', { month: 'long' }),
             totalPaidThisMonth: verifiedPayments.filter(p => p.month === calculationEndDate.toLocaleString('default', { month: 'long' }) && p.year === calculationEndDate.getFullYear()).reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0),
             lastActivity: verifiedPayments.length > 0 ? verifiedPayments[0].date : null,
-            grandTotal: remainingMonthly + remainingOneTime,
+            grandTotal: remainingMonthly + remainingOneTime + remainingExtra,
             monthlyOutstanding: remainingMonthly,
             oneTimeOutstanding: remainingOneTime,
+            extraChargesOutstanding: remainingExtra,
+            extraChargesTotal,
+            extraChargesList: extraChargesData.items,
             advanceBalance: finalAdvance,
             totalFeesStructure: monthlyUnit,
             feeStructureDetails: structureDetails,
@@ -639,6 +651,7 @@ router.get('/admin/dashboard-chart', protect, async (req, res) => {
         }
 
         const concessionMap = await getSchoolConcessionMap(schoolId, targetSession);
+        const extraChargeMap = await getSchoolExtraChargeMap(schoolId, targetSession);
 
         for (let student of students) {
             if (!student.grade) continue;
@@ -665,6 +678,7 @@ router.get('/admin/dashboard-chart', protect, async (req, res) => {
             const stuConcession = concessionMap[student._id.toString()] || null;
             monthlyUnit = applyConcession(monthlyUnit, stuConcession?.monthlyAcademic).final;
             oneTimeFixed = applyConcession(oneTimeFixed, stuConcession?.oneTimeAcademic).final;
+            oneTimeFixed += (extraChargeMap[student._id.toString()] || 0);
 
             // ==========================================
             // 1️⃣ ACADEMIC CALCULATION (Admission Date se)
@@ -1324,14 +1338,18 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
         // 2. Purana Advance One-Time bill ko discount karega
         const totalCombinedPayment = totalPaidCurrentSession + carryForwardAdvance;
 
+       // 🔥 FETCH STUDENT EXTRA CHARGES / FINES (LEDGER) 🔥
+        const extraChargesData = await getStudentExtraCharges(schoolId, studentId, targetSession);
+        const extraChargesTotal = extraChargesData.totalExtra;
+
         let remainingOneTime = Math.max(0, oneTimeFixed - totalCombinedPayment);
         let surplusAfterOneTime = Math.max(0, totalCombinedPayment - oneTimeFixed);
-        
-        // Agar uske baad bhi advance bacha hai, tabhi monthly bill kam hoga
-        let totalAvailableForMonthly = surplusAfterOneTime;
 
-        let remainingMonthly = Math.max(0, totalTargetMonthly - totalAvailableForMonthly);
-        let finalAdvance = Math.max(0, totalAvailableForMonthly - totalTargetMonthly);
+        let remainingMonthly = Math.max(0, totalTargetMonthly - surplusAfterOneTime);
+        let surplusAfterMonthly = Math.max(0, surplusAfterOneTime - totalTargetMonthly);
+
+        let remainingExtra = Math.max(0, extraChargesTotal - surplusAfterMonthly);
+        let finalAdvance = Math.max(0, surplusAfterMonthly - extraChargesTotal);
 
         const groupedHistory = verifiedPayments.reduce((acc, pay) => {
             const key = `${pay.month} ${pay.year}`;
@@ -1357,9 +1375,12 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
             currentMonth: currentMonthName,
             totalPaidThisMonth: verifiedPayments.filter(p => p.month === currentMonthName && p.year === calculationEndDate.getFullYear()).reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0),
             lastActivity: verifiedPayments.length > 0 ? verifiedPayments[0].date : null,
-            grandTotal: remainingMonthly + remainingOneTime,
+            grandTotal: remainingMonthly + remainingOneTime + remainingExtra,
             monthlyOutstanding: remainingMonthly,
             oneTimeOutstanding: remainingOneTime,
+            extraChargesOutstanding: remainingExtra,
+            extraChargesTotal,
+            extraChargesList: extraChargesData.items,
             advanceBalance: finalAdvance,
             totalFeesStructure: monthlyUnit,
             structureDetails,
@@ -1367,7 +1388,7 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
             history: groupedHistory,
             targetSession, // Frontend ke liye
             isActiveSession: !isPastSession, // 🔥 YEH LINE ADD KAR DE 🔥
-            status: (remainingMonthly + remainingOneTime) <= 0 ? 'COMPLETED' : 'PENDING'
+            status: (remainingMonthly + remainingOneTime + remainingExtra) <= 0 ? 'COMPLETED' : 'PENDING'
         });
 
     } catch (error) {
@@ -2136,6 +2157,610 @@ router.delete('/concessions/:id', protect, financeOrAdmin, async (req, res) => {
         res.json({ success: true, message: 'Concession revoked. Reverted to standard class fee! 🔄' });
     } catch (error) {
         res.status(500).json({ message: 'Failed to revoke concession' });
+    }
+});
+
+// =========================================================================
+// 🔥 EXTRA CHARGES, FINES & AD-HOC FEES ENGINE (ADMIN + FINANCE) 🔥
+// =========================================================================
+
+// 1. Create / Assign Extra Charge (Specific Students / Classes / Whole School)
+router.post('/extra-charges/create', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const { targetType, selectedClasses, studentIds, title, category, amount, reason, appliedDate } = req.body;
+        const schoolId = req.user.schoolId;
+
+        if (!title || !title.trim()) {
+            return res.status(400).json({ message: 'Please enter a charge title (e.g. ID Card Fee, Fine)! ⚠️' });
+        }
+
+        const numericAmount = Number(amount);
+        if (!numericAmount || numericAmount <= 0) {
+            return res.status(400).json({ message: 'Amount must be greater than ₹0! ⚠️' });
+        }
+
+        const School = require('../models/School');
+        const school = await School.findById(schoolId).select('activeSession');
+        const currentSession = school?.activeSession || '2026-2027';
+
+        let targetStudents = [];
+        let targetLabel = '';
+        const scope = ['STUDENTS', 'CLASSES', 'SCHOOL'].includes(targetType) ? targetType : 'STUDENTS';
+
+        if (scope === 'SCHOOL') {
+            targetStudents = await User.find({
+                schoolId,
+                role: 'student',
+                status: { $nin: ['Left', 'Alumni'] }
+            }).select('_id grade name').lean();
+            targetLabel = 'Whole School';
+        } else if (scope === 'CLASSES') {
+            const gradesArr = Array.isArray(selectedClasses) ? selectedClasses.filter(Boolean) : [];
+            if (gradesArr.length === 0) {
+                return res.status(400).json({ message: 'Please select at least one class! ⚠️' });
+            }
+            targetStudents = await User.find({
+                schoolId,
+                role: 'student',
+                grade: { $in: gradesArr },
+                status: { $nin: ['Left', 'Alumni'] }
+            }).select('_id grade name').lean();
+            targetLabel = gradesArr.length <= 3
+                ? gradesArr.map(g => `Class ${g}`).join(', ')
+                : `${gradesArr.length} Classes`;
+        } else {
+            const idsArr = Array.isArray(studentIds) ? studentIds.filter(Boolean) : [];
+            if (idsArr.length === 0) {
+                return res.status(400).json({ message: 'Please select at least one student! ⚠️' });
+            }
+            targetStudents = await User.find({
+                _id: { $in: idsArr },
+                schoolId,
+                role: 'student'
+            }).select('_id grade name').lean();
+
+            if (targetStudents.length === 1) {
+                targetLabel = `${targetStudents[0].name} (Class ${targetStudents[0].grade || 'N/A'})`;
+            } else {
+                const uniqueGrades = [...new Set(targetStudents.map(s => s.grade).filter(Boolean))];
+                targetLabel = uniqueGrades.length === 1
+                    ? `${targetStudents.length} Students (Class ${uniqueGrades[0]})`
+                    : `${targetStudents.length} Selected Students`;
+            }
+        }
+
+        if (targetStudents.length === 0) {
+            return res.status(404).json({ message: 'No active students found for the selected target! ❌' });
+        }
+
+        const batchId = `CHG_${Date.now()}_${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+        const parsedDate = appliedDate ? new Date(appliedDate) : new Date();
+        const safeDate = isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+
+        const docsToInsert = targetStudents.map(stu => ({
+            schoolId,
+            student: stu._id,
+            session: currentSession,
+            batchId,
+            targetScope: scope,
+            targetLabel,
+            title: title.trim(),
+            category: category || 'Miscellaneous',
+            amount: numericAmount,
+            reason: (reason || '').trim(),
+            appliedDate: safeDate,
+            addedBy: req.user._id,
+            addedByName: req.user.name || (req.user.role === 'admin' ? 'Principal / Admin' : 'Finance Office'),
+            addedByRole: req.user.role,
+            isActive: true
+        }));
+
+        await ExtraCharge.insertMany(docsToInsert);
+
+        res.status(201).json({
+            success: true,
+            message: `₹${numericAmount.toLocaleString('en-IN')} "${title.trim()}" applied to ${targetStudents.length} student(s)! ✅`,
+            appliedCount: targetStudents.length,
+            batchId
+        });
+    } catch (error) {
+        console.error('EXTRA_CHARGE_CREATE_ERROR:', error);
+        res.status(500).json({ message: 'Failed to apply extra charge' });
+    }
+});
+
+// 2. List All Extra Charges (Grouped by Batch + KPI Stats)
+router.get('/extra-charges/list', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const School = require('../models/School');
+        const school = await School.findById(req.user.schoolId).select('activeSession');
+        const activeSession = school?.activeSession || '2026-2027';
+        const targetSession = req.query.session || activeSession;
+
+        const records = await ExtraCharge.find({
+            schoolId: req.user.schoolId,
+            session: targetSession,
+            isActive: true
+        })
+            .populate('student', 'name enrollmentNo admissionNo grade')
+            .sort({ createdAt: -1 })
+            .lean();
+
+        const validRecords = records.filter(r => r.student);
+
+        // Group into batches for clean management UI
+        const batchMap = {};
+        const uniqueStudents = new Set();
+        let totalAmountBilled = 0;
+        let totalFinesCount = 0;
+
+        validRecords.forEach(r => {
+            uniqueStudents.add(r.student._id.toString());
+            totalAmountBilled += Number(r.amount) || 0;
+            if (r.category === 'Fine / Penalty') totalFinesCount++;
+
+            if (!batchMap[r.batchId]) {
+                batchMap[r.batchId] = {
+                    batchId: r.batchId,
+                    title: r.title,
+                    category: r.category,
+                    amountPerStudent: Number(r.amount) || 0,
+                    totalBatchAmount: 0,
+                    reason: r.reason || '',
+                    targetScope: r.targetScope,
+                    targetLabel: r.targetLabel,
+                    appliedDate: r.appliedDate || r.createdAt,
+                    addedByName: r.addedByName,
+                    addedByRole: r.addedByRole,
+                    students: []
+                };
+            }
+
+            batchMap[r.batchId].totalBatchAmount += Number(r.amount) || 0;
+            batchMap[r.batchId].students.push({
+                chargeId: r._id,
+                studentId: r.student._id,
+                name: r.student.name,
+                grade: r.student.grade,
+                enrollmentNo: r.student.enrollmentNo,
+                amount: Number(r.amount) || 0
+            });
+        });
+
+        const batches = Object.values(batchMap);
+
+        res.json({
+            session: targetSession,
+            activeSession,
+            stats: {
+                totalBatches: batches.length,
+                totalEntries: validRecords.length,
+                affectedStudents: uniqueStudents.size,
+                totalAmountBilled,
+                totalFinesCount
+            },
+            batches
+        });
+    } catch (error) {
+        console.error('EXTRA_CHARGE_LIST_ERROR:', error);
+        res.status(500).json({ message: 'Failed to load extra charges list' });
+    }
+});
+
+// 3. Delete / Waive a Single Student's Charge
+router.delete('/extra-charges/:id', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const deleted = await ExtraCharge.findOneAndDelete({
+            _id: req.params.id,
+            schoolId: req.user.schoolId
+        });
+        if (!deleted) return res.status(404).json({ message: 'Charge record not found!' });
+        res.json({ success: true, message: 'Extra charge waived & removed from student account! 🔄' });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to remove charge' });
+    }
+});
+
+// 4. Delete / Revoke an Entire Bulk Batch
+router.delete('/extra-charges/batch/:batchId', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const result = await ExtraCharge.deleteMany({
+            batchId: req.params.batchId,
+            schoolId: req.user.schoolId
+        });
+        if (result.deletedCount === 0) {
+            return res.status(404).json({ message: 'Batch not found!' });
+        }
+        res.json({
+            success: true,
+            message: `Charge revoked for all ${result.deletedCount} student(s) in this batch! 🗑️`
+        });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to revoke batch' });
+    }
+});
+
+// =========================================================================
+// 🔥 SESSION UPGRADE NO-DUES CHECK + ALUMNI DUES & RECOVERY ENGINE 🔥
+// =========================================================================
+
+// 1. Single Class Live Pending Dues Map (For SessionPromotion.jsx No-Dues badges)
+router.get('/admin/class-dues-summary/:grade', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const gradeParam = decodeURIComponent(req.params.grade || '').trim();
+        const { compileExecutiveOverview } = require('../utils/feeExecutiveEngine');
+        const overview = await compileExecutiveOverview(req.user.schoolId, null);
+
+        const duesMap = {};
+        let totalClassPending = 0;
+        let defaultersCount = 0;
+
+        (overview?.defaulters || []).forEach(d => {
+            if (String(d.grade || '').trim().toLowerCase() === gradeParam.toLowerCase()) {
+                duesMap[d._id.toString()] = {
+                    totalPending: Number(d.totalPending) || 0,
+                    academicPending: Number(d.academicPending) || 0,
+                    extraChargesPending: Number(d.extraChargesPending) || 0,
+                    transportPending: Number(d.transportPending) || 0,
+                    pendingMonths: Number(d.pendingMonths) || 0
+                };
+                totalClassPending += Number(d.totalPending) || 0;
+                defaultersCount++;
+            }
+        });
+
+        res.json({
+            grade: gradeParam,
+            totalClassPending,
+            defaultersCount,
+            duesMap
+        });
+    } catch (error) {
+        console.error('CLASS_DUES_SUMMARY_ERROR:', error);
+        res.status(500).json({ message: 'Failed to load class dues summary' });
+    }
+});
+
+// 2. Get Complete Alumni / Left Students Directory with Fees & Recovery Status
+router.get('/alumni/list', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const schoolId = req.user.schoolId;
+        const School = require('../models/School');
+        const FeeSessionArchive = require('../models/FeeSessionArchive');
+
+        const [school, alumniUsers, clearanceDocs, archives] = await Promise.all([
+            School.findById(schoolId).select('schoolName activeSession').lean(),
+            User.find({
+                schoolId,
+                role: 'student',
+                status: { $in: ['Alumni', 'Left'] }
+            })
+                .select('name avatar grade enrollmentNo admissionNo phone fatherName academicHistory status updatedAt createdAt')
+                .sort({ updatedAt: -1 })
+                .lean(),
+            AlumniClearance.find({ schoolId }).lean(),
+            FeeSessionArchive.find({ schoolId }).sort({ archivedAt: -1 }).lean()
+        ]);
+
+        const clearanceMap = {};
+        clearanceDocs.forEach(c => {
+            if (c.student) clearanceMap[c.student.toString()] = c;
+        });
+
+        // Fallback lookup from frozen archives (for students graduated before AlumniClearance existed)
+        const archiveDefaulterMap = {};
+        archives.forEach(arc => {
+            (arc.defaulters || []).forEach(d => {
+                const sid = d._id?.toString();
+                if (sid && !archiveDefaulterMap[sid]) {
+                    archiveDefaulterMap[sid] = {
+                        session: arc.session,
+                        academicPending: Number(d.academicPending) || 0,
+                        extraChargesPending: Number(d.extraChargesPending) || 0,
+                        transportPending: Number(d.transportPending) || 0,
+                        totalPending: Number(d.totalPending) || 0
+                    };
+                }
+            });
+        });
+
+        const alumniList = alumniUsers.map(u => {
+            const sid = u._id.toString();
+            const clr = clearanceMap[sid];
+            const arcFallback = archiveDefaulterMap[sid];
+            const lastHistory = Array.isArray(u.academicHistory) && u.academicHistory.length > 0
+                ? u.academicHistory[u.academicHistory.length - 1]
+                : null;
+
+            const graduatedSession = clr?.graduatedSession || lastHistory?.session || arcFallback?.session || 'Archived';
+            const lastGrade = clr?.lastGrade || lastHistory?.gradePassed || u.grade || 'N/A';
+
+            const closingAcademicDue = clr ? clr.closingAcademicDue : (arcFallback?.academicPending || 0);
+            const closingExtraDue = clr ? clr.closingExtraDue : (arcFallback?.extraChargesPending || 0);
+            const closingTransportDue = clr ? clr.closingTransportDue : (arcFallback?.transportPending || 0);
+            const totalClosingDue = clr ? clr.totalClosingDue : (arcFallback?.totalPending || 0);
+
+            const totalRecovered = clr ? (Number(clr.totalRecovered) || 0) : 0;
+            const totalWaived = clr ? (Number(clr.totalWaived) || 0) : 0;
+            const remainingDue = clr
+                ? Math.max(0, Number(clr.remainingDue) || 0)
+                : Math.max(0, totalClosingDue);
+
+            const clearanceStatus = remainingDue > 0 ? 'PENDING' : 'CLEARED';
+
+            return {
+                studentId: u._id,
+                name: u.name || clr?.studentName || 'Unknown',
+                avatar: u.avatar || 'https://cdn-icons-png.flaticon.com/512/149/149071.png',
+                fatherName: u.fatherName || '',
+                phone: u.phone || clr?.phone || '',
+                status: u.status || 'Alumni',
+                lastGrade,
+                lastEnrollmentNo: clr?.lastEnrollmentNo || u.enrollmentNo || 'N/A',
+                admissionNo: u.admissionNo || 'N/A',
+                graduatedSession,
+                graduatedAt: clr?.graduatedAt || u.updatedAt || u.createdAt,
+                closingAcademicDue,
+                closingExtraDue,
+                closingTransportDue,
+                totalClosingDue,
+                totalRecovered,
+                totalWaived,
+                waiveReason: clr?.waiveReason || '',
+                remainingDue,
+                clearanceStatus,
+                clearedAt: clr?.clearedAt || null,
+                recoveryPayments: clr?.recoveryPayments || []
+            };
+        });
+
+        // Sort: Pending dues wale sabse upar (highest due first), phir cleared wale
+        alumniList.sort((a, b) => {
+            if (b.remainingDue !== a.remainingDue) return b.remainingDue - a.remainingDue;
+            return new Date(b.graduatedAt) - new Date(a.graduatedAt);
+        });
+
+        const stats = {
+            totalAlumni: alumniList.length,
+            pendingCount: alumniList.filter(a => a.remainingDue > 0).length,
+            clearedCount: alumniList.filter(a => a.remainingDue <= 0).length,
+            totalPendingAmount: alumniList.reduce((s, a) => s + a.remainingDue, 0),
+            totalRecoveredAmount: alumniList.reduce((s, a) => s + a.totalRecovered, 0),
+            totalWaivedAmount: alumniList.reduce((s, a) => s + a.totalWaived, 0)
+        };
+
+        const sessions = [...new Set(alumniList.map(a => a.graduatedSession).filter(Boolean))].sort().reverse();
+
+        res.json({
+            schoolName: school?.schoolName || 'School Administration',
+            activeSession: school?.activeSession || '2026-2027',
+            sessions,
+            stats,
+            alumni: alumniList
+        });
+    } catch (error) {
+        console.error('ALUMNI_LIST_ERROR:', error);
+        res.status(500).json({ message: 'Failed to load alumni dues list' });
+    }
+});
+
+// 3. Collect Pending Alumni Due (Logs official Verified Receipt + Updates Clearance)
+router.post('/alumni/collect-due', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const { studentId, amountPaid, paymentMode, remarks } = req.body;
+        const schoolId = req.user.schoolId;
+        const numericAmount = Number(amountPaid);
+
+        if (!studentId || !numericAmount || numericAmount <= 0) {
+            return res.status(400).json({ message: 'Enter a valid collection amount greater than ₹0! ⚠️' });
+        }
+
+        const student = await User.findOne({ _id: studentId, schoolId, role: 'student' });
+        if (!student) return res.status(404).json({ message: 'Alumni student not found!' });
+
+        const School = require('../models/School');
+        const FeeSessionArchive = require('../models/FeeSessionArchive');
+        const school = await School.findById(schoolId).select('activeSession');
+        const currentSession = school?.activeSession || '2026-2027';
+
+        let clearance = await AlumniClearance.findOne({ schoolId, student: student._id });
+
+        // Agar purana alumni hai jiska clearance doc abhi nahi bana tha, toh archive se initialize karo
+        if (!clearance) {
+            const archives = await FeeSessionArchive.find({ schoolId }).sort({ archivedAt: -1 }).lean();
+            let foundDef = null;
+            let foundSession = 'Archived';
+            for (const arc of archives) {
+                const match = (arc.defaulters || []).find(d => d._id?.toString() === student._id.toString());
+                if (match) {
+                    foundDef = match;
+                    foundSession = arc.session;
+                    break;
+                }
+            }
+            const lastHist = (student.academicHistory || []).slice(-1)[0];
+            const totalClosing = Number(foundDef?.totalPending) || 0;
+            clearance = await AlumniClearance.create({
+                schoolId,
+                student: student._id,
+                studentName: student.name,
+                lastGrade: lastHist?.gradePassed || student.grade || 'N/A',
+                lastEnrollmentNo: student.enrollmentNo || 'N/A',
+                phone: student.phone || '',
+                graduatedSession: lastHist?.session || foundSession,
+                graduatedAt: student.updatedAt || new Date(),
+                closingAcademicDue: Number(foundDef?.academicPending) || 0,
+                closingExtraDue: Number(foundDef?.extraChargesPending) || 0,
+                closingTransportDue: Number(foundDef?.transportPending) || 0,
+                totalClosingDue: totalClosing,
+                remainingDue: totalClosing,
+                clearanceStatus: totalClosing > 0 ? 'PENDING' : 'CLEARED'
+            });
+        }
+
+        if (clearance.remainingDue <= 0) {
+            return res.status(400).json({ message: 'This alumni already has Zero Pending Dues (TC Ready)! ✅' });
+        }
+
+        if (numericAmount > clearance.remainingDue) {
+            return res.status(400).json({
+                message: `Amount exceeds remaining due (₹${clearance.remainingDue.toLocaleString('en-IN')})! ⚠️`
+            });
+        }
+
+        const now = new Date();
+        const monthNames = [
+            'January', 'February', 'March', 'April', 'May', 'June',
+            'July', 'August', 'September', 'October', 'November', 'December'
+        ];
+
+        // Official Verified Receipt in Fee Collection (Counts in Today's & Monthly Collection!)
+        const feeRecord = await Fee.create({
+            schoolId,
+            student: student._id,
+            amountPaid: numericAmount,
+            session: currentSession,
+            recordedGrade: clearance.lastGrade || student.grade,
+            recordedEnrollmentNo: clearance.lastEnrollmentNo || student.enrollmentNo,
+            feeType: 'Academic',
+            feeCategory: `Alumni Dues (${clearance.graduatedSession})`,
+            month: monthNames[now.getMonth()],
+            year: now.getFullYear(),
+            paymentMode: paymentMode || 'Cash',
+            remarks: (remarks || '').trim() || `Alumni Pending Dues Recovery (${clearance.graduatedSession})`,
+            date: now,
+            status: 'Verified'
+        });
+
+        clearance.totalRecovered = (Number(clearance.totalRecovered) || 0) + numericAmount;
+        clearance.remainingDue = Math.max(
+            0,
+            (Number(clearance.totalClosingDue) || 0) - clearance.totalRecovered - (Number(clearance.totalWaived) || 0)
+        );
+        if (clearance.remainingDue <= 0) {
+            clearance.clearanceStatus = 'CLEARED';
+            clearance.clearedAt = now;
+        }
+        clearance.recoveryPayments.push({
+            feeId: feeRecord._id,
+            amount: numericAmount,
+            paymentMode: paymentMode || 'Cash',
+            remarks: (remarks || '').trim(),
+            date: now,
+            collectedByName: req.user.name || (req.user.role === 'admin' ? 'Admin' : 'Finance Office'),
+            collectedByRole: req.user.role
+        });
+
+        await clearance.save();
+
+        res.status(201).json({
+            success: true,
+            message: clearance.remainingDue === 0
+                ? `₹${numericAmount.toLocaleString('en-IN')} collected! ${student.name} is now No-Dues Cleared (TC Ready). ✅`
+                : `₹${numericAmount.toLocaleString('en-IN')} collected! Remaining due: ₹${clearance.remainingDue.toLocaleString('en-IN')}. ✅`,
+            feeRecord,
+            clearance
+        });
+    } catch (error) {
+        console.error('ALUMNI_COLLECT_ERROR:', error);
+        res.status(500).json({ message: 'Failed to collect alumni dues' });
+    }
+});
+
+// 4. Waive Remaining Alumni Due (Mark No-Dues Cleared with Reason)
+router.post('/alumni/waive-due', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const { studentId, reason } = req.body;
+        const schoolId = req.user.schoolId;
+
+        const student = await User.findOne({ _id: studentId, schoolId, role: 'student' });
+        if (!student) return res.status(404).json({ message: 'Alumni student not found!' });
+
+        const FeeSessionArchive = require('../models/FeeSessionArchive');
+        let clearance = await AlumniClearance.findOne({ schoolId, student: student._id });
+
+        if (!clearance) {
+            const archives = await FeeSessionArchive.find({ schoolId }).sort({ archivedAt: -1 }).lean();
+            let foundDef = null;
+            let foundSession = 'Archived';
+            for (const arc of archives) {
+                const match = (arc.defaulters || []).find(d => d._id?.toString() === student._id.toString());
+                if (match) {
+                    foundDef = match;
+                    foundSession = arc.session;
+                    break;
+                }
+            }
+            const lastHist = (student.academicHistory || []).slice(-1)[0];
+            const totalClosing = Number(foundDef?.totalPending) || 0;
+            clearance = await AlumniClearance.create({
+                schoolId,
+                student: student._id,
+                studentName: student.name,
+                lastGrade: lastHist?.gradePassed || student.grade || 'N/A',
+                lastEnrollmentNo: student.enrollmentNo || 'N/A',
+                phone: student.phone || '',
+                graduatedSession: lastHist?.session || foundSession,
+                totalClosingDue: totalClosing,
+                remainingDue: totalClosing,
+                clearanceStatus: totalClosing > 0 ? 'PENDING' : 'CLEARED'
+            });
+        }
+
+        if (clearance.remainingDue <= 0) {
+            return res.status(400).json({ message: 'No pending dues to waive! ✅' });
+        }
+
+        const waivedNow = clearance.remainingDue;
+        clearance.totalWaived = (Number(clearance.totalWaived) || 0) + waivedNow;
+        clearance.remainingDue = 0;
+        clearance.clearanceStatus = 'CLEARED';
+        clearance.clearedAt = new Date();
+        clearance.waiveReason = (reason || '').trim() || `Waived by ${req.user.name || req.user.role}`;
+
+        await clearance.save();
+
+        res.json({
+            success: true,
+            message: `₹${waivedNow.toLocaleString('en-IN')} waived! ${student.name} marked No-Dues Cleared. ✅`,
+            clearance
+        });
+    } catch (error) {
+        console.error('ALUMNI_WAIVE_ERROR:', error);
+        res.status(500).json({ message: 'Failed to waive alumni dues' });
+    }
+});
+
+// 5. Full Payment History & Receipts for an Alumni Student
+router.get('/alumni/history/:studentId', protect, financeOrAdmin, async (req, res) => {
+    try {
+        const schoolId = req.user.schoolId;
+        const { studentId } = req.params;
+
+        const [payments, clearance] = await Promise.all([
+            Fee.find({ schoolId, student: studentId, status: 'Verified' })
+                .sort({ date: -1 })
+                .lean(),
+            AlumniClearance.findOne({ schoolId, student: studentId }).lean()
+        ]);
+
+        res.json({
+            payments: payments.map(p => ({
+                _id: p._id,
+                amountPaid: Number(p.amountPaid) || 0,
+                feeType: p.feeType || 'Academic',
+                feeCategory: p.feeCategory || 'General Fee',
+                paymentMode: p.paymentMode || 'Cash',
+                session: p.session || '2026-2027',
+                month: p.month || '',
+                year: p.year || '',
+                remarks: p.remarks || '',
+                date: p.date || p.createdAt
+            })),
+            clearance: clearance || null
+        });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to fetch alumni fee history' });
     }
 });
 

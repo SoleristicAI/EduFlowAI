@@ -87,6 +87,8 @@ import FeeSetup from './pages/finance/FeeSetup';
 import TechnicalSupportModal from './components/TechnicalSupportModal';
 import AdminLayout from './components/AdminLayout';
 import FeeConcessions from './pages/finance/FeeConcessions';
+import ExtraCharges from './pages/finance/ExtraCharges';
+import AlumniDues from './pages/finance/AlumniDues';
 
 // Day 64: SuperAdmin Module Imports
 import SuperAdminDashboard from './pages/SuperAdminDashboard';
@@ -167,10 +169,13 @@ function App() {
   const { isDarkMode, isMatrixActive } = useTheme();
 
   useEffect(() => {
-    // Ye website se dark mode ka kachra hamesha ke liye hata dega
-    document.documentElement.classList.remove('dark');
-    localStorage.removeItem('theme');
-  }, []);
+    if (user?.role === 'admin') {
+      const isAdminDark = localStorage.getItem('admin_theme') === 'dark';
+      document.documentElement.classList.toggle('dark', isAdminDark);
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [user?.role]);
 
   useEffect(() => {
     const savedUser = localStorage.getItem('user');
@@ -617,6 +622,10 @@ function App() {
           <Route path="/finance/fees-notice" element={<FeesNoticeManager />} />
           <Route path="/finance/concessions" element={<FeeConcessions />} />
           <Route path="/admin/concessions" element={<FeeConcessions />} />
+          <Route path="/finance/extra-charges" element={<ExtraCharges />} />
+          <Route path="/admin/extra-charges" element={<ExtraCharges />} />
+          <Route path="/finance/alumni-dues" element={<AlumniDues />} />
+          <Route path="/admin/alumni-dues" element={<AlumniDues />} />
 
           {/* User Profile & Security */}
           <Route path="/my-account" element={user.role === 'superadmin' ? <SuperAdminAccount user={user} /> : <MyAccount user={user} />} />

@@ -160,8 +160,13 @@ class _FinanceStudentLedgerState extends ConsumerState<FinanceStudentLedger> {
     // Ledger Calculations
     final num monthlyOut = audit?['monthlyOutstanding'] ?? 0;
     final num oneTimeOut = audit?['oneTimeOutstanding'] ?? 0;
+    final num extraOut = audit?['extraChargesOutstanding'] ?? 0;
+    final num extraTotal = audit?['extraChargesTotal'] ?? 0;
+    final List<dynamic> extraChargesList = audit?['extraChargesList'] is List
+        ? List<dynamic>.from(audit!['extraChargesList'])
+        : [];
     final num advanceBal = audit?['advanceBalance'] ?? 0;
-    final num finalRemaining = monthlyOut + oneTimeOut;
+    final num finalRemaining = monthlyOut + oneTimeOut + extraOut;
     final bool isFeesDone = finalRemaining <= 0;
     final String statusText = isFeesDone ? "COMPLETED" : "PAYMENT REQUIRED";
 
@@ -561,6 +566,108 @@ class _FinanceStudentLedgerState extends ConsumerState<FinanceStudentLedger> {
                                 ),
                               ).animate().fadeIn().slideY(begin: 0.1),
 
+                              // 🔥 Box 3: Extra Charges & Fines (Shows only if applied) 🔥
+                              if (extraOut > 0 || extraChargesList.isNotEmpty) ...[
+                                const SizedBox(height: 16),
+                                Container(
+                                  padding: const EdgeInsets.all(24),
+                                  decoration: BoxDecoration(
+                                    color: cardColor,
+                                    borderRadius: BorderRadius.circular(35),
+                                    border: Border.all(
+                                      color: isDarkMode
+                                          ? const Color(0xFF4338CA).withValues(alpha: 0.6)
+                                          : const Color(0xFFC7D2FE),
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Colors.black12,
+                                        blurRadius: 10,
+                                        offset: Offset(0, 4),
+                                      )
+                                    ],
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                "EXTRA CHARGES & FINES",
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: isDarkMode
+                                                      ? const Color(0xFF818CF8)
+                                                      : const Color(0xFF6366F1),
+                                                  letterSpacing: 2,
+                                                  fontStyle: FontStyle.italic,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 8),
+                                              Text(
+                                                "₹${NumberFormat('#,##,###').format(extraOut)}",
+                                                style: TextStyle(
+                                                  fontSize: 32,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: extraOut > 0
+                                                      ? (isDarkMode
+                                                          ? const Color(0xFF818CF8)
+                                                          : const Color(0xFF4F46E5))
+                                                      : const Color(0xFF10B981),
+                                                  letterSpacing: -1,
+                                                  fontStyle: FontStyle.italic,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.all(16),
+                                            decoration: BoxDecoration(
+                                              color: extraOut > 0
+                                                  ? (isDarkMode
+                                                      ? const Color(0xFF312E81)
+                                                      : const Color(0xFFEEF2FF))
+                                                  : (isDarkMode
+                                                      ? const Color(0xFF064E3B)
+                                                      : const Color(0xFFECFDF5)),
+                                              borderRadius: BorderRadius.circular(20),
+                                            ),
+                                            child: Icon(
+                                              Icons.error_outline_rounded,
+                                              size: 24,
+                                              color: extraOut > 0
+                                                  ? (isDarkMode
+                                                      ? const Color(0xFF818CF8)
+                                                      : const Color(0xFF4F46E5))
+                                                  : const Color(0xFF10B981),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        extraOut > 0
+                                            ? "Pending ID card, assignment, event, or disciplinary fine charges."
+                                            : "All extra charges & fines settled.",
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: textColorSecondary,
+                                          fontStyle: FontStyle.italic,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ).animate().fadeIn().slideY(begin: 0.1),
+                              ],
+
+                              const SizedBox(height: 16),
+
                               // Box 3: Advance Credit
                               if (advanceBal > 0) ...[
                                 const SizedBox(height: 16),
@@ -697,9 +804,93 @@ class _FinanceStudentLedgerState extends ConsumerState<FinanceStudentLedger> {
                                 ),
                               ).animate().fadeIn().slideY(begin: 0.1),
 
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 14),
 
-                              const SizedBox(height: 16),
+                              // 🔥 QUICK ADD EXTRA CHARGE / FINE BUTTON 🔥
+                              GestureDetector(
+                                onTap: () async {
+                                  await context.push('/finance/extra-charges?studentId=${widget.studentId}');
+                                  if (mounted) {
+                                    _fetchAudit(hideLoader: true, session: activeSession);
+                                  }
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.all(20),
+                                  decoration: BoxDecoration(
+                                    color: cardColor,
+                                    borderRadius: BorderRadius.circular(30),
+                                    border: Border.all(
+                                      color: extraChargesList.isNotEmpty
+                                          ? (isDarkMode
+                                              ? const Color(0xFF6366F1)
+                                              : const Color(0xFFC7D2FE))
+                                          : cardBorder,
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Colors.black12,
+                                        blurRadius: 8,
+                                        offset: Offset(0, 4),
+                                      )
+                                    ],
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: isDarkMode
+                                              ? const Color(0xFF312E81)
+                                              : const Color(0xFFEEF2FF),
+                                          borderRadius: BorderRadius.circular(16),
+                                        ),
+                                        child: Icon(
+                                          Icons.error_outline_rounded,
+                                          color: isDarkMode
+                                              ? const Color(0xFF818CF8)
+                                              : const Color(0xFF4F46E5),
+                                          size: 20,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 14),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              "ADD EXTRA CHARGE / FINE",
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w900,
+                                                color: textColorPrimary,
+                                                fontStyle: FontStyle.italic,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              extraChargesList.isNotEmpty
+                                                  ? "${extraChargesList.length} charge(s) active (₹${NumberFormat('#,##0').format(extraTotal)}) • Tap to add or waive"
+                                                  : "Add ID card fee, fine with reason, or project charge",
+                                              style: TextStyle(
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.bold,
+                                                color: textColorSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.chevron_right,
+                                        color: textColorSecondary,
+                                        size: 20,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ).animate().fadeIn().slideY(begin: 0.1),
+
+                              const SizedBox(height: 14),
                               GestureDetector(
                                 onTap: () => context.push('/finance/transport-ledger/${widget.studentId}'),
                                 child: Container(
@@ -888,6 +1079,180 @@ class _FinanceStudentLedgerState extends ConsumerState<FinanceStudentLedger> {
 
                               const SizedBox(height: 32),
 
+                              // 🔥 APPLIED EXTRA CHARGES & FINES BREAKDOWN 🔥
+                              if (extraChargesList.isNotEmpty) ...[
+                                const SizedBox(height: 16),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(20),
+                                  decoration: BoxDecoration(
+                                    color: cardColor,
+                                    borderRadius: BorderRadius.circular(30),
+                                    border: Border.all(
+                                      color: isDarkMode
+                                          ? const Color(0xFF4338CA).withValues(alpha: 0.5)
+                                          : const Color(0xFFE0E7FF),
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Colors.black12,
+                                        blurRadius: 8,
+                                        offset: Offset(0, 4),
+                                      )
+                                    ],
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            "APPLIED EXTRA CHARGES & FINES",
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w900,
+                                              color: isDarkMode
+                                                  ? const Color(0xFF818CF8)
+                                                  : const Color(0xFF4F46E5),
+                                              fontStyle: FontStyle.italic,
+                                              letterSpacing: 0.8,
+                                            ),
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 4,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: isDarkMode
+                                                  ? const Color(0xFF312E81)
+                                                  : const Color(0xFFEEF2FF),
+                                              borderRadius: BorderRadius.circular(12),
+                                            ),
+                                            child: Text(
+                                              "Total: ₹${NumberFormat('#,##0').format(extraTotal)}",
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w900,
+                                                color: isDarkMode
+                                                    ? const Color(0xFFA5B4FC)
+                                                    : const Color(0xFF4F46E5),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 14),
+                                      ...extraChargesList.map((raw) {
+                                        final item = Map<String, dynamic>.from(raw);
+                                        final DateTime? dt = DateTime.tryParse(
+                                          (item['appliedDate'] ?? '').toString(),
+                                        );
+                                        final String dateStr = dt != null
+                                            ? DateFormat('dd/MM/yyyy').format(dt)
+                                            : 'N/A';
+
+                                        return Container(
+                                          margin: const EdgeInsets.only(bottom: 10),
+                                          padding: const EdgeInsets.all(14),
+                                          decoration: BoxDecoration(
+                                            color: isDarkMode
+                                                ? const Color(0xFF0F172A)
+                                                : const Color(0xFFF8FAFC),
+                                            borderRadius: BorderRadius.circular(20),
+                                            border: Border.all(color: cardBorder),
+                                          ),
+                                          child: Row(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Wrap(
+                                                      spacing: 6,
+                                                      runSpacing: 4,
+                                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                                      children: [
+                                                        Text(
+                                                          (item['title'] ?? 'Extra Charge').toString(),
+                                                          style: TextStyle(
+                                                            fontSize: 12,
+                                                            fontWeight: FontWeight.w900,
+                                                            color: textColorPrimary,
+                                                          ),
+                                                        ),
+                                                        Container(
+                                                          padding: const EdgeInsets.symmetric(
+                                                            horizontal: 7,
+                                                            vertical: 2,
+                                                          ),
+                                                          decoration: BoxDecoration(
+                                                            color: isDarkMode
+                                                                ? const Color(0xFF1E293B)
+                                                                : const Color(0xFFE2E8F0),
+                                                            borderRadius: BorderRadius.circular(8),
+                                                          ),
+                                                          child: Text(
+                                                            (item['category'] ?? 'Misc')
+                                                                .toString()
+                                                                .toUpperCase(),
+                                                            style: TextStyle(
+                                                              fontSize: 8,
+                                                              fontWeight: FontWeight.w900,
+                                                              color: textColorSecondary,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                    if ((item['reason'] ?? '')
+                                                        .toString()
+                                                        .trim()
+                                                        .isNotEmpty) ...[
+                                                      const SizedBox(height: 4),
+                                                      Text(
+                                                        "Reason: ${item['reason']}",
+                                                        style: TextStyle(
+                                                          fontSize: 10,
+                                                          fontWeight: FontWeight.w600,
+                                                          color: textColorSecondary,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      "$dateStr • By ${item['addedByName'] ?? 'Admin'}",
+                                                      style: TextStyle(
+                                                        fontSize: 9,
+                                                        fontWeight: FontWeight.bold,
+                                                        color: textColorSecondary.withValues(alpha: 0.8),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Text(
+                                                "+ ₹${NumberFormat('#,##0').format(item['amount'] ?? 0)}",
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: isDarkMode
+                                                      ? const Color(0xFF818CF8)
+                                                      : const Color(0xFF4F46E5),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      }),
+                                    ],
+                                  ),
+                                ).animate().fadeIn().slideY(begin: 0.1),
+                              ],
+                              const SizedBox(height: 32),
                               // 4. LEDGER ENTRIES (HISTORY)
                               Row(
                                 children: [

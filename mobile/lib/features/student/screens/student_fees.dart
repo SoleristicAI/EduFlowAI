@@ -507,6 +507,13 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
         (summary?['monthlyOutstanding'] ?? 0).toDouble();
     final double oneTimeOutstanding =
         (summary?['oneTimeOutstanding'] ?? 0).toDouble();
+    final double extraChargesOutstanding =
+        (summary?['extraChargesOutstanding'] ?? 0).toDouble();
+    final double extraChargesTotal =
+        (summary?['extraChargesTotal'] ?? 0).toDouble();
+    final List<dynamic> extraChargesList = summary?['extraChargesList'] is List
+        ? List<dynamic>.from(summary!['extraChargesList'])
+        : [];
 
     final Map<String, dynamic>? concessionInfo = summary?['concessionInfo'] != null
         ? Map<String, dynamic>.from(summary!['concessionInfo'])
@@ -928,6 +935,113 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
                             .slideY(begin: 0.2),
 
                         const SizedBox(height: 16),
+
+                        // 🔥 EXTRA CHARGES & FINES STATUS CARD (SHOWS ONLY IF APPLIED) 🔥
+                        if (extraChargesOutstanding > 0 || extraChargesList.isNotEmpty) ...[
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 400),
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(24),
+                            decoration: BoxDecoration(
+                              color: cardColor,
+                              borderRadius: BorderRadius.circular(40),
+                              border: Border.all(
+                                color: isDarkMode
+                                    ? const Color(0xFF4338CA).withValues(alpha: 0.5)
+                                    : const Color(0xFFE0E7FF),
+                                width: 1.8,
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Colors.black12,
+                                  blurRadius: 15,
+                                  offset: Offset(0, 5),
+                                )
+                              ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            "EXTRA CHARGES & FINES",
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w900,
+                                              color: isDarkMode
+                                                  ? const Color(0xFF818CF8)
+                                                  : const Color(0xFF6366F1),
+                                              fontStyle: FontStyle.italic,
+                                              letterSpacing: 1.5,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 5),
+                                          Text(
+                                            "₹${NumberFormat('#,##0').format(extraChargesOutstanding)}",
+                                            style: TextStyle(
+                                              fontSize: 36,
+                                              fontWeight: FontWeight.w900,
+                                              color: extraChargesOutstanding > 0
+                                                  ? (isDarkMode
+                                                      ? const Color(0xFF818CF8)
+                                                      : const Color(0xFF4F46E5))
+                                                  : const Color(0xFF10B981),
+                                              letterSpacing: -1,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: extraChargesOutstanding > 0
+                                            ? (isDarkMode
+                                                ? const Color(0xFF312E81).withValues(alpha: 0.45)
+                                                : const Color(0xFFEEF2FF))
+                                            : (isDarkMode
+                                                ? const Color(0xFF064E3B).withValues(alpha: 0.3)
+                                                : const Color(0xFFECFDF5)),
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: Icon(
+                                        Icons.error_outline_rounded,
+                                        color: extraChargesOutstanding > 0
+                                            ? (isDarkMode
+                                                ? const Color(0xFF818CF8)
+                                                : const Color(0xFF4F46E5))
+                                            : const Color(0xFF10B981),
+                                        size: 28,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  extraChargesOutstanding > 0
+                                      ? "Includes ID card, assignments, events, or fines added to your account (included in total payable)."
+                                      : "All extra charges & fines have been settled.",
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: textColorSecondary,
+                                    fontStyle: FontStyle.italic,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                              .animate()
+                              .fadeIn(delay: 150.ms, duration: 400.ms)
+                              .slideY(begin: 0.2),
+                          const SizedBox(height: 16),
+                        ],
 
                         // Advance Credit
                         if (advanceMoney > 0)
@@ -1463,6 +1577,211 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
                                 ],
                               ),
                             ),
+                            // 🔥 ITEMIZED EXTRA CHARGES & FINES BREAKDOWN (WITH REASONS) 🔥
+                            if (extraChargesList.isNotEmpty) ...[
+                              const SizedBox(height: 16),
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 400),
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(20),
+                                decoration: BoxDecoration(
+                                  color: cardColor,
+                                  borderRadius: BorderRadius.circular(35),
+                                  border: Border.all(
+                                    color: isDarkMode
+                                        ? const Color(0xFF4338CA).withValues(alpha: 0.45)
+                                        : const Color(0xFFE0E7FF),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(8),
+                                          decoration: BoxDecoration(
+                                            color: isDarkMode
+                                                ? const Color(0xFF312E81).withValues(alpha: 0.45)
+                                                : const Color(0xFFEEF2FF),
+                                            borderRadius: BorderRadius.circular(12),
+                                          ),
+                                          child: Icon(
+                                            Icons.error_outline_rounded,
+                                            color: isDarkMode
+                                                ? const Color(0xFF818CF8)
+                                                : const Color(0xFF4F46E5),
+                                            size: 18,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                "EXTRA CHARGES & FINES",
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: textColorPrimary,
+                                                  fontStyle: FontStyle.italic,
+                                                ),
+                                              ),
+                                              Text(
+                                                "Added to your session fee balance",
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: textColorSecondary,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: isDarkMode
+                                                ? const Color(0xFF312E81).withValues(alpha: 0.5)
+                                                : const Color(0xFFEEF2FF),
+                                            borderRadius: BorderRadius.circular(14),
+                                          ),
+                                          child: Text(
+                                            "₹${NumberFormat('#,##0').format(extraChargesTotal)}",
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w900,
+                                              color: isDarkMode
+                                                  ? const Color(0xFF818CF8)
+                                                  : const Color(0xFF4F46E5),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 16),
+                                    ...extraChargesList.map<Widget>((rawItem) {
+                                      final item = Map<String, dynamic>.from(rawItem);
+                                      final bool isFine =
+                                          item['category'] == 'Fine / Penalty';
+                                      final DateTime? dt = DateTime.tryParse(
+                                        (item['appliedDate'] ?? '').toString(),
+                                      );
+                                      final String dateLabel = dt != null
+                                          ? DateFormat('dd MMM yyyy').format(dt)
+                                          : 'N/A';
+
+                                      return Container(
+                                        margin: const EdgeInsets.only(bottom: 10),
+                                        padding: const EdgeInsets.all(14),
+                                        decoration: BoxDecoration(
+                                          color: isDarkMode
+                                              ? const Color(0xFF0F172A)
+                                              : const Color(0xFFF8FAFC),
+                                          borderRadius: BorderRadius.circular(22),
+                                          border: Border.all(color: borderColor),
+                                        ),
+                                        child: Row(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Wrap(
+                                                    spacing: 6,
+                                                    runSpacing: 4,
+                                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                                    children: [
+                                                      Text(
+                                                        (item['title'] ?? 'Extra Charge').toString(),
+                                                        style: TextStyle(
+                                                          fontSize: 13,
+                                                          fontWeight: FontWeight.w900,
+                                                          color: textColorPrimary,
+                                                        ),
+                                                      ),
+                                                      Container(
+                                                        padding: const EdgeInsets.symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 2,
+                                                        ),
+                                                        decoration: BoxDecoration(
+                                                          color: isFine
+                                                              ? (isDarkMode
+                                                                  ? const Color(0xFF4C0519)
+                                                                  : const Color(0xFFFFE4E6))
+                                                              : (isDarkMode
+                                                                  ? const Color(0xFF312E81)
+                                                                  : const Color(0xFFE0E7FF)),
+                                                          borderRadius: BorderRadius.circular(10),
+                                                        ),
+                                                        child: Text(
+                                                          (item['category'] ?? 'Misc')
+                                                              .toString()
+                                                              .toUpperCase(),
+                                                          style: TextStyle(
+                                                            fontSize: 8.5,
+                                                            fontWeight: FontWeight.w900,
+                                                            color: isFine
+                                                                ? const Color(0xFFF43F5E)
+                                                                : (isDarkMode
+                                                                    ? const Color(0xFFA5B4FC)
+                                                                    : const Color(0xFF4F46E5)),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  if ((item['reason'] ?? '')
+                                                      .toString()
+                                                      .trim()
+                                                      .isNotEmpty) ...[
+                                                    const SizedBox(height: 5),
+                                                    Text(
+                                                      "Reason: ${item['reason']}",
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight: FontWeight.w600,
+                                                        color: textColorSecondary,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                  const SizedBox(height: 4),
+                                                  Text(
+                                                    "Date: $dateLabel",
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.bold,
+                                                      color: textColorSecondary.withValues(alpha: 0.8),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Text(
+                                              "+ ₹${NumberFormat('#,##0').format(item['amount'] ?? 0)}",
+                                              style: TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w900,
+                                                color: isDarkMode
+                                                    ? const Color(0xFF818CF8)
+                                                    : const Color(0xFF4F46E5),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    }),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ],
                         ).animate().fadeIn(delay: 600.ms).slideY(begin: 0.2),
 

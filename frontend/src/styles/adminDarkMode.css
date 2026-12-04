@@ -1,0 +1,262 @@
+/* =========================================================================
+   EDUFLOWAI — ADMIN-ONLY UNIVERSAL DARK MODE ENGINE
+   Scoped strictly to .admin-dark-shell (Zero impact on Finance/Teacher/Student)
+   ========================================================================= */
+
+/* 1. Page Canvases & Loader Overlay */
+.admin-dark-shell,
+.admin-dark-shell .admin-outlet-stage,
+.admin-dark-shell .admin-outlet-stage .eduflow-loader-overlay,
+.admin-dark-shell [class~="bg-[#F4F7FB]"],
+.admin-dark-shell [class~="bg-[#F1F5F9]"],
+.admin-dark-shell [class~="bg-[#F8FAFC]"],
+.admin-dark-shell [class~="bg-[#F9FAFB]"],
+.admin-dark-shell [class~="bg-gray-50"] {
+    background-color: #0B1120 !important;
+    color: #F1F5F9 !important;
+}
+
+/* Cat Loader Visibility in Dark Mode (Black cat -> Crisp Silver-White) */
+.admin-dark-shell .eduflow-loader-overlay .cat-container {
+    color: #CBD5E1 !important;
+}
+.admin-dark-shell .eduflow-loader-overlay .cat:before,
+.admin-dark-shell .eduflow-loader-overlay .cat:after {
+    background: #42A5F5 !important;
+    opacity: 0.35 !important;
+}
+
+/* 2. Sidebar, Top Navbar, Cards, Modals & Dropdowns */
+.admin-dark-shell aside,
+.admin-dark-shell [class~="bg-white"] {
+    background-color: #131C31 !important;
+    color: #F1F5F9 !important;
+}
+
+.admin-dark-shell header,
+.admin-dark-shell [class~="bg-white/80"],
+.admin-dark-shell [class~="bg-white/85"],
+.admin-dark-shell [class~="bg-white/90"],
+.admin-dark-shell [class~="bg-white/95"] {
+    background-color: rgba(19, 28, 49, 0.94) !important;
+    color: #F1F5F9 !important;
+}
+
+/* 3. Secondary Inner Panels & Subtle Surfaces */
+.admin-dark-shell [class~="bg-slate-50"],
+.admin-dark-shell [class~="bg-slate-50/50"],
+.admin-dark-shell [class~="bg-slate-50/60"],
+.admin-dark-shell [class~="bg-slate-50/70"],
+.admin-dark-shell [class~="bg-slate-50/80"],
+.admin-dark-shell [class~="bg-slate-50/90"] {
+    background-color: #0F172A !important;
+}
+
+.admin-dark-shell [class~="bg-slate-100"],
+.admin-dark-shell [class~="bg-slate-100/80"],
+.admin-dark-shell [class~="bg-slate-100/90"],
+.admin-dark-shell [class~="bg-gray-100"] {
+    background-color: #1E293B !important;
+}
+
+.admin-dark-shell [class~="bg-slate-200"],
+.admin-dark-shell [class~="bg-slate-200/80"],
+.admin-dark-shell [class~="bg-gray-200"] {
+    background-color: #293548 !important;
+}
+
+/* 4. Light Gradients Cleanup (Without touching solid blue/colored banners) */
+.admin-dark-shell [class~="to-white"] {
+    --tw-gradient-to: #131C31 !important;
+}
+.admin-dark-shell [class~="from-white"] {
+    --tw-gradient-from: #131C31 !important;
+}
+
+/* 5. Soft Pastel Tinted Cards, Icon Boxes & Badges */
+.admin-dark-shell [class~="bg-blue-50"],
+.admin-dark-shell [class~="bg-blue-50/50"],
+.admin-dark-shell [class~="bg-blue-50/70"],
+.admin-dark-shell [class~="bg-blue-50/80"],
+.admin-dark-shell [class~="bg-blue-50/90"],
+.admin-dark-shell [class~="bg-blue-100"],
+.admin-dark-shell [class~="bg-sky-50"],
+.admin-dark-shell [class~="bg-cyan-50"] {
+    background-color: rgba(66, 165, 245, 0.14) !important;
+}
+
+.admin-dark-shell [class~="bg-emerald-50"],
+.admin-dark-shell [class~="bg-emerald-50/50"],
+.admin-dark-shell [class~="bg-emerald-50/70"],
+.admin-dark-shell [class~="bg-emerald-50/80"],
+.admin-dark-shell [class~="bg-emerald-100"],
+.admin-dark-shell [class~="bg-emerald-100/80"],
+.admin-dark-shell [class~="bg-green-50"],
+.admin-dark-shell [class~="bg-green-100"] {
+    background-color: rgba(16, 185, 129, 0.15) !important;
+}
+
+.admin-dark-shell [class~="bg-amber-50"],
+.admin-dark-shell [class~="bg-amber-50/70"],
+.admin-dark-shell [class~="bg-amber-50/90"],
+.admin-dark-shell [class~="bg-amber-100"],
+.admin-dark-shell [class~="bg-amber-100/80"],
+.admin-dark-shell [class~="bg-yellow-50"],
+.admin-dark-shell [class~="bg-orange-50"],
+.admin-dark-shell [class~="bg-orange-100"] {
+    background-color: rgba(245, 158, 11, 0.15) !important;
+}
+
+.admin-dark-shell [class~="bg-rose-50"],
+.admin-dark-shell [class~="bg-rose-50/70"],
+.admin-dark-shell [class~="bg-rose-50/90"],
+.admin-dark-shell [class~="bg-rose-100"],
+.admin-dark-shell [class~="bg-rose-100/80"],
+.admin-dark-shell [class~="bg-red-50"],
+.admin-dark-shell [class~="bg-red-100"] {
+    background-color: rgba(244, 63, 94, 0.15) !important;
+}
+
+.admin-dark-shell [class~="bg-indigo-50"],
+.admin-dark-shell [class~="bg-indigo-100"],
+.admin-dark-shell [class~="bg-purple-50"],
+.admin-dark-shell [class~="bg-purple-100"],
+.admin-dark-shell [class~="bg-violet-50"] {
+    background-color: rgba(99, 102, 241, 0.16) !important;
+}
+
+/* 6. Borders, Rings & Dividers */
+.admin-dark-shell [class~="border-slate-50"],
+.admin-dark-shell [class~="border-slate-100"],
+.admin-dark-shell [class~="border-slate-200"],
+.admin-dark-shell [class~="border-slate-200/60"],
+.admin-dark-shell [class~="border-slate-200/70"],
+.admin-dark-shell [class~="border-slate-200/80"],
+.admin-dark-shell [class~="border-slate-300"],
+.admin-dark-shell [class~="border-gray-100"],
+.admin-dark-shell [class~="border-gray-200"],
+.admin-dark-shell [class~="border-gray-300"],
+.admin-dark-shell [class~="border-[#DDE3EA]"] {
+    border-color: #263248 !important;
+}
+
+.admin-dark-shell [class~="border-blue-50"],
+.admin-dark-shell [class~="border-blue-100"],
+.admin-dark-shell [class~="border-blue-200"] {
+    border-color: rgba(66, 165, 245, 0.28) !important;
+}
+
+.admin-dark-shell [class~="border-emerald-100"],
+.admin-dark-shell [class~="border-emerald-200"] {
+    border-color: rgba(16, 185, 129, 0.28) !important;
+}
+
+.admin-dark-shell [class~="border-amber-100"],
+.admin-dark-shell [class~="border-amber-200"] {
+    border-color: rgba(245, 158, 11, 0.28) !important;
+}
+
+.admin-dark-shell [class~="border-rose-100"],
+.admin-dark-shell [class~="border-rose-200"],
+.admin-dark-shell [class~="border-red-100"],
+.admin-dark-shell [class~="border-red-200"] {
+    border-color: rgba(244, 63, 94, 0.28) !important;
+}
+
+.admin-dark-shell [class~="border-indigo-100"],
+.admin-dark-shell [class~="border-indigo-200"] {
+    border-color: rgba(99, 102, 241, 0.28) !important;
+}
+
+.admin-dark-shell [class~="ring-slate-50"],
+.admin-dark-shell [class~="ring-slate-100"],
+.admin-dark-shell [class~="ring-slate-200"] {
+    --tw-ring-color: #263248 !important;
+}
+
+.admin-dark-shell [class~="divide-slate-100"] > :not([hidden]) ~ :not([hidden]),
+.admin-dark-shell [class~="divide-slate-200"] > :not([hidden]) ~ :not([hidden]),
+.admin-dark-shell [class~="divide-gray-100"] > :not([hidden]) ~ :not([hidden]) {
+    border-color: #263248 !important;
+}
+
+/* 7. Typography (Keeps text-white untouched on blue/colored buttons & headers) */
+.admin-dark-shell [class~="text-slate-900"],
+.admin-dark-shell [class~="text-slate-800"],
+.admin-dark-shell [class~="text-slate-700"],
+.admin-dark-shell [class~="text-gray-900"],
+.admin-dark-shell [class~="text-gray-800"],
+.admin-dark-shell [class~="text-gray-700"],
+.admin-dark-shell [class~="text-black"] {
+    color: #F1F5F9 !important;
+}
+
+.admin-dark-shell [class~="text-slate-600"],
+.admin-dark-shell [class~="text-slate-500"],
+.admin-dark-shell [class~="text-gray-600"],
+.admin-dark-shell [class~="text-gray-500"] {
+    color: #94A3B8 !important;
+}
+
+.admin-dark-shell [class~="text-slate-400"],
+.admin-dark-shell [class~="text-gray-400"] {
+    color: #8494A9 !important;
+}
+
+/* Readable bright shades for dark tinted text inside badges/alerts */
+.admin-dark-shell [class~="text-blue-900"],
+.admin-dark-shell [class~="text-blue-800"] {
+    color: #93C5FD !important;
+}
+.admin-dark-shell [class~="text-emerald-900"],
+.admin-dark-shell [class~="text-emerald-800"],
+.admin-dark-shell [class~="text-emerald-700"] {
+    color: #6EE7B7 !important;
+}
+.admin-dark-shell [class~="text-amber-900"],
+.admin-dark-shell [class~="text-amber-800"],
+.admin-dark-shell [class~="text-amber-700"] {
+    color: #FCD34D !important;
+}
+.admin-dark-shell [class~="text-rose-900"],
+.admin-dark-shell [class~="text-rose-800"],
+.admin-dark-shell [class~="text-rose-700"] {
+    color: #FDA4AF !important;
+}
+.admin-dark-shell [class~="text-indigo-900"],
+.admin-dark-shell [class~="text-indigo-800"],
+.admin-dark-shell [class~="text-indigo-700"] {
+    color: #A5B4FC !important;
+}
+
+/* 8. Hover States */
+.admin-dark-shell [class~="hover:bg-slate-50"]:hover,
+.admin-dark-shell [class~="hover:bg-slate-100"]:hover,
+.admin-dark-shell [class~="hover:bg-slate-100/80"]:hover,
+.admin-dark-shell [class~="hover:bg-gray-50"]:hover,
+.admin-dark-shell [class~="hover:bg-gray-100"]:hover,
+.admin-dark-shell [class~="hover:bg-white"]:hover {
+    background-color: #1E293B !important;
+}
+.admin-dark-shell [class~="hover:bg-blue-50"]:hover {
+    background-color: rgba(66, 165, 245, 0.2) !important;
+}
+
+/* 9. Form Controls, Date Pickers & Tables */
+.admin-dark-shell input:not([type="checkbox"]):not([type="radio"]),
+.admin-dark-shell select,
+.admin-dark-shell textarea {
+    background-color: #0F172A !important;
+    color: #F8FAFC !important;
+    border-color: #334155 !important;
+    color-scheme: dark;
+}
+
+.admin-dark-shell select option {
+    background-color: #0F172A;
+    color: #F8FAFC;
+}
+
+.admin-dark-shell table thead {
+    background-color: #0F172A !important;
+}

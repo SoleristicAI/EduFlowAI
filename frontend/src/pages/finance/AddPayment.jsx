@@ -129,6 +129,7 @@ const AddPayment = () => {
                         type: 'Academic',
                         monthlyOutstanding: data?.monthlyOutstanding ?? 0,
                         oneTimeOutstanding: data?.oneTimeOutstanding ?? 0,
+                        extraChargesOutstanding: data?.extraChargesOutstanding ?? 0,
                         grandTotal: data?.grandTotal ?? 0,
                         concessionInfo: data?.concessionInfo || null
                     });
@@ -350,6 +351,11 @@ const AddPayment = () => {
                                                 <span className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-600 border border-amber-100">
                                                     One-Time Due: ₹{studentFeeHint.oneTimeOutstanding.toLocaleString('en-IN')}
                                                 </span>
+                                                {studentFeeHint.extraChargesOutstanding > 0 && (
+                                                    <span className="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100">
+                                                        Extra / Fines: ₹{studentFeeHint.extraChargesOutstanding.toLocaleString('en-IN')}
+                                                    </span>
+                                                )}
                                             </div>
                                             {studentFeeHint.grandTotal > 0 && (
                                                 <button

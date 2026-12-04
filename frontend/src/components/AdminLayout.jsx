@@ -4,11 +4,13 @@ import {
     ClipboardList, Database, UserCheck, Calendar, ClipboardCheck,
     MessageSquare, Zap, Bus, Search, Bell, Plus, School,
     LayoutDashboard, CheckCircle, User, Settings, LogOut,
-    BookOpen, X, Edit3, Trophy, Menu, Percent, Wallet
+    BookOpen, X, Edit3, Trophy, Menu, Percent, Wallet, Receipt, Moon, Sun, GraduationCap
 } from 'lucide-react';
+import { getAdminDarkMode, setAdminDarkMode, applyAdminThemeToDom } from '../utils/adminTheme';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import API from '../api';
+import '../styles/adminDarkMode.css';
 
 const AdminShell = ({ onSupportClick, children }) => {
     const navigate = useNavigate();
@@ -23,6 +25,23 @@ const AdminShell = ({ onSupportClick, children }) => {
     const [searchResults, setSearchResults] = useState({ students: [], faculty: [], finance: [] });
     const [isSearching, setIsSearching] = useState(false);
     const [showLogoutModal, setShowLogoutModal] = useState(false);
+
+    // 🔥 ADMIN DARK MODE STATE 🔥
+    const [isDarkMode, setIsDarkMode] = useState(() => getAdminDarkMode());
+
+    useEffect(() => {
+        applyAdminThemeToDom(isDarkMode);
+        return () => {
+            // Admin layout se bahar nikalte hi (logout / role switch) dark class clean
+            document.documentElement.classList.remove('dark');
+        };
+    }, [isDarkMode]);
+
+    const handleToggleDarkMode = () => {
+        const next = !isDarkMode;
+        setIsDarkMode(next);
+        setAdminDarkMode(next);
+    };
 
     // Header Live Data
     const [activeSession, setActiveSession] = useState('Loading...');
@@ -137,11 +156,13 @@ const AdminShell = ({ onSupportClick, children }) => {
                 ] : [])
             ]
         },
-        {
+       {
             category: 'Finance & Fees',
             items: [
                 { id: 'admin-fees', title: 'Fees Details', route: '/admin/fees', icon: <Wallet size={18} /> },
                 { id: 'admin-concessions', title: 'Discounts & Scholarships', route: '/admin/concessions', icon: <Percent size={18} /> },
+                { id: 'admin-extra-charges', title: 'Extra Charges & Fines', route: '/admin/extra-charges', icon: <Receipt size={18} /> },
+                { id: 'admin-alumni-dues', title: 'Alumni Dues & TC', route: '/admin/alumni-dues', icon: <GraduationCap size={18} /> },
             ]
         },
         {
@@ -383,7 +404,7 @@ const AdminShell = ({ onSupportClick, children }) => {
     );
 
     return (
-        <div className="flex h-screen w-full bg-[#F4F7FB] dark:bg-[#0B1120] font-sans transition-colors duration-300 overflow-hidden">
+        <div className={`${isDarkMode ? 'admin-dark-shell' : ''} flex h-screen w-full bg-[#F4F7FB] dark:bg-[#0B1120] font-sans transition-colors duration-300 overflow-hidden`}>
 
             {/* 🔥 SCOPED SCROLLBAR + LEGACY FULL-SCREEN PAGE CONTAINMENT FIX 🔥 */}
             <style>{`
@@ -613,6 +634,34 @@ const AdminShell = ({ onSupportClick, children }) => {
                                 )}
                             </AnimatePresence>
                         </div>
+
+                        {/* 🔥 DARK / LIGHT MODE TOGGLE BUTTON 🔥 */}
+                        <motion.button
+                            whileTap={{ scale: 0.92 }}
+                            onClick={handleToggleDarkMode}
+                            title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                            className={`h-10 px-3 flex items-center justify-center gap-2 rounded-xl border transition-all ${
+                                isDarkMode
+                                    ? 'bg-amber-500/15 border-amber-400/30 text-amber-300 hover:bg-amber-500/25'
+                                    : 'bg-slate-100/90 border-slate-200/70 text-slate-600 hover:bg-slate-200/80 hover:text-[#42A5F5]'
+                            }`}
+                        >
+                            <AnimatePresence mode="wait" initial={false}>
+                                <motion.span
+                                    key={isDarkMode ? 'sun' : 'moon'}
+                                    initial={{ rotate: -90, opacity: 0, scale: 0.6 }}
+                                    animate={{ rotate: 0, opacity: 1, scale: 1 }}
+                                    exit={{ rotate: 90, opacity: 0, scale: 0.6 }}
+                                    transition={{ duration: 0.18 }}
+                                    className="flex items-center"
+                                >
+                                    {isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
+                                </motion.span>
+                            </AnimatePresence>
+                            <span className="hidden xl:inline text-[11px] font-black uppercase tracking-wider">
+                                {isDarkMode ? 'Light' : 'Dark'}
+                            </span>
+                        </motion.button>
 
                         {/* HEADPHONES SUPPORT BUTTON */}
                         <motion.button

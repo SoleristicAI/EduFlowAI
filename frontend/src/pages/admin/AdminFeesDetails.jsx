@@ -3,7 +3,7 @@ import {
     ArrowLeft, AlertTriangle, TrendingUp, Bus, BookOpen, Clock,
     Search, Send, CheckCircle, Layers, IndianRupee, RefreshCw,
     MessageCircle, ShieldCheck, X, Calendar, Zap, ChevronDown,
-    History, Lock
+    History, Lock, Receipt, Users
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -32,6 +32,12 @@ const AdminFeesDetails = () => {
 
     // Master Structure Selector
     const [selectedStructureClass, setSelectedStructureClass] = useState('');
+    // 🔥 READ-ONLY EXTRA CHARGES & FINES STATES 🔥
+    const [extraChargesData, setExtraChargesData] = useState({ stats: {}, batches: [] });
+    const [finesSearch, setFinesSearch] = useState('');
+    const [finesCategory, setFinesCategory] = useState('ALL');
+    const [finesViewMode, setFinesViewMode] = useState('student'); // 'student' | 'batch'
+    const [expandedFineBatchId, setExpandedFineBatchId] = useState(null);
 
     // Reminder Broadcast Modal
     const [showReminderModal, setShowReminderModal] = useState(false);
@@ -49,12 +55,18 @@ const AdminFeesDetails = () => {
     const fetchExecutiveData = async (sessionToLoad = selectedSession) => {
         try {
             setLoading(true);
-            const url = sessionToLoad
-                ? `/fees/admin/executive-overview?session=${encodeURIComponent(sessionToLoad)}`
-                : '/fees/admin/executive-overview';
+            const sessionQuery = sessionToLoad ? `?session=${encodeURIComponent(sessionToLoad)}` : '';
+            const url = `/fees/admin/executive-overview${sessionQuery}`;
+            const extraUrl = `/fees/extra-charges/list${sessionQuery}`;
 
-            const { data: res } = await API.get(url);
+            const [execRes, extraRes] = await Promise.all([
+                API.get(url),
+                API.get(extraUrl).catch(() => ({ data: { stats: {}, batches: [] } }))
+            ]);
+
+            const res = execRes.data;
             setData(res);
+            setExtraChargesData(extraRes.data || { stats: {}, batches: [] });
 
             if (!sessionToLoad && res.session) {
                 setSelectedSession(res.session);
@@ -93,6 +105,9 @@ const AdminFeesDetails = () => {
         setSeverityFilter('ALL');
         setSearchQuery('');
         setAuditFilter('ALL');
+        setFinesSearch('');
+        setFinesCategory('ALL');
+        setExpandedFineBatchId(null);
         fetchExecutiveData(session);
     };
 
@@ -129,6 +144,7 @@ const AdminFeesDetails = () => {
         const cleanPhone = student.phone.replace(/\D/g, '').slice(-10);
         const breakdown = [
             student.academicPending > 0 ? `Academic: ₹${student.academicPending.toLocaleString('en-IN')}` : null,
+            student.extraChargesPending > 0 ? `Fines/Extra: ₹${student.extraChargesPending.toLocaleString('en-IN')}` : null,
             student.transportPending > 0 ? `Transport: ₹${student.transportPending.toLocaleString('en-IN')}` : null
         ].filter(Boolean).join(' | ');
 
@@ -187,6 +203,66 @@ const AdminFeesDetails = () => {
         if (!data?.classHealth) return [];
         return data.classHealth.map(c => c.className);
     }, [data]);
+
+    // 🔥 READ-ONLY FINES: STUDENT-WISE FLATTENED LIST 🔥
+    const filteredFineRecords = useMemo(() => {
+        const batches = extraChargesData?.batches || [];
+        const flat = [];
+        batches.forEach(b => {
+            (b.students || []).forEach(stu => {
+                flat.push({
+                    chargeId: stu.chargeId,
+                    studentId: stu.studentId,
+                    studentName: stu.name,
+                    grade: stu.grade,
+                    enrollmentNo: stu.enrollmentNo,
+                    amount: stu.amount ?? b.amountPerStudent,
+                    title: b.title,
+                    category: b.category,
+                    reason: b.reason,
+                    appliedDate: b.appliedDate,
+                    addedByName: b.addedByName,
+                    addedByRole: b.addedByRole,
+                    targetLabel: b.targetLabel
+                });
+            });
+        });
+
+        const q = finesSearch.toLowerCase().trim();
+        return flat.filter(item => {
+            const matchCat = finesCategory === 'ALL' || item.category === finesCategory;
+            if (!q) return matchCat;
+            return matchCat && (
+                item.studentName?.toLowerCase().includes(q) ||
+                item.grade?.toLowerCase().includes(q) ||
+                item.enrollmentNo?.toLowerCase().includes(q) ||
+                item.title?.toLowerCase().includes(q) ||
+                item.reason?.toLowerCase().includes(q) ||
+                item.category?.toLowerCase().includes(q)
+            );
+        });
+    }, [extraChargesData, finesSearch, finesCategory]);
+
+    // 🔥 READ-ONLY FINES: BATCH-WISE LIST 🔥
+    const filteredFineBatches = useMemo(() => {
+        const batches = extraChargesData?.batches || [];
+        const q = finesSearch.toLowerCase().trim();
+        return batches.filter(b => {
+            const matchCat = finesCategory === 'ALL' || b.category === finesCategory;
+            if (!q) return matchCat;
+            const matchMeta =
+                b.title?.toLowerCase().includes(q) ||
+                b.reason?.toLowerCase().includes(q) ||
+                b.targetLabel?.toLowerCase().includes(q) ||
+                b.category?.toLowerCase().includes(q);
+            const matchStu = (b.students || []).some(s =>
+                s.name?.toLowerCase().includes(q) ||
+                s.grade?.toLowerCase().includes(q) ||
+                s.enrollmentNo?.toLowerCase().includes(q)
+            );
+            return matchCat && (matchMeta || matchStu);
+        });
+    }, [extraChargesData, finesSearch, finesCategory]);
 
     return (
         <div className="min-h-screen bg-[#F1F5F9] dark:bg-slate-950 text-slate-800 dark:text-slate-100 pb-28 font-sans italic overflow-x-hidden">
@@ -318,16 +394,16 @@ const AdminFeesDetails = () => {
                                                     key={session}
                                                     onClick={() => handleSessionChange(session)}
                                                     className={`px-3.5 py-2.5 rounded-xl cursor-pointer flex items-center justify-between text-xs font-black tracking-wider transition-all ${isSelected
-                                                            ? 'bg-[#42A5F5] text-white shadow-sm'
-                                                            : 'text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800'
+                                                        ? 'bg-[#42A5F5] text-white shadow-sm'
+                                                        : 'text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800'
                                                         }`}
                                                 >
                                                     <span>{session}</span>
                                                     <span className={`text-[9px] uppercase px-2 py-0.5 rounded-full ${isSelected
-                                                            ? 'bg-white/25 text-white'
-                                                            : isLive
-                                                                ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-                                                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                                        ? 'bg-white/25 text-white'
+                                                        : isLive
+                                                            ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                                                         }`}>
                                                         {isLive ? 'Current' : 'Archive'}
                                                     </span>
@@ -406,8 +482,8 @@ const AdminFeesDetails = () => {
                                 initial={{ opacity: 0, y: 15 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 className={`lg:col-span-5 text-white p-7 rounded-[2.5rem] shadow-xl relative overflow-hidden flex flex-col justify-between ${isArchivedSession
-                                        ? 'bg-gradient-to-br from-slate-700 via-slate-800 to-slate-900 shadow-slate-500/20'
-                                        : 'bg-gradient-to-br from-rose-500 via-rose-600 to-red-700 shadow-rose-500/20'
+                                    ? 'bg-gradient-to-br from-slate-700 via-slate-800 to-slate-900 shadow-slate-500/20'
+                                    : 'bg-gradient-to-br from-rose-500 via-rose-600 to-red-700 shadow-rose-500/20'
                                     }`}
                             >
                                 <div className="absolute -right-8 -top-8 opacity-10 pointer-events-none">
@@ -438,6 +514,13 @@ const AdminFeesDetails = () => {
                                         <div className="bg-white/15 backdrop-blur-sm px-3.5 py-2 rounded-xl text-xs font-bold">
                                             Transport Due: <span className="font-black">{formatMoney(overview.transportPending)}</span>
                                         </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setActiveTab('fines')}
+                                            className="bg-white/15 hover:bg-white/25 backdrop-blur-sm px-3.5 py-2 rounded-xl text-xs font-bold transition-all active:scale-95 cursor-pointer"
+                                        >
+                                            Fines & Extras: <span className="font-black">{formatMoney(overview.extraPending ?? extraChargesData?.stats?.totalAmountBilled)}</span>
+                                        </button>
                                     </div>
                                 </div>
 
@@ -561,7 +644,8 @@ const AdminFeesDetails = () => {
                                 { id: 'defaulters', label: 'Defaulters Radar', icon: AlertTriangle, count: overview.defaulterCount || 0 },
                                 { id: 'classes', label: 'Class Health', icon: Layers, count: data?.classHealth?.length || 0 },
                                 { id: 'audit', label: isArchivedSession ? 'Session Audit Log' : 'Live Audit Log', icon: Clock, count: data?.recentTransactions?.length || 0 },
-                                { id: 'structures', label: 'Fee Structures', icon: IndianRupee, count: data?.feeStructures?.length || 0 }
+                                { id: 'structures', label: 'Fee Structures', icon: IndianRupee, count: data?.feeStructures?.length || 0 },
+                                { id: 'fines', label: 'Fines & Extras', icon: Receipt, count: extraChargesData?.stats?.totalEntries || 0 }
                             ].map(tab => {
                                 const Icon = tab.icon;
                                 const isActive = activeTab === tab.id;
@@ -751,12 +835,12 @@ const AdminFeesDetails = () => {
                                                         <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1 not-italic">
                                                             Class {std.grade} • ID: {std.enrollmentNo}
                                                         </p>
-                                                        <div className="flex items-center gap-2 mt-2 text-[11px] font-black uppercase tracking-wider not-italic">
+                                                        <div className="flex items-center flex-wrap gap-2 mt-2 text-[11px] font-black uppercase tracking-wider not-italic">
                                                             {std.academicPending > 0 && (
                                                                 <span className="text-[#42A5F5]">Acd: {formatMoney(std.academicPending)}</span>
                                                             )}
-                                                            {std.academicPending > 0 && std.transportPending > 0 && (
-                                                                <span className="text-slate-300 dark:text-slate-700">|</span>
+                                                            {std.extraChargesPending > 0 && (
+                                                                <span className="text-indigo-500">Fines/Extra: {formatMoney(std.extraChargesPending)}</span>
                                                             )}
                                                             {std.transportPending > 0 && (
                                                                 <span className="text-emerald-500">Bus: {formatMoney(std.transportPending)}</span>
@@ -1047,6 +1131,295 @@ const AdminFeesDetails = () => {
                                             </div>
                                         )}
                                     </>
+                                )}
+                            </motion.div>
+                        )}
+
+                        {/* ========================================================== */}
+                        {/* TAB 5: EXTRA CHARGES & FINES VIEWER (READ-ONLY)            */}
+                        {/* ========================================================== */}
+                        {activeTab === 'fines' && (
+                            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5">
+
+                                {/* Compact KPI Strip */}
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 not-italic">
+                                    <div className="bg-white dark:bg-slate-900 p-5 rounded-[2rem] border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-4">
+                                        <div className="p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                                            <Receipt size={20} />
+                                        </div>
+                                        <div>
+                                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Extra Billed</p>
+                                            <p className="text-2xl font-black text-slate-800 dark:text-white">
+                                                {formatMoney(extraChargesData?.stats?.totalAmountBilled)}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="bg-white dark:bg-slate-900 p-5 rounded-[2rem] border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-4">
+                                        <div className="p-3.5 rounded-2xl bg-blue-50 dark:bg-blue-500/15 text-[#42A5F5]">
+                                            <Users size={20} />
+                                        </div>
+                                        <div>
+                                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Students Charged</p>
+                                            <p className="text-2xl font-black text-[#42A5F5]">
+                                                {extraChargesData?.stats?.affectedStudents || 0}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="bg-white dark:bg-slate-900 p-5 rounded-[2rem] border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-4">
+                                        <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/15 text-rose-500">
+                                            <AlertTriangle size={20} />
+                                        </div>
+                                        <div>
+                                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Fines Logged</p>
+                                            <p className="text-2xl font-black text-rose-500">
+                                                {extraChargesData?.stats?.totalFinesCount || 0}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Search + View Mode Switcher + Category Pills */}
+                                <div className="bg-white dark:bg-slate-900 p-4 rounded-[2rem] border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-3 not-italic">
+                                    <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+                                        <div className="relative flex-1">
+                                            <Search size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                                            <input
+                                                type="text"
+                                                value={finesSearch}
+                                                onChange={(e) => setFinesSearch(e.target.value)}
+                                                placeholder="Search student name, class, fine title, or reason..."
+                                                className="w-full pl-11 pr-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-700 dark:text-slate-200 outline-none focus:border-[#42A5F5]"
+                                            />
+                                        </div>
+
+                                        {/* View Toggle: Student-Wise vs Batch-Wise */}
+                                        <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl shrink-0">
+                                            <button
+                                                type="button"
+                                                onClick={() => setFinesViewMode('student')}
+                                                className={`px-4 py-2 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all ${finesViewMode === 'student'
+                                                        ? 'bg-[#42A5F5] text-white shadow-sm'
+                                                        : 'text-slate-500 dark:text-slate-400'
+                                                    }`}
+                                            >
+                                                Student-Wise
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setFinesViewMode('batch')}
+                                                className={`px-4 py-2 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all ${finesViewMode === 'batch'
+                                                        ? 'bg-[#42A5F5] text-white shadow-sm'
+                                                        : 'text-slate-500 dark:text-slate-400'
+                                                    }`}
+                                            >
+                                                Batch-Wise
+                                            </button>
+                                        </div>
+
+                                        <span className="hidden lg:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[10px] font-black uppercase tracking-wider shrink-0">
+                                            <ShieldCheck size={13} className="text-[#42A5F5]" /> Read-Only
+                                        </span>
+                                    </div>
+
+                                    {/* Category Filter Pills */}
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {[
+                                            'ALL',
+                                            'Fine / Penalty',
+                                            'ID Card',
+                                            'Assignment / Project',
+                                            'Trip / Event',
+                                            'Uniform / Books',
+                                            'Exam / Form',
+                                            'Miscellaneous'
+                                        ].map(cat => (
+                                            <button
+                                                key={cat}
+                                                type="button"
+                                                onClick={() => setFinesCategory(cat)}
+                                                className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${finesCategory === cat
+                                                        ? 'bg-slate-800 dark:bg-white text-white dark:text-slate-900'
+                                                        : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-blue-50 dark:hover:bg-slate-700'
+                                                    }`}
+                                            >
+                                                {cat === 'ALL' ? 'All Categories' : cat}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* VIEW 1: STUDENT-WISE LIST (Kis student par kis cheej ka fine hai) */}
+                                {finesViewMode === 'student' ? (
+                                    filteredFineRecords.length === 0 ? (
+                                        <div className="bg-white dark:bg-slate-900 p-16 rounded-[2.5rem] border border-dashed border-slate-200 dark:border-slate-800 text-center">
+                                            <CheckCircle size={42} className="mx-auto text-emerald-500 mb-3" />
+                                            <p className="text-lg font-black text-slate-700 dark:text-slate-200">No Fines or Extra Charges Found</p>
+                                            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1 not-italic">
+                                                No matching extra charge records for session {data?.session || ''}.
+                                            </p>
+                                        </div>
+                                    ) : (
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                            {filteredFineRecords.map((item) => {
+                                                const isFine = item.category === 'Fine / Penalty';
+                                                return (
+                                                    <div
+                                                        key={item.chargeId}
+                                                        className="bg-white dark:bg-slate-900 p-5 rounded-[2rem] border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-start justify-between gap-4 hover:border-[#42A5F5]/50 transition-all"
+                                                    >
+                                                        <div className="min-w-0 flex-1 space-y-1.5">
+                                                            <div className="flex items-center gap-2 flex-wrap">
+                                                                <h4 className="text-base font-black text-slate-800 dark:text-white capitalize truncate">
+                                                                    {item.studentName}
+                                                                </h4>
+                                                                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 not-italic">
+                                                                    Class {item.grade}
+                                                                </span>
+                                                            </div>
+
+                                                            <div className="flex items-center gap-2 flex-wrap not-italic">
+                                                                <span className="text-xs font-black text-[#42A5F5] capitalize">
+                                                                    {item.title}
+                                                                </span>
+                                                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${isFine
+                                                                        ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400'
+                                                                        : 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400'
+                                                                    }`}>
+                                                                    {item.category}
+                                                                </span>
+                                                            </div>
+
+                                                            {item.reason && (
+                                                                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 not-italic">
+                                                                    Reason: {item.reason}
+                                                                </p>
+                                                            )}
+
+                                                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider not-italic">
+                                                                ID: {item.enrollmentNo} • {new Date(item.appliedDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} • By {item.addedByName}
+                                                            </p>
+                                                        </div>
+
+                                                        <div className="text-right shrink-0 not-italic">
+                                                            <p className={`text-xl font-black ${isFine ? 'text-rose-500' : 'text-indigo-600 dark:text-indigo-400'}`}>
+                                                                {formatMoney(item.amount)}
+                                                            </p>
+                                                            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 mt-0.5">
+                                                                Added to Dues
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )
+                                ) : (
+                                    /* VIEW 2: BATCH-WISE GROUPED LIST (READ-ONLY) */
+                                    filteredFineBatches.length === 0 ? (
+                                        <div className="bg-white dark:bg-slate-900 p-16 rounded-[2.5rem] border border-dashed border-slate-200 dark:border-slate-800 text-center">
+                                            <CheckCircle size={42} className="mx-auto text-emerald-500 mb-3" />
+                                            <p className="text-lg font-black text-slate-700 dark:text-slate-200">No Charge Batches Found</p>
+                                        </div>
+                                    ) : (
+                                        <div className="space-y-4">
+                                            {filteredFineBatches.map((batch) => {
+                                                const isExpanded = expandedFineBatchId === batch.batchId;
+                                                const isFine = batch.category === 'Fine / Penalty';
+                                                return (
+                                                    <div
+                                                        key={batch.batchId}
+                                                        className="bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden"
+                                                    >
+                                                        <div className="p-5 md:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                                                            <div className="space-y-1.5 flex-1 min-w-0">
+                                                                <div className="flex items-center gap-2 flex-wrap">
+                                                                    <h4 className="text-base font-black text-slate-800 dark:text-white capitalize">
+                                                                        {batch.title}
+                                                                    </h4>
+                                                                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider not-italic ${isFine
+                                                                            ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400'
+                                                                            : 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400'
+                                                                        }`}>
+                                                                        {batch.category}
+                                                                    </span>
+                                                                    <span className="px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-black uppercase tracking-wider not-italic">
+                                                                        {batch.targetLabel || `${batch.students.length} Student(s)`}
+                                                                    </span>
+                                                                </div>
+
+                                                                {batch.reason && (
+                                                                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 not-italic">
+                                                                        Reason: {batch.reason}
+                                                                    </p>
+                                                                )}
+
+                                                                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider not-italic">
+                                                                    {new Date(batch.appliedDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} • Added by {batch.addedByName} ({batch.addedByRole})
+                                                                </p>
+                                                            </div>
+
+                                                            <div className="flex items-center gap-3 shrink-0 not-italic">
+                                                                <div className="text-right pr-1">
+                                                                    <p className="text-lg font-black text-[#42A5F5]">
+                                                                        {formatMoney(batch.amountPerStudent)}
+                                                                        <span className="text-[10px] font-bold text-slate-400"> / student</span>
+                                                                    </p>
+                                                                    {batch.students.length > 1 && (
+                                                                        <p className="text-[10px] font-black text-slate-400 uppercase">
+                                                                            Total: {formatMoney(batch.totalBatchAmount)}
+                                                                        </p>
+                                                                    )}
+                                                                </div>
+
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setExpandedFineBatchId(isExpanded ? null : batch.batchId)}
+                                                                    className="px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 hover:text-[#42A5F5] text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all"
+                                                                >
+                                                                    <span>Students ({batch.students.length})</span>
+                                                                    <ChevronDown size={14} className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+                                                                </button>
+                                                            </div>
+                                                        </div>
+
+                                                        <AnimatePresence>
+                                                            {isExpanded && (
+                                                                <motion.div
+                                                                    initial={{ height: 0, opacity: 0 }}
+                                                                    animate={{ height: 'auto', opacity: 1 }}
+                                                                    exit={{ height: 0, opacity: 0 }}
+                                                                    className="overflow-hidden border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 not-italic"
+                                                                >
+                                                                    <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto">
+                                                                        {batch.students.map((stu) => (
+                                                                            <div
+                                                                                key={stu.chargeId}
+                                                                                className="p-3 px-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2"
+                                                                            >
+                                                                                <div className="min-w-0">
+                                                                                    <p className="text-xs font-black text-slate-800 dark:text-white capitalize truncate">
+                                                                                        {stu.name}
+                                                                                    </p>
+                                                                                    <p className="text-[10px] font-bold text-slate-400 uppercase">
+                                                                                        Class {stu.grade} • {stu.enrollmentNo}
+                                                                                    </p>
+                                                                                </div>
+                                                                                <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 shrink-0">
+                                                                                    {formatMoney(stu.amount)}
+                                                                                </span>
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                </motion.div>
+                                                            )}
+                                                        </AnimatePresence>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )
                                 )}
                             </motion.div>
                         )}

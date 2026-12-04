@@ -4,6 +4,7 @@ const FeeStructure = require('../models/FeeStructure');
 const Fee = require('../models/Fee');
 const FeeSessionArchive = require('../models/FeeSessionArchive');
 const { applyConcession, getSchoolConcessionMap } = require('./concessionHelper');
+const { getSchoolExtraChargeMap } = require('./extraChargeHelper');
 
 // Helper: Extract monthly & one-time rates
 const extractRates = (structure) => {
@@ -86,7 +87,7 @@ const compileExecutiveOverview = async (schoolId, requestedSession = null) => {
         ? { schoolId, role: 'student' } // Past session mein graduated/alumni students bhi check honge
         : { schoolId, role: 'student', status: { $nin: ['Left', 'Alumni'] } };
 
-   const [students, allStructures, allVerifiedPayments, concessionMap] = await Promise.all([
+  const [students, allStructures, allVerifiedPayments, concessionMap, extraChargeMap] = await Promise.all([
         User.find(studentQuery).select(
             'name avatar grade enrollmentNo phone createdAt transportStop transportStartDate transportRoute academicHistory status'
         ),
@@ -94,7 +95,8 @@ const compileExecutiveOverview = async (schoolId, requestedSession = null) => {
         Fee.find({ schoolId, status: 'Verified' })
             .populate('student', 'name grade enrollmentNo')
             .sort({ date: -1 }),
-        getSchoolConcessionMap(schoolId, targetSession)
+        getSchoolConcessionMap(schoolId, targetSession),
+        getSchoolExtraChargeMap(schoolId, targetSession)
     ]);
 
     const isLegacySessionActive = !isPastSession && targetSession !== '2026-2027';
@@ -164,6 +166,7 @@ const compileExecutiveOverview = async (schoolId, requestedSession = null) => {
     const defaulters = [];
     const classHealthMap = {};
     let totalAcademicPending = 0;
+    let totalExtraPending = 0;
     let totalTransportPending = 0;
     let totalSchoolExpected = 0;
     let activeStudentCount = 0;
@@ -202,6 +205,8 @@ const compileExecutiveOverview = async (schoolId, requestedSession = null) => {
         const stuConcession = concessionMap[stuId] || null;
         const monthlyUnit = applyConcession(baseMonthlyUnit, stuConcession?.monthlyAcademic).final;
         const oneTimeFixed = applyConcession(baseOneTimeFixed, stuConcession?.oneTimeAcademic).final;
+        const extraChargesTotal = extraChargeMap[stuId] || 0;
+        const effectiveOneTimeAndExtra = oneTimeFixed + extraChargesTotal;
 
         // --- A. ACADEMIC TIMELINE (createdAt) ---
         let effectiveStartDate = joinDate;
@@ -333,11 +338,17 @@ const compileExecutiveOverview = async (schoolId, requestedSession = null) => {
         }
 
         // --- C. SPLIT PAYMENTS & OUTSTANDING ---
-        const academicExpectedTotal = (monthlyUnit * academicMonthsElapsed) + oneTimeFixed + academicCarryDues;
+        const targetMonthlyAcd = (monthlyUnit * academicMonthsElapsed) + academicCarryDues;
+        const academicExpectedTotal = targetMonthlyAcd + effectiveOneTimeAndExtra;
         const combinedAcdPaid = paidAcademic + academicCarryAdvance;
+
         const remOneTime = Math.max(0, oneTimeFixed - combinedAcdPaid);
-        const surplusAcd = Math.max(0, combinedAcdPaid - oneTimeFixed);
-        const academicMonthlyPending = Math.max(0, ((monthlyUnit * academicMonthsElapsed) + academicCarryDues) - surplusAcd);
+        const surplusAfterOneTime = Math.max(0, combinedAcdPaid - oneTimeFixed);
+
+        const academicMonthlyPending = Math.max(0, targetMonthlyAcd - surplusAfterOneTime);
+        const surplusAfterMonthly = Math.max(0, surplusAfterOneTime - targetMonthlyAcd);
+
+        const extraChargesPending = Math.max(0, extraChargesTotal - surplusAfterMonthly);
         const academicPending = academicMonthlyPending + remOneTime;
 
         const transportExpectedTotal = (transportMonthly * finalTransportMonths) + transportCarryDues;
@@ -348,11 +359,12 @@ const compileExecutiveOverview = async (schoolId, requestedSession = null) => {
             transportPending = Math.max(0, transportCarryDues - paidTransport);
         }
 
-        const totalPending = academicPending + transportPending;
+        const totalPending = academicPending + extraChargesPending + transportPending;
         const studentExpected = academicExpectedTotal + transportExpectedTotal;
         const studentCollected = paidAcademic + paidTransport;
 
         totalAcademicPending += academicPending;
+        totalExtraPending += extraChargesPending;
         totalTransportPending += transportPending;
         totalSchoolExpected += studentExpected;
 
@@ -398,6 +410,7 @@ const compileExecutiveOverview = async (schoolId, requestedSession = null) => {
                 academicPending,
                 academicMonthlyPending,
                 oneTimePending: remOneTime,
+                extraChargesPending,
                 transportPending,
                 totalPending,
                 pendingMonths: exactPendingMonths,
@@ -451,7 +464,7 @@ const compileExecutiveOverview = async (schoolId, requestedSession = null) => {
         .sort((a, b) => getGradeOrder(a.className) - getGradeOrder(b.className));
 
     const totalCollected = academicCollected + transportCollected;
-    const totalPending = totalAcademicPending + totalTransportPending;
+    const totalPending = totalAcademicPending + totalExtraPending + totalTransportPending;
 
     return {
         session: targetSession,
@@ -461,13 +474,14 @@ const compileExecutiveOverview = async (schoolId, requestedSession = null) => {
         isFrozenArchive: false,
         archivedAt: null,
         schoolName: schoolData?.schoolName || 'School Administration',
-        overview: {
+       overview: {
             totalExpected: totalSchoolExpected,
             totalCollected,
             totalPending,
             academicCollected,
             transportCollected,
             academicPending: totalAcademicPending,
+            extraPending: totalExtraPending,
             transportPending: totalTransportPending,
             todayCollection,
             defaulterCount: defaulters.length,

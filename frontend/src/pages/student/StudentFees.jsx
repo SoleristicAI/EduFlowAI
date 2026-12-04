@@ -299,6 +299,30 @@ const StudentFees = () => {
                         </p>
                     </div>
 
+                    {/* 🔥 EXTRA CHARGES & FINES STATUS BOX (SHOWS ONLY IF APPLIED) 🔥 */}
+                    {((summary?.extraChargesOutstanding ?? 0) > 0 || (summary?.extraChargesList?.length ?? 0) > 0) && (
+                        <div className="bg-white p-8 rounded-[3rem] border-2 border-indigo-100 shadow-lg relative overflow-hidden">
+                            <div className="flex justify-between items-start mb-4">
+                                <div>
+                                    <p className="text-[18px] font-black text-indigo-400 uppercase tracking-widest italic">
+                                        Extra Charges & Fines
+                                    </p>
+                                    <h2 className={`text-5xl font-black tracking-tighter mt-1 ${(summary?.extraChargesOutstanding ?? 0) > 0 ? 'text-indigo-600' : 'text-emerald-500'}`}>
+                                        ₹{(summary?.extraChargesOutstanding ?? 0).toLocaleString()}
+                                    </h2>
+                                </div>
+                                <div className={`p-4 rounded-2xl ${(summary?.extraChargesOutstanding ?? 0) > 0 ? 'bg-indigo-50 text-indigo-600' : 'bg-emerald-50 text-emerald-500'}`}>
+                                    <AlertCircle size={28} />
+                                </div>
+                            </div>
+                            <p className="text-[14px] font-bold text-slate-600 italic">
+                                {(summary?.extraChargesOutstanding ?? 0) > 0
+                                    ? "Includes ID card, assignments, events, or fines added to your account (included in total payable)."
+                                    : "All extra charges & fines have been settled."}
+                            </p>
+                        </div>
+                    )}
+
                     {/* Advance Credit (Only shows if balance is negative) */}
                     {(summary?.advanceBalance ?? 0) > 0 && (
                         <div className="bg-emerald-500 p-6 rounded-[2.5rem] text-white flex justify-between items-center shadow-xl">
@@ -444,6 +468,67 @@ const StudentFees = () => {
                             </div>
                         )) : <p className="text-slate-400 font-bold italic">No one-time charges</p>}
                     </div>
+
+                    {/* 🔥 ITEMIZED EXTRA CHARGES & FINES BREAKDOWN (WITH REASONS) 🔥 */}
+                {summary?.extraChargesList && summary.extraChargesList.length > 0 && (
+                    <div className="bg-white p-8 rounded-[2.5rem] border border-indigo-100 shadow-sm mt-6">
+                        <div className="flex items-center justify-between gap-3 mb-6">
+                            <div className="flex items-center gap-3">
+                                <div className="p-3 bg-indigo-50 rounded-2xl text-indigo-600">
+                                    <AlertCircle size={20} />
+                                </div>
+                                <div>
+                                    <h3 className="text-[19px] font-black text-slate-700 uppercase italic leading-tight">
+                                        Extra Charges & Fines Details
+                                    </h3>
+                                    <p className="text-[12px] font-bold text-slate-400 not-italic">
+                                        Added to your session fee balance
+                                    </p>
+                                </div>
+                            </div>
+                            <span className="px-4 py-1.5 rounded-full bg-indigo-50 text-indigo-600 text-xs font-black not-italic">
+                                Total: ₹{(summary.extraChargesTotal || 0).toLocaleString()}
+                            </span>
+                        </div>
+
+                        <div className="space-y-3">
+                            {summary.extraChargesList.map((item) => (
+                                <div
+                                    key={item._id}
+                                    className="p-5 rounded-3xl bg-slate-50 border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                >
+                                    <div className="space-y-1">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <span className="text-[16px] font-black text-slate-800 capitalize">
+                                                {item.title}
+                                            </span>
+                                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase not-italic ${
+                                                item.category === 'Fine / Penalty'
+                                                    ? 'bg-rose-100 text-rose-600'
+                                                    : 'bg-indigo-100 text-indigo-600'
+                                            }`}>
+                                                {item.category}
+                                            </span>
+                                        </div>
+                                        {item.reason && (
+                                            <p className="text-[13px] font-semibold text-slate-500 not-italic">
+                                                Reason: {item.reason}
+                                            </p>
+                                        )}
+                                        <p className="text-[11px] font-bold text-slate-400 uppercase not-italic">
+                                            Date: {new Date(item.appliedDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                        </p>
+                                    </div>
+                                    <div className="text-left sm:text-right shrink-0">
+                                        <p className="text-[20px] font-black text-indigo-600">
+                                            + ₹{(item.amount || 0).toLocaleString()}
+                                        </p>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
                 </div>
 
                 {/* Spacer for better layout */}

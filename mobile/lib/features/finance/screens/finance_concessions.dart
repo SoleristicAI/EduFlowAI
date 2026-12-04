@@ -533,143 +533,149 @@ class _FinanceConcessionsState extends ConsumerState<FinanceConcessions> {
         color: bgColor,
         child: Scaffold(
           backgroundColor: Colors.transparent,
-          body: Column(
-            children: [
-              // ==================== FIXED CURVED BLUE HEADER ====================
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.only(
-                  top: 56,
-                  bottom: 26,
-                  left: 20,
-                  right: 20,
-                ),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: isDarkMode
-                        ? [
-                            const Color(0xFF1E3A8A),
-                            const Color(0xFF3B82F6),
-                          ]
-                        : [
-                            const Color(0xFF64B5F6),
-                            const Color(0xFF42A5F5),
-                          ],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                  ),
-                  borderRadius: const BorderRadius.vertical(
-                    bottom: Radius.circular(36),
-                  ),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Colors.black12,
-                      blurRadius: 15,
-                      offset: Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    GestureDetector(
-                      onTap: () {
-                        if (context.canPop()) {
-                          context.pop();
-                        } else {
-                          context.go('/finance/dashboard');
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(11),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.3),
-                          ),
-                        ),
-                        child: const Icon(
-                          Icons.arrow_back,
-                          color: Colors.white,
-                          size: 22,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          const Text(
-                            "Concessions",
-                            style: TextStyle(
-                              fontSize: 25,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                              fontStyle: FontStyle.italic,
-                              letterSpacing: -0.5,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            "DISCOUNTS & SCHOLARSHIPS • ${session.isEmpty ? 'LIVE' : session}",
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white.withValues(alpha: 0.88),
-                              letterSpacing: 1.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: isRefreshing
-                          ? null
-                          : () => _fetchConcessionsList(hideLoader: true),
-                      child: Container(
-                        padding: const EdgeInsets.all(11),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.3),
-                          ),
-                        ),
-                        child: isRefreshing
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2.2,
-                                ),
-                              )
-                            : const Icon(
-                                Icons.refresh_rounded,
-                                color: Colors.white,
-                                size: 22,
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
+          body: RefreshIndicator(
+            color: const Color(0xFF42A5F5),
+            backgroundColor: cardColor,
+            onRefresh: () => _fetchConcessionsList(hideLoader: true),
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: ClampingScrollPhysics(),
               ),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Column(
+                    children: [
+                      // ==================== CURVED BLUE HEADER ====================
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.only(
+                          top: 56,
+                          bottom: 72,
+                          left: 20,
+                          right: 20,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: isDarkMode
+                                ? [
+                                    const Color(0xFF1E3A8A),
+                                    const Color(0xFF3B82F6),
+                                  ]
+                                : [
+                                    const Color(0xFF64B5F6),
+                                    const Color(0xFF42A5F5),
+                                  ],
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                          ),
+                          borderRadius: const BorderRadius.vertical(
+                            bottom: Radius.circular(48),
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black12,
+                              blurRadius: 15,
+                              offset: Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            GestureDetector(
+                              onTap: () {
+                                if (context.canPop()) {
+                                  context.pop();
+                                } else {
+                                  context.go('/finance/dashboard');
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.3),
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.arrow_back,
+                                  color: Colors.white,
+                                  size: 22,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  const Text(
+                                    "Concessions",
+                                    style: TextStyle(
+                                      fontSize: 25,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white,
+                                      fontStyle: FontStyle.italic,
+                                      letterSpacing: -0.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    "DISCOUNTS & SCHOLARSHIPS • ${session.isEmpty ? 'LIVE' : session}",
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w900,
+                                      color:
+                                          Colors.white.withValues(alpha: 0.88),
+                                      letterSpacing: 1.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: isRefreshing
+                                  ? null
+                                  : () =>
+                                      _fetchConcessionsList(hideLoader: true),
+                              child: Container(
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.3),
+                                  ),
+                                ),
+                                child: isRefreshing
+                                    ? const SizedBox(
+                                        width: 22,
+                                        height: 22,
+                                        child: CircularProgressIndicator(
+                                          color: Colors.white,
+                                          strokeWidth: 2.2,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.refresh_rounded,
+                                        color: Colors.white,
+                                        size: 22,
+                                      ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ).animate().slideY(begin: -0.15, duration: 400.ms),
 
-              // ==================== SCROLLABLE & REFRESHABLE BODY ====================
-              Expanded(
-                child: RefreshIndicator(
-                  color: const Color(0xFF42A5F5),
-                  backgroundColor: cardColor,
-                  onRefresh: () => _fetchConcessionsList(hideLoader: true),
-                  child: SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(
-                      parent: ClampingScrollPhysics(),
-                    ),
-                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 50),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                      // ==================== BODY CONTENT (OVERLAPPING HEADER) ====================
+                      Transform.translate(
+                        offset: const Offset(0, -38),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               // 1. 2x2 KPI SUMMARY GRID
                               GridView.count(
                                 padding: EdgeInsets.zero,
@@ -931,12 +937,16 @@ class _FinanceConcessionsState extends ConsumerState<FinanceConcessions> {
                                   );
                                 }),
 
-                              ],
-                    ),
+                              const SizedBox(height: 50),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

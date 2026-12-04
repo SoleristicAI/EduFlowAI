@@ -50,7 +50,7 @@ const StudentLedger = () => {
     );
 
     // StudentLedger.jsx mein ye variables update kar
-    const finalRemaining = (audit?.monthlyOutstanding ?? 0) + (audit?.oneTimeOutstanding ?? 0);
+    const finalRemaining = (audit?.monthlyOutstanding ?? 0) + (audit?.oneTimeOutstanding ?? 0) + (audit?.extraChargesOutstanding ?? 0);
     const isFeesDone = finalRemaining <= 0;
     const statusText = isFeesDone ? "Completed" : "Payment required";
     const structureTotal = audit?.totalExpected || 0;
@@ -168,6 +168,30 @@ const StudentLedger = () => {
                         </p>
                     </div>
 
+                    {/* Box 3: Extra Charges & Fines */}
+                    {((audit?.extraChargesOutstanding ?? 0) > 0 || (audit?.extraChargesList?.length ?? 0) > 0) && (
+                        <div className="bg-white p-8 rounded-[3rem] border border-indigo-200 shadow-lg relative overflow-hidden">
+                            <div className="flex justify-between items-start mb-4">
+                                <div>
+                                    <p className="text-[18px] font-black text-indigo-400 uppercase tracking-widest italic">
+                                        Extra Charges & Fines
+                                    </p>
+                                    <h2 className={`text-5xl font-black tracking-tighter mt-1 ${(audit?.extraChargesOutstanding ?? 0) > 0 ? 'text-indigo-600' : 'text-emerald-500'}`}>
+                                        ₹{(audit?.extraChargesOutstanding ?? 0).toLocaleString()}
+                                    </h2>
+                                </div>
+                                <div className={`p-4 rounded-2xl ${(audit?.extraChargesOutstanding ?? 0) > 0 ? 'bg-indigo-50 text-indigo-600' : 'bg-emerald-50 text-emerald-500'}`}>
+                                    <AlertCircle size={28} />
+                                </div>
+                            </div>
+                            <p className="text-[14px] font-bold text-slate-600 italic">
+                                {(audit?.extraChargesOutstanding ?? 0) > 0
+                                    ? "Pending ID card, assignment, event, or disciplinary fine charges."
+                                    : "All extra charges & fines settled."}
+                            </p>
+                        </div>
+                    )}
+
                     {/* Advance Credit (Only shows if there is surplus) */}
                     {(audit?.advanceBalance ?? 0) > 0 && (
                         <div className="bg-emerald-500 p-8 rounded-[3rem] text-white shadow-xl flex justify-between items-center">
@@ -217,6 +241,32 @@ const StudentLedger = () => {
                     </div>
                 </button>
             </div>
+
+            <div className="mb-6">
+                <button
+                    onClick={() => navigate(`/finance/extra-charges?studentId=${id}`)}
+                    className="w-full p-5 rounded-[2.5rem] bg-white border border-[#DDE3EA] hover:border-indigo-400 shadow-sm flex items-center justify-between group transition-all active:scale-[0.98]"
+                >
+                    <div className="flex items-center gap-4">
+                        <div className="p-4 rounded-2xl bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white transition-colors">
+                            <AlertCircle size={22} />
+                        </div>
+                        <div className="text-left">
+                            <h3 className="text-[16px] font-black text-slate-800 uppercase italic leading-tight">
+                                Add Extra Charge / Fine
+                            </h3>
+                            <p className="text-[12px] font-bold text-slate-500 not-italic mt-0.5">
+                                {(audit?.extraChargesList?.length ?? 0) > 0
+                                    ? `${audit.extraChargesList.length} charge(s) active (₹${(audit.extraChargesTotal || 0).toLocaleString()}) • Tap to add or waive`
+                                    : 'Add ID card fee, fine with reason, or project charge to this student'}
+                            </p>
+                        </div>
+                    </div>
+                    <div className="p-3 bg-slate-50 text-slate-500 rounded-xl group-hover:text-indigo-600 transition-colors">
+                        <ChevronRight size={20} />
+                    </div>
+                </button>
+            </div>
             
             <div className="mb-10">
                 <button
@@ -261,6 +311,44 @@ const StudentLedger = () => {
                     ))}
                 </div>
             </div>
+
+            {/* 🔥 EXTRA CHARGES & FINES BREAKDOWN IN LEDGER 🔥 */}
+            {audit?.extraChargesList && audit.extraChargesList.length > 0 && (
+                <div className="bg-white p-8 rounded-[2.5rem] border border-indigo-100 shadow-sm mb-10">
+                    <div className="flex items-center justify-between mb-6">
+                        <h3 className="text-[16px] font-black text-indigo-600 uppercase italic">
+                            Applied Extra Charges & Fines
+                        </h3>
+                        <span className="px-3.5 py-1 rounded-full bg-indigo-50 text-indigo-600 text-xs font-black not-italic">
+                            Total: ₹{(audit.extraChargesTotal || 0).toLocaleString()}
+                        </span>
+                    </div>
+                    <div className="space-y-3">
+                        {audit.extraChargesList.map((item) => (
+                            <div key={item._id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-4 border-b border-slate-100 last:border-none">
+                                <div>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="text-[15px] font-black text-slate-800 capitalize">{item.title}</span>
+                                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-black uppercase not-italic">
+                                            {item.category}
+                                        </span>
+                                    </div>
+                                    {item.reason && (
+                                        <p className="text-[12px] font-semibold text-slate-500 not-italic mt-0.5">
+                                            Reason: {item.reason}
+                                        </p>
+                                    )}
+                                    <p className="text-[11px] font-bold text-slate-400 not-italic mt-0.5">
+                                        {new Date(item.appliedDate).toLocaleDateString('en-GB')} • By {item.addedByName}
+                                    </p>
+                                </div>
+                                <span className="text-[16px] font-black text-indigo-600">+ ₹{(item.amount || 0).toLocaleString()}</span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+            
             {/* LEDGER ENTRIES */}
             <div className="space-y-6 mt-12">
                 <div className="flex items-center gap-3 ml-4 mb-6">

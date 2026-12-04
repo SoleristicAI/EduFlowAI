@@ -33,6 +33,16 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
     'totalMonthlyWaived': 0,
   };
 
+  Map<String, dynamic> extraChargesSummary = {
+    'totalAmountBilled': 0,
+    'affectedStudents': 0,
+  };
+
+  Map<String, dynamic> alumniSummary = {
+    'pendingCount': 0,
+    'totalPendingAmount': 0,
+  };
+
   bool showAllSlips = false;
   Map<String, dynamic>? newPaymentAlert;
 
@@ -138,10 +148,41 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
           }
         } catch (_) {}
 
+        // Fetch live Extra Charges & Fines summary safely
+        Map<String, dynamic> nextExtraSummary = extraChargesSummary;
+        try {
+          final extraRes = await ApiClient.dio.get(
+            '/fees/extra-charges/list${sessionParam != null ? "?session=$sessionParam" : ""}',
+          );
+          if (extraRes.data?['stats'] != null) {
+            nextExtraSummary = {
+              'totalAmountBilled':
+                  extraRes.data['stats']['totalAmountBilled'] ?? 0,
+              'affectedStudents':
+                  extraRes.data['stats']['affectedStudents'] ?? 0,
+            };
+          }
+        } catch (_) {}
+
+        // Fetch live Alumni Pending Dues summary safely
+        Map<String, dynamic> nextAlumniSummary = alumniSummary;
+        try {
+          final alumniRes = await ApiClient.dio.get('/fees/alumni/list');
+          if (alumniRes.data?['stats'] != null) {
+            nextAlumniSummary = {
+              'pendingCount': alumniRes.data['stats']['pendingCount'] ?? 0,
+              'totalPendingAmount':
+                  alumniRes.data['stats']['totalPendingAmount'] ?? 0,
+            };
+          }
+        } catch (_) {}
+
         if (mounted) {
           setState(() {
             stats = data;
             concessionSummary = nextConcessionSummary;
+            extraChargesSummary = nextExtraSummary;
+            alumniSummary = nextAlumniSummary;
             isLoading = false;
           });
         }
@@ -199,6 +240,22 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
     final bool showConcessionBanner = query.isEmpty ||
         'discounts & scholarships concessions custom fee'
             .contains(query);
+    final num totalExtraBilled =
+        (extraChargesSummary['totalAmountBilled'] ?? 0) as num;
+    final int extraAffectedStudents =
+        ((extraChargesSummary['affectedStudents'] ?? 0) as num).toInt();
+
+    final bool showExtraChargesBanner = query.isEmpty ||
+        'extra charges & fines id card penalty ad-hoc fine'
+            .contains(query);
+
+    final int alumniPendingCount =
+        ((alumniSummary['pendingCount'] ?? 0) as num).toInt();
+    final num alumniPendingAmount =
+        (alumniSummary['totalPendingAmount'] ?? 0) as num;
+
+    final bool showAlumniBanner = query.isEmpty ||
+        'alumni dues tc clearance passed out graduate pending'.contains(query);
 
     final List<Map<String, dynamic>> statCards = [
       {
@@ -716,6 +773,205 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                             ),
                           ),
                         ).animate().fadeIn(delay: 80.ms).slideY(begin: 0.08),
+                        const SizedBox(height: 18),
+                      ],
+
+                      // ======================================================
+                      // 2B. FEATURED EXTRA CHARGES & FINES CARD
+                      // ======================================================
+                      if (showExtraChargesBanner) ...[
+                        GestureDetector(
+                          onTap: () =>
+                              _navigateAndRefresh('/finance/extra-charges'),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: isDarkMode
+                                  ? const Color(0xFF312E81)
+                                      .withValues(alpha: 0.4)
+                                  : const Color(0xFFEEF2FF),
+                              borderRadius: BorderRadius.circular(28),
+                              border: Border.all(
+                                color: isDarkMode
+                                    ? const Color(0xFF6366F1)
+                                    : const Color(0xFFC7D2FE),
+                                width: 1.5,
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Colors.black12,
+                                  blurRadius: 10,
+                                  offset: Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF6366F1),
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                  child: const Icon(
+                                    Icons.receipt_long_rounded,
+                                    color: Colors.white,
+                                    size: 24,
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        "EXTRA CHARGES & FINES",
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w900,
+                                          color: isDarkMode
+                                              ? Colors.white
+                                              : const Color(0xFF312E81),
+                                          fontStyle: FontStyle.italic,
+                                          letterSpacing: 0.6,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        extraAffectedStudents > 0
+                                            ? "$extraAffectedStudents students • ₹${NumberFormat('#,##0').format(totalExtraBilled)} billed"
+                                            : "Add ID card fees, fines or class project charges",
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: isDarkMode
+                                              ? Colors.white70
+                                              : const Color(0xFF4338CA),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: isDarkMode
+                                        ? Colors.white.withValues(alpha: 0.1)
+                                        : Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: const Icon(
+                                    Icons.arrow_forward_rounded,
+                                    color: Color(0xFF6366F1),
+                                    size: 18,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ).animate().fadeIn(delay: 110.ms).slideY(begin: 0.08),
+                        const SizedBox(height: 18),
+                      ],
+
+                      // ======================================================
+                      // 2C. FEATURED ALUMNI DUES & TC CLEARANCE CARD
+                      // ======================================================
+                      if (showAlumniBanner) ...[
+                        GestureDetector(
+                          onTap: () =>
+                              _navigateAndRefresh('/finance/alumni-dues'),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: isDarkMode
+                                  ? const Color(0xFF4C0519)
+                                      .withValues(alpha: 0.45)
+                                  : const Color(0xFFFFF1F2),
+                              borderRadius: BorderRadius.circular(28),
+                              border: Border.all(
+                                color: isDarkMode
+                                    ? const Color(0xFFF43F5E)
+                                        .withValues(alpha: 0.65)
+                                    : const Color(0xFFFECDD3),
+                                width: 1.5,
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Colors.black12,
+                                  blurRadius: 10,
+                                  offset: Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF43F5E),
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                  child: const Icon(
+                                    Icons.school_rounded,
+                                    color: Colors.white,
+                                    size: 24,
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        "ALUMNI DUES & TC HUB",
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w900,
+                                          color: isDarkMode
+                                              ? Colors.white
+                                              : const Color(0xFF881337),
+                                          fontStyle: FontStyle.italic,
+                                          letterSpacing: 0.6,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        alumniPendingCount > 0
+                                            ? "$alumniPendingCount TC holds • ₹${NumberFormat('#,##0').format(alumniPendingAmount)} pending"
+                                            : "Recover passed-out dues & verify TC clearance",
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: isDarkMode
+                                              ? Colors.white70
+                                              : const Color(0xFFBE123C),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: isDarkMode
+                                        ? Colors.white.withValues(alpha: 0.1)
+                                        : Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: const Icon(
+                                    Icons.arrow_forward_rounded,
+                                    color: Color(0xFFF43F5E),
+                                    size: 18,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ).animate().fadeIn(delay: 130.ms).slideY(begin: 0.08),
                         const SizedBox(height: 18),
                       ],
 

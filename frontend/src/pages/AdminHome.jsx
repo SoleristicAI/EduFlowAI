@@ -4,20 +4,60 @@ import {
     ClipboardList, Database, UserCheck, Calendar, ClipboardCheck,
     MessageSquare, Zap, Bus, Search, Bell, Moon, Sun, Plus, School,
     LayoutDashboard, CheckCircle, User, Settings, LogOut, Image as ImageIcon,
-    BookOpen, ArrowUpRight, X, Sparkles, Edit3, Wallet, Clock, ChevronLeft, ChevronRight, Phone, Mail, Trophy
+    BookOpen, ArrowUpRight, X, Sparkles, Edit3, Wallet, Clock, ChevronLeft, ChevronRight, Phone, Mail, Trophy, RefreshCw
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import API from '../api';
+import { getAdminDarkMode, ADMIN_THEME_EVENT } from '../utils/adminTheme';
 import Toast from '../components/Toast';
+
+// 🔥 IN-MEMORY DASHBOARD CACHE (Module switch par reset nahi hoga; F5 / Refresh / New Login par fresh load hoga) 🔥
+const getCurrentAdminKey = () => {
+    try {
+        const u = JSON.parse(localStorage.getItem('user')) || {};
+        return `${u._id || 'anon'}_${u.schoolId || ''}`;
+    } catch {
+        return 'anon';
+    }
+};
+
+const createEmptyDashboardCache = () => ({
+    loaded: false,
+    userKey: null,
+    activeSession: 'Loading...',
+    liveStats: { students: 0, teachers: 0, staff: 0 },
+    schoolLogoImg: null,
+    hasLogo: null,
+    chartData: { totalCollected: 0, totalCombined: 0, totalPending: 0, defaulterCount: 0, monthly: [], daily: [] },
+    upcomingEvents: [],
+    attendancePulse: {
+        attendancePercentage: 0,
+        presentCount: 0,
+        absentCount: 0,
+        onLeaveCount: 0,
+        markedClassesCount: 0,
+        totalClasses: 0,
+        unmarkedClasses: [],
+        pendingLeavesCount: 0,
+        lowAttendanceCount: 0
+    },
+    academicPulse: {
+        overview: { schoolAverage: 0, passRate: 0, totalPublishedExams: 0, needsAttentionCount: 0, topClass: null },
+        schoolToppers: [],
+        classAnalytics: []
+    }
+});
+
+let adminDashboardCache = createEmptyDashboardCache();
 
 const AdminHome = ({ onSupportClick }) => {
     const navigate = useNavigate();
     const location = useLocation();
 
     // States
-    const [isDarkMode, setIsDarkMode] = useState(false);
+    const [isDarkMode, setIsDarkMode] = useState(() => getAdminDarkMode());
     const [showAddMenu, setShowAddMenu] = useState(false);
     const [showProfileMenu, setShowProfileMenu] = useState(false);
     const [searchMenuQuery, setSearchMenuQuery] = useState('');
@@ -26,24 +66,41 @@ const AdminHome = ({ onSupportClick }) => {
     const [searchResults, setSearchResults] = useState({ students: [], faculty: [], finance: [] });
     const [isSearching, setIsSearching] = useState(false);
     const searchRef = useRef(null);
+    const currentAdminKey = getCurrentAdminKey();
+    const isCacheReady = adminDashboardCache.loaded && adminDashboardCache.userKey === currentAdminKey;
+    const [isRefreshingDashboard, setIsRefreshingDashboard] = useState(false);
 
-    // Data States
-    const [activeSession, setActiveSession] = useState('Loading...');
-    const [liveStats, setLiveStats] = useState({ students: 0, teachers: 0, staff: 0 });
+   // Data States (Initialized from Memory Cache)
+    const [activeSession, setActiveSession] = useState(() =>
+        isCacheReady ? adminDashboardCache.activeSession : 'Loading...'
+    );
+    const [liveStats, setLiveStats] = useState(() =>
+        isCacheReady ? adminDashboardCache.liveStats : { students: 0, teachers: 0, staff: 0 }
+    );
 
     // School Logo State
-    const [schoolLogoImg, setSchoolLogoImg] = useState(null);
-    const [hasLogo, setHasLogo] = useState(false);
+    const [schoolLogoImg, setSchoolLogoImg] = useState(() =>
+        isCacheReady ? adminDashboardCache.schoolLogoImg : null
+    );
+    const [hasLogo, setHasLogo] = useState(() =>
+        isCacheReady ? adminDashboardCache.hasLogo : null
+    );
 
-    // Chart States
-    const [chartData, setChartData] = useState({ totalCollected: 0, totalCombined: 0, totalPending: 0, defaulterCount: 0, monthly: [], daily: [] });
+   // Chart States
+    const [chartData, setChartData] = useState(() =>
+        isCacheReady
+            ? adminDashboardCache.chartData
+            : { totalCollected: 0, totalCombined: 0, totalPending: 0, defaulterCount: 0, monthly: [], daily: [] }
+    );
     const [chartFilter, setChartFilter] = useState('monthly'); // 'monthly' ya 'daily'
     const [isChartFilterOpen, setIsChartFilterOpen] = useState(false);
     const chartFilterRef = useRef(null);
     const [showLogoutModal, setShowLogoutModal] = useState(false);
 
     // 🔥 UPCOMING ACADEMIC CALENDAR STATES 🔥
-    const [upcomingEvents, setUpcomingEvents] = useState([]);
+   const [upcomingEvents, setUpcomingEvents] = useState(() =>
+        isCacheReady ? adminDashboardCache.upcomingEvents : []
+    );
     const [eventFilter, setEventFilter] = useState('ALL');
 
     // 🔥 DEFAULTER SPOTLIGHT MODAL STATES 🔥
@@ -78,24 +135,14 @@ const AdminHome = ({ onSupportClick }) => {
     };
 
     // 🔥 LIVE ATTENDANCE PULSE STATE 🔥
-    const [attendancePulse, setAttendancePulse] = useState({
-        attendancePercentage: 0,
-        presentCount: 0,
-        absentCount: 0,
-        onLeaveCount: 0,
-        markedClassesCount: 0,
-        totalClasses: 0,
-        unmarkedClasses: [],
-        pendingLeavesCount: 0,
-        lowAttendanceCount: 0
-    });
+    const [attendancePulse, setAttendancePulse] = useState(() =>
+        isCacheReady ? adminDashboardCache.attendancePulse : createEmptyDashboardCache().attendancePulse
+    );
 
     // 🔥 ACADEMIC PERFORMANCE & TOPPERS PULSE STATE 🔥
-    const [academicPulse, setAcademicPulse] = useState({
-        overview: { schoolAverage: 0, passRate: 0, totalPublishedExams: 0, needsAttentionCount: 0, topClass: null },
-        schoolToppers: [],
-        classAnalytics: []
-    });
+    const [academicPulse, setAcademicPulse] = useState(() =>
+        isCacheReady ? adminDashboardCache.academicPulse : createEmptyDashboardCache().academicPulse
+    );
 
     const openDefaulterSpotlight = async () => {
         setShowDefaulterSpotlight(true);
@@ -133,109 +180,140 @@ const AdminHome = ({ onSupportClick }) => {
     const addMenuRef = useRef(null);
     const profileMenuRef = useRef(null);
 
-    // Initial Data & Theme Fetch
-    useEffect(() => {
-        const checkTheme = () => {
-            const isDark = localStorage.getItem('theme') === 'dark' ||
-                (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches);
-            setIsDarkMode(isDark);
-            if (isDark) {
-                document.documentElement.classList.add('dark');
+    // 🔥 PARALLEL DASHBOARD DATA LOADER (Saves directly into Memory Cache) 🔥
+    const loadDashboardData = async ({ force = false } = {}) => {
+        const keyNow = getCurrentAdminKey();
+
+        // Agar cache ready hai aur force refresh nahi hai, toh kuch reload mat karo!
+        if (!force && adminDashboardCache.loaded && adminDashboardCache.userKey === keyNow) {
+            // Sirf agar logo missing tha, toh silently check kar lo ki abhi upload kiya ya nahi
+            if (adminDashboardCache.hasLogo === false) {
+                try {
+                    const { data: logoData } = await API.get('/school/logo');
+                    if (logoData?.logo) {
+                        adminDashboardCache.schoolLogoImg = logoData.logo;
+                        adminDashboardCache.hasLogo = true;
+                        setSchoolLogoImg(logoData.logo);
+                        setHasLogo(true);
+                    }
+                } catch (_) {}
+            }
+            return;
+        }
+
+        if (force) setIsRefreshingDashboard(true);
+
+        const todayLocal = new Date().toLocaleDateString('en-CA');
+
+        // Saari independent APIs ek saath parallel chalengi (3x-4x faster load!)
+        const sessionAndCalendarTask = API.get('/users/admin/session-config').then(async ({ data: sessionData }) => {
+            const currentSess = sessionData.activeSession || '2026-2027';
+            adminDashboardCache.activeSession = currentSess;
+            setActiveSession(currentSess);
+
+            const { data: calEvents } = await API.get(`/academic-calendar/all-events?session=${currentSess}`);
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+
+            const upcoming = (calEvents || [])
+                .map(ev => {
+                    let dt = null;
+                    if (ev.date && ev.date.includes('-')) {
+                        const [d, m, y] = ev.date.split('-').map(Number);
+                        dt = new Date(y, m - 1, d);
+                    } else if (ev.rawDate) {
+                        dt = new Date(ev.rawDate);
+                    }
+                    if (!dt || isNaN(dt.getTime())) return null;
+                    dt.setHours(0, 0, 0, 0);
+                    const daysLeft = Math.round((dt - today) / (1000 * 60 * 60 * 24));
+                    return { ...ev, parsedDate: dt, daysLeft };
+                })
+                .filter(ev => ev && ev.daysLeft >= 0)
+                .sort((a, b) => a.parsedDate - b.parsedDate);
+
+            adminDashboardCache.upcomingEvents = upcoming;
+            setUpcomingEvents(upcoming);
+        });
+
+        const logoTask = API.get('/school/logo').then(({ data: logoData }) => {
+            if (logoData?.logo) {
+                adminDashboardCache.schoolLogoImg = logoData.logo;
+                adminDashboardCache.hasLogo = true;
+                setSchoolLogoImg(logoData.logo);
+                setHasLogo(true);
             } else {
-                document.documentElement.classList.remove('dark');
+                adminDashboardCache.schoolLogoImg = null;
+                adminDashboardCache.hasLogo = false;
+                setHasLogo(false);
             }
-        };
-        checkTheme();
+        });
 
-        const fetchInitData = async () => {
-            try {
-                const { data: sessionData } = await API.get('/users/admin/session-config');
-                setActiveSession(sessionData.activeSession || '2025-2026');
-
-                // 🔥 FETCH UPCOMING ACADEMIC CALENDAR EVENTS 🔥
-                try {
-                    const currentSess = sessionData.activeSession || '2026-2027';
-                    const { data: calEvents } = await API.get(`/academic-calendar/all-events?session=${currentSess}`);
-
-                    const today = new Date();
-                    today.setHours(0, 0, 0, 0);
-
-                    const upcoming = (calEvents || [])
-                        .map(ev => {
-                            let dt = null;
-                            if (ev.date && ev.date.includes('-')) {
-                                const [d, m, y] = ev.date.split('-').map(Number);
-                                dt = new Date(y, m - 1, d);
-                            } else if (ev.rawDate) {
-                                dt = new Date(ev.rawDate);
-                            }
-                            if (!dt || isNaN(dt.getTime())) return null;
-                            dt.setHours(0, 0, 0, 0);
-                            const daysLeft = Math.round((dt - today) / (1000 * 60 * 60 * 24));
-                            return { ...ev, parsedDate: dt, daysLeft };
-                        })
-                        .filter(ev => ev && ev.daysLeft >= 0)
-                        .sort((a, b) => a.parsedDate - b.parsedDate);
-
-                    setUpcomingEvents(upcoming);
-                } catch (calErr) {
-                    console.error("Calendar preview fetch failed", calErr);
-                }
-
-                // 🔥 FETCH TODAY'S LIVE ATTENDANCE PULSE 🔥
-                try {
-                    const todayLocal = new Date().toLocaleDateString('en-CA');
-                    const { data: attRes } = await API.get(`/attendance/admin/live-monitor?date=${todayLocal}`);
-                    if (attRes?.summary) {
-                        setAttendancePulse(attRes.summary);
-                    }
-                } catch (attErr) {
-                    console.error("Live attendance pulse fetch failed", attErr);
-                }
-
-                // 🔥 FETCH PUBLISHED EXAM TOPPERS & ACADEMIC PULSE 🔥
-                try {
-                    const { data: acadRes } = await API.get('/exam-results/admin/school-analytics');
-                    if (acadRes) {
-                        setAcademicPulse({
-                            overview: acadRes.overview || {},
-                            schoolToppers: acadRes.schoolToppers || [],
-                            classAnalytics: acadRes.classAnalytics || []
-                        });
-                    }
-                } catch (acadErr) {
-                    console.error("Academic analytics pulse fetch failed", acadErr);
-                }
-
-                const { data: statsData } = await API.get('/users/admin/live-stats');
-                setLiveStats({
-                    students: statsData.totalStudents || 0,
-                    teachers: statsData.totalTeachers || 0,
-                    staff: statsData.totalStaff || 0
-                });
-
-                const { data: chartResponse } = await API.get('/fees/admin/dashboard-chart');
-                setChartData({
-                    totalCollected: chartResponse.totalCollected || 0,
-                    totalCombined: chartResponse.totalCombined || 0,
-                    totalPending: chartResponse.totalPending || 0,
-                    defaulterCount: chartResponse.defaulterCount || 0,
-                    monthly: chartResponse.chartMonthly || [],
-                    daily: chartResponse.chartDaily || []
-                });
-
-                const { data: logoData } = await API.get('/school/logo');
-                if (logoData.logo) {
-                    setSchoolLogoImg(logoData.logo);
-                    setHasLogo(true);
-                } else {
-                    setHasLogo(false);
-                }
-            } catch (err) {
-                console.error("Failed to initialize dashboard data", err);
+        const attendanceTask = API.get(`/attendance/admin/live-monitor?date=${todayLocal}`).then(({ data: attRes }) => {
+            if (attRes?.summary) {
+                adminDashboardCache.attendancePulse = attRes.summary;
+                setAttendancePulse(attRes.summary);
             }
+        });
+
+        const academicTask = API.get('/exam-results/admin/school-analytics').then(({ data: acadRes }) => {
+            if (acadRes) {
+                const payload = {
+                    overview: acadRes.overview || {},
+                    schoolToppers: acadRes.schoolToppers || [],
+                    classAnalytics: acadRes.classAnalytics || []
+                };
+                adminDashboardCache.academicPulse = payload;
+                setAcademicPulse(payload);
+            }
+        });
+
+        const statsTask = API.get('/users/admin/live-stats').then(({ data: statsData }) => {
+            const payload = {
+                students: statsData.totalStudents || 0,
+                teachers: statsData.totalTeachers || 0,
+                staff: statsData.totalStaff || 0
+            };
+            adminDashboardCache.liveStats = payload;
+            setLiveStats(payload);
+        });
+
+        const chartTask = API.get('/fees/admin/dashboard-chart').then(({ data: chartResponse }) => {
+            const payload = {
+                totalCollected: chartResponse.totalCollected || 0,
+                totalCombined: chartResponse.totalCombined || 0,
+                totalPending: chartResponse.totalPending || 0,
+                defaulterCount: chartResponse.defaulterCount || 0,
+                monthly: chartResponse.chartMonthly || [],
+                daily: chartResponse.chartDaily || []
+            };
+            adminDashboardCache.chartData = payload;
+            setChartData(payload);
+        });
+
+        await Promise.allSettled([
+            sessionAndCalendarTask,
+            logoTask,
+            attendanceTask,
+            academicTask,
+            statsTask,
+            chartTask
+        ]);
+
+        adminDashboardCache.userKey = keyNow;
+        adminDashboardCache.loaded = true;
+        if (force) setIsRefreshingDashboard(false);
+    };
+
+    // Initial Data & Live Theme Listener
+    useEffect(() => {
+        setIsDarkMode(getAdminDarkMode());
+        const onThemeChange = (e) => {
+            setIsDarkMode(Boolean(e?.detail?.isDark ?? getAdminDarkMode()));
         };
-        fetchInitData();
+        window.addEventListener(ADMIN_THEME_EVENT, onThemeChange);
+        loadDashboardData({ force: false });
+        return () => window.removeEventListener(ADMIN_THEME_EVENT, onThemeChange);
     }, []);
 
     // Outside click for Dropdowns
@@ -442,8 +520,8 @@ const AdminHome = ({ onSupportClick }) => {
                                 onClick={() => navigate('/admin/school-logo')}
                                 className="bg-white dark:bg-[#131C31] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] transition-all active:scale-95 border border-slate-200/80 dark:border-slate-700 flex items-center gap-2 shadow-sm"
                             >
-                                <ImageIcon size={16} className={hasLogo ? "text-emerald-500" : "text-rose-500"} />
-                                {hasLogo ? 'Update Logo' : 'Upload Logo'}
+                                <ImageIcon size={16} className={hasLogo === false ? "text-rose-500" : hasLogo === true ? "text-emerald-500" : "text-[#42A5F5]"} />
+                                {hasLogo === false ? 'Upload Logo' : hasLogo === true ? 'Update Logo' : 'School Logo'}
                             </button>
 
                             <button
@@ -451,6 +529,15 @@ const AdminHome = ({ onSupportClick }) => {
                                 className="bg-white dark:bg-[#131C31] hover:bg-blue-50 dark:hover:bg-slate-800 text-slate-700 dark:text-white hover:text-[#42A5F5] px-5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] transition-all active:scale-95 border border-slate-200/80 dark:border-slate-700 flex items-center gap-2 shadow-sm"
                             >
                                 <Wallet size={15} className="text-[#42A5F5]" /> Fees Details
+                            </button>
+                            <button
+                                onClick={() => loadDashboardData({ force: true })}
+                                disabled={isRefreshingDashboard}
+                                title="Refresh Dashboard Data"
+                                className="bg-white dark:bg-[#131C31] hover:bg-blue-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-200 hover:text-[#42A5F5] px-3.5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] transition-all active:scale-95 border border-slate-200/80 dark:border-slate-700 flex items-center gap-1.5 shadow-sm disabled:opacity-60"
+                            >
+                                <RefreshCw size={15} className={isRefreshingDashboard ? 'animate-spin text-[#42A5F5]' : 'text-[#42A5F5]'} />
+                                <span className="hidden sm:inline">{isRefreshingDashboard ? 'Syncing' : 'Refresh'}</span>
                             </button>
                         </div>
                     </div>
@@ -488,7 +575,7 @@ const AdminHome = ({ onSupportClick }) => {
                     </div>
 
                     {/* MISSING LOGO ALERT */}
-                    {!hasLogo && (
+                    {hasLogo === false && (
                         <motion.div
                             initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}

@@ -167,7 +167,7 @@ router.get('/students/:grade', protect, async (req, res) => {
             schoolId: req.user.schoolId,
             status: { $nin: ['Alumni', 'Left'] }
         })
-            .select('name email enrollmentNo grade fatherName motherName dob gender religion admissionNo phone address avatar transportRoute transportStop')
+            .select('role name email enrollmentNo grade fatherName motherName dob gender religion admissionNo phone address avatar transportRoute transportStop')
             .populate({
                 path: 'transportRoute',
                 select: 'routeName _id' // Safely sirf jaruri cheezein hi laayega
@@ -193,21 +193,73 @@ router.get('/teachers', protect, adminOnly, async (req, res) => {
     }
 });
 
+// Helper: Auto Emp ID for Librarian (LIB001) & Transport Incharge (TRN001) — Teachers (EMP) & Students (STU) untouched
+const generateRoleEmpId = async (schoolId, role, prefix) => {
+    const existing = await User.find({
+        schoolId,
+        role,
+        employeeId: new RegExp(`^${prefix}\\d+$`)
+    }).select('employeeId');
+
+    const usedNums = existing
+        .map(u => parseInt(u.employeeId.replace(prefix, ''), 10))
+        .filter(n => !isNaN(n))
+        .sort((a, b) => a - b);
+
+    let nextNo = 1;
+    for (const n of usedNums) {
+        if (n === nextNo) nextNo++;
+    }
+    return `${prefix}${String(nextNo).padStart(3, '0')}`;
+};
+
+const ROLE_ID_PREFIX = {
+    finance: 'FIN',
+    librarian: 'LIB',
+    transport_incharge: 'TRN',
+    driver: 'DRV'
+};
+
+// Purane ya naye Finance / Librarian / Transport / Driver ko missing employeeId safely assign karega
+const ensureStaffEmpId = async (userDoc) => {
+    if (!userDoc || userDoc.employeeId) return userDoc;
+    const prefix = ROLE_ID_PREFIX[userDoc.role];
+    if (!prefix) return userDoc;
+    const newEmpId = await generateRoleEmpId(userDoc.schoolId, userDoc.role, prefix);
+    await User.updateOne({ _id: userDoc._id }, { $set: { employeeId: newEmpId } });
+    userDoc.employeeId = newEmpId;
+    return userDoc;
+};
+
 router.post('/add-transport-incharge', protect, adminOnly, uploadCloudinary.single('avatar'), async (req, res) => {
     try {
-        const { name, email, customId, password, phone, dob, gender, fullAddress, district, state, pincode } = req.body;
+        const {
+            name, email, customId, password, phone, dob, gender,
+            fatherName, motherName, religion,
+            fullAddress, district, state, pincode
+        } = req.body;
 
         const existingUser = await User.findOne({ $or: [{ email }, { customId }] });
         if (existingUser) return res.status(400).json({ message: 'Email or Custom ID already taken!' });
 
         const avatarPath = req.file ? req.file.path : 'https://cdn-icons-png.flaticon.com/512/149/149071.png';
+        const nextEmpId = await generateRoleEmpId(req.user.schoolId, 'transport_incharge', 'TRN');
 
         const user = await User.create({
             schoolId: req.user.schoolId,
             name, email, customId, password, phone, dob, gender,
+            fatherName: fatherName || '',
+            motherName: motherName || '',
+            religion: religion || '',
+            employeeId: nextEmpId,
             role: 'transport_incharge',
             avatar: avatarPath,
-            address: { fullAddress, district, state, pincode }
+            address: {
+                fullAddress: fullAddress || '',
+                district: district || '',
+                state: state || '',
+                pincode: pincode || ''
+            }
         });
 
         res.status(201).json(user);
@@ -216,60 +268,93 @@ router.post('/add-transport-incharge', protect, adminOnly, uploadCloudinary.sing
     }
 });
 
-// Admin Update User (Fixed 500 Error & Immutable ID Bug)
+// Admin Update User (Supports JSON + FormData Photo Upload + School Isolation)
 router.put('/update/:id', protect, adminOnly, uploadCloudinary.single('avatar'), async (req, res) => {
     try {
-        const user = await User.findById(req.params.id);
+        const user = await User.findOne({ _id: req.params.id, schoolId: req.user.schoolId });
         if (!user) return res.status(404).json({ message: 'User not found' });
 
-        if (req.body._id) delete req.body._id;
-        if (req.body.schoolId) delete req.body.schoolId;
-        if (req.body.createdAt) delete req.body.createdAt;
-        if (req.body.updatedAt) delete req.body.updatedAt;
+        // Immutable / sensitive fields guard
+        delete req.body._id;
+        delete req.body.schoolId;
+        delete req.body.createdAt;
+        delete req.body.updatedAt;
+        delete req.body.password;
+        delete req.body.role;
 
-        if (user.role === 'teacher' && req.body.assignedClass) {
-            const assignedClassStr = String(req.body.assignedClass).trim().toUpperCase();
-            const classTaken = await User.findOne({
-                role: 'teacher', assignedClass: assignedClassStr, schoolId: req.user.schoolId, _id: { $ne: req.params.id }
-            });
-            if (classTaken) {
-                return res.status(400).json({ message: `CONFLICT: Class ${assignedClassStr} is already assigned!` });
+        // Teacher Class Assignment Conflict Check
+        if (user.role === 'teacher' && req.body.assignedClass !== undefined) {
+            const assignedClassStr = String(req.body.assignedClass || '').trim().toUpperCase();
+            if (assignedClassStr) {
+                const classTaken = await User.findOne({
+                    role: 'teacher',
+                    assignedClass: assignedClassStr,
+                    schoolId: req.user.schoolId,
+                    _id: { $ne: req.params.id }
+                });
+                if (classTaken) {
+                    return res.status(400).json({ message: `CONFLICT: Class ${assignedClassStr} is already assigned to ${classTaken.name}!` });
+                }
+                req.body.assignedClass = assignedClassStr;
+            } else {
+                req.body.assignedClass = null;
             }
-            req.body.assignedClass = assignedClassStr;
         }
 
-        // If a new photo is uploaded, save its path
+        // Safely parse subjects when coming via FormData string
+        if (typeof req.body.subjects === 'string') {
+            req.body.subjects = req.body.subjects
+                .split(',')
+                .map(s => s.trim())
+                .filter(Boolean);
+        }
+
+        // If a new photo is uploaded, save its Cloudinary URL
         if (req.file) {
             user.avatar = req.file.path;
         }
 
-        // Address nested object update fix
-        if (req.body.fullAddress !== undefined) {
+        // Address nested object update fix (works for both FormData & JSON)
+        if (req.body.fullAddress !== undefined || req.body.district !== undefined || req.body.state !== undefined || req.body.pincode !== undefined) {
             user.address = {
-                fullAddress: req.body.fullAddress,
-                district: req.body.district,
-                state: req.body.state,
-                pincode: req.body.pincode
+                fullAddress: req.body.fullAddress ?? user.address?.fullAddress ?? '',
+                district: req.body.district ?? user.address?.district ?? '',
+                state: req.body.state ?? user.address?.state ?? '',
+                pincode: req.body.pincode ?? user.address?.pincode ?? ''
             };
+            delete req.body.fullAddress;
+            delete req.body.district;
+            delete req.body.state;
+            delete req.body.pincode;
         }
 
         if (req.body.transportRoute && String(req.body.transportRoute) !== String(user.transportRoute)) {
-            user.transportStartDate = new Date(); // Aaj ki date set ho gayi!
+            user.transportStartDate = new Date();
+        }
+
+        // Purane Librarian / Transport Incharge ko bhi missing employeeId assign kar do
+        if (!user.employeeId && ROLE_ID_PREFIX[user.role]) {
+            user.employeeId = await generateRoleEmpId(req.user.schoolId, user.role, ROLE_ID_PREFIX[user.role]);
         }
 
         Object.assign(user, req.body);
         await user.save();
-        res.json({ message: 'User updated successfully', user });
+
+        const safeUser = user.toObject();
+        delete safeUser.password;
+
+        res.json({ message: 'Profile updated successfully! ✅', user: safeUser });
     } catch (error) {
         res.status(500).json({ message: 'Update failed: ' + error.message });
     }
 });
 
-// Admin Delete User (DAY 78)
+// Admin Delete User (School-Scoped Security)
 router.delete('/delete/:id', protect, adminOnly, async (req, res) => {
     try {
-        await User.findByIdAndDelete(req.params.id);
-        res.json({ message: 'User identity purged' });
+        const deleted = await User.findOneAndDelete({ _id: req.params.id, schoolId: req.user.schoolId });
+        if (!deleted) return res.status(404).json({ message: 'User not found' });
+        res.json({ message: 'User identity purged successfully 🗑️' });
     } catch (error) {
         res.status(500).json({ message: 'Delete failed' });
     }
@@ -537,19 +622,33 @@ router.get('/check-librarian', protect, adminOnly, async (req, res) => {
 // ==========================================================
 router.post('/add-librarian', protect, adminOnly, uploadCloudinary.single('avatar'), async (req, res) => {
     try {
-        const { name, email, customId, password, phone, dob, gender, fullAddress, district, state, pincode } = req.body;
+        const {
+            name, email, customId, password, phone, dob, gender,
+            fatherName, motherName, religion,
+            fullAddress, district, state, pincode
+        } = req.body;
 
         const existingUser = await User.findOne({ $or: [{ email }, { customId }] });
         if (existingUser) return res.status(400).json({ message: 'Email or Custom ID already taken!' });
 
         const avatarPath = req.file ? req.file.path : 'https://cdn-icons-png.flaticon.com/512/149/149071.png';
+        const nextEmpId = await generateRoleEmpId(req.user.schoolId, 'librarian', 'LIB');
 
         const user = await User.create({
             schoolId: req.user.schoolId,
             name, email, customId, password, phone, dob, gender,
+            fatherName: fatherName || '',
+            motherName: motherName || '',
+            religion: religion || '',
+            employeeId: nextEmpId,
             role: 'librarian',
             avatar: avatarPath,
-            address: { fullAddress, district, state, pincode }
+            address: {
+                fullAddress: fullAddress || '',
+                district: district || '',
+                state: state || '',
+                pincode: pincode || ''
+            }
         });
 
         res.status(201).json(user);
@@ -709,19 +808,33 @@ router.get('/admin/session-config', protect, adminOnly, async (req, res) => {
         const grades = await User.find({ schoolId: req.user.schoolId, role: 'student' }).distinct('grade');
         const school = await require('../models/School').findById(req.user.schoolId).select('activeSession upgradedClasses');
 
+        // Active students count per grade (Stepper UI ke liye)
+        const activeCountsAgg = await User.aggregate([
+            {
+                $match: {
+                    schoolId: req.user.schoolId,
+                    role: 'student',
+                    status: { $nin: ['Alumni', 'Left'] }
+                }
+            },
+            { $group: { _id: '$grade', count: { $sum: 1 } } }
+        ]);
+
+        const gradeCounts = {};
+        activeCountsAgg.forEach(item => {
+            if (item._id) gradeCounts[item._id] = item.count;
+        });
+
         const active = school?.activeSession || '2026-2027';
-
-        // 🔥 REAL MAGIC: Sirf is school ki asli history database se nikal rahe hain 🔥
         const historySessions = await User.distinct('academicHistory.session', { schoolId: req.user.schoolId });
-
-        // Current session aur purani history ko mila kar ek clean array bana diya
         const allAvailableSessions = [...new Set([...historySessions, active])].sort().reverse();
 
         res.json({
-            grades: grades.sort(),
+            grades: grades.filter(Boolean).sort(),
+            gradeCounts,
             activeSession: active,
             upgradedClasses: school?.upgradedClasses || [],
-            allAvailableSessions // NAYA: Frontend ko real session list bhej di
+            allAvailableSessions
         });
     } catch (error) {
         res.status(500).json({ message: "Failed to fetch session config." });
@@ -798,11 +911,13 @@ router.post('/admin/promote-students', protect, adminOnly, async (req, res) => {
     try {
         const { currentSession, currentGrade, studentUpdates } = req.body;
 
-        if (!studentUpdates || studentUpdates.length === 0) {
-            return res.status(400).json({ message: "No students selected for promotion." });
+        if (!currentGrade) {
+            return res.status(400).json({ message: "Class grade is required." });
         }
 
-        // 🔥 MASTER FREEZE: Pehli class promote hone se THEEK PEHLE purana session lock kar lo (original classes + active students intact rahenge) 🔥
+        const updatesList = Array.isArray(studentUpdates) ? studentUpdates : [];
+
+        // 🔥 MASTER FREEZE: Pehli class promote hone se THEEK PEHLE purana session lock kar lo 🔥
         const FeeSessionArchive = require('../models/FeeSessionArchive');
         const alreadyArchived = await FeeSessionArchive.findOne({
             schoolId: req.user.schoolId,
@@ -813,7 +928,20 @@ router.post('/admin/promote-students', protect, adminOnly, async (req, res) => {
             await freezeSessionFinancials(req.user.schoolId);
         }
 
-        for (let update of studentUpdates) {
+        // 🔥 ALUMNI CLOSING DUES CAPTURE (Graduation se pehle exact dues snapshot) 🔥
+        const AlumniClearance = require('../models/AlumniClearance');
+        const hasAlumniUpdates = updatesList.some(u => u.action === 'ALUMNI');
+        const alumniDefaulterMap = {};
+
+        if (hasAlumniUpdates) {
+            const { compileExecutiveOverview } = require('../utils/feeExecutiveEngine');
+            const liveSnap = await compileExecutiveOverview(req.user.schoolId, null);
+            (liveSnap?.defaulters || []).forEach(d => {
+                if (d._id) alumniDefaulterMap[d._id.toString()] = d;
+            });
+        }
+
+        for (let update of updatesList) {
             const student = await User.findById(update.studentId);
             if (!student) continue;
 
@@ -829,28 +957,61 @@ router.post('/admin/promote-students', protect, adminOnly, async (req, res) => {
                 isRepeater: update.action === 'REPEAT'
             });
 
-            // 2. Process Status & Smart ID Generation
+            // 2. Process Status & Smart ID Generation (Fixed Prefix Stripping)
             if (update.action === 'ALUMNI') {
                 student.status = 'Alumni';
-            }
-            else if (update.action === 'PROMOTE') {
+
+                const def = alumniDefaulterMap[student._id.toString()] || null;
+                const closingAcademic = Number(def?.academicPending) || 0;
+                const closingExtra = Number(def?.extraChargesPending) || 0;
+                const closingTransport = Number(def?.transportPending) || 0;
+                const totalClosing = Number(def?.totalPending) || (closingAcademic + closingExtra + closingTransport);
+
+                await AlumniClearance.findOneAndUpdate(
+                    { schoolId: req.user.schoolId, student: student._id },
+                    {
+                        schoolId: req.user.schoolId,
+                        student: student._id,
+                        studentName: student.name || '',
+                        lastGrade: oldGrade || '',
+                        lastEnrollmentNo: student.enrollmentNo || '',
+                        phone: student.phone || '',
+                        graduatedSession: currentSession,
+                        graduatedAt: new Date(),
+                        closingAcademicDue: closingAcademic,
+                        closingExtraDue: closingExtra,
+                        closingTransportDue: closingTransport,
+                        totalClosingDue: totalClosing,
+                        totalRecovered: 0,
+                        totalWaived: 0,
+                        waiveReason: '',
+                        remainingDue: totalClosing,
+                        clearanceStatus: totalClosing > 0 ? 'PENDING' : 'CLEARED',
+                        clearedAt: totalClosing > 0 ? null : new Date(),
+                        recoveryPayments: []
+                    },
+                    { upsert: true, new: true }
+                );
+            } else if (update.action === 'PROMOTE' && update.newGrade) {
                 student.grade = update.newGrade;
 
                 const cleanGrade = update.newGrade.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+                const expectedPrefix = `STU${cleanGrade}`;
 
-                // Gap Filler Algorithm
                 const activeStudentsInNewClass = await User.find({
                     schoolId: student.schoolId,
                     role: 'student',
                     grade: update.newGrade,
-                    status: { $nin: ['Alumni', 'Left'] }
+                    status: { $nin: ['Alumni', 'Left'] },
+                    _id: { $ne: student._id }
                 }).select('enrollmentNo');
 
                 const usedNumbers = activeStudentsInNewClass
                     .map(s => {
-                        if (s.enrollmentNo) {
-                            const match = s.enrollmentNo.match(/\d+$/);
-                            return match ? parseInt(match[0], 10) : null;
+                        if (s.enrollmentNo && s.enrollmentNo.startsWith(expectedPrefix)) {
+                            const numStr = s.enrollmentNo.replace(expectedPrefix, '');
+                            const parsed = parseInt(numStr, 10);
+                            return !isNaN(parsed) ? parsed : null;
                         }
                         return null;
                     })
@@ -862,22 +1023,24 @@ router.post('/admin/promote-students', protect, adminOnly, async (req, res) => {
                     if (num === nextNo) nextNo++;
                 }
 
-                student.enrollmentNo = `STU${cleanGrade}${nextNo.toString().padStart(3, '0')}`;
+                student.enrollmentNo = `${expectedPrefix}${nextNo.toString().padStart(3, '0')}`;
             }
 
             await student.save();
         }
 
-        // 🔥 LOCK THE CLASS AFTER PROMOTION 🔥
-        if (currentGrade) {
-            const school = await require('../models/School').findById(req.user.schoolId);
-            if (!school.upgradedClasses.includes(currentGrade)) {
-                school.upgradedClasses.push(currentGrade);
-                await school.save();
-            }
+        // 🔥 LOCK THE CLASS AFTER PROMOTION (Works even if class had 0 active students) 🔥
+        const school = await require('../models/School').findById(req.user.schoolId);
+        if (!school.upgradedClasses.includes(currentGrade)) {
+            school.upgradedClasses.push(currentGrade);
+            await school.save();
         }
 
-        res.json({ message: `Success: ${currentGrade} locked! Students promoted safely.` });
+        res.json({
+            message: updatesList.length > 0
+                ? `Class ${currentGrade} locked! ${updatesList.length} student(s) processed safely. 🔒`
+                : `Class ${currentGrade} locked (0 active students). 🔒`
+        });
     } catch (error) {
         console.error("Promotion Engine Error:", error);
         res.status(500).json({ message: "Critical Server Error: " + error.message });
@@ -1021,8 +1184,32 @@ router.get('/search', protect, adminOnly, async (req, res) => {
     }
 });
 
+// --- GET ALL CAMPUS STAFF FOR ADMIN DASHBOARD & MANAGE USERS ---
+router.get('/admin/all-staff', protect, adminOnly, async (req, res) => {
+    try {
+        const staffMembers = await User.find({
+            schoolId: req.user.schoolId,
+            role: { $in: ['teacher', 'finance', 'librarian', 'transport_incharge', 'driver', 'staff'] }
+        })
+            .select('-password')
+            .sort({ role: 1, name: 1 });
+
+        // Sequential check so existing/new drivers, librarians & transport incharges never get duplicate IDs
+        for (const member of staffMembers) {
+            if (!member.employeeId && ROLE_ID_PREFIX[member.role]) {
+                await ensureStaffEmpId(member);
+            }
+        }
+
+        res.json(staffMembers);
+    } catch (error) {
+        console.error("Fetch All Staff Error:", error);
+        res.status(500).json({ message: 'Failed to load staff directory' });
+    }
+});
+
 // ==========================================================
-// 🔥 FETCH SINGLE USER PROFILE (For Search Results) 🔥
+// 🔥 FETCH SINGLE USER PROFILE (For Search & ManageUsers) 🔥
 // ==========================================================
 router.get('/:id', protect, async (req, res) => {
     try {
@@ -1035,27 +1222,13 @@ router.get('/:id', protect, async (req, res) => {
             return res.status(403).json({ message: 'Unauthorized access to this profile' });
         }
 
+        // Auto-assign DRV/LIB/TRN ID if missing
+        await ensureStaffEmpId(user);
+
         res.json(user);
     } catch (error) {
         console.error("Profile Fetch Error:", error);
         res.status(500).json({ message: 'Error fetching profile' });
-    }
-});
-
-// --- GET ALL CAMPUS STAFF FOR ADMIN DASHBOARD SPOTLIGHT ---
-router.get('/admin/all-staff', protect, adminOnly, async (req, res) => {
-    try {
-        const staffMembers = await User.find({
-            schoolId: req.user.schoolId,
-            role: { $in: ['teacher', 'finance', 'librarian', 'transport_incharge', 'driver', 'staff'] }
-        })
-            .select('name avatar role employeeId customId phone email assignedClass subjects gender createdAt')
-            .sort({ role: 1, name: 1 });
-
-        res.json(staffMembers);
-    } catch (error) {
-        console.error("Fetch All Staff Error:", error);
-        res.status(500).json({ message: 'Failed to load staff directory' });
     }
 });
 
