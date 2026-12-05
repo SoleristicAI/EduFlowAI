@@ -1862,17 +1862,44 @@ class _MyAccountState extends ConsumerState<MyAccount> {
           isDarkMode: isDarkMode,
         ),
 
-      _buildInfoTile(
-        icon: Icons.alternate_email_rounded,
-        label: "REGISTERED EMAIL",
-        value: (user?['email'] ?? "N/A").toString().toLowerCase(),
-        accent: const Color(0xFF42A5F5),
-        boxBg: boxBg,
-        cardBorder: cardBorder,
-        textPrimary: textPrimary,
-        textSecondary: textSecondary,
-        isDarkMode: isDarkMode,
-      ),
+      if (role == 'student' || role == 'teacher' || role == 'finance') ...[
+        _buildInfoTile(
+          icon: Icons.fingerprint_rounded,
+          label: "LOGIN ID",
+          value: (user?['email'] ?? "N/A").toString().toLowerCase(),
+          accent: const Color(0xFF64748B),
+          boxBg: boxBg,
+          cardBorder: cardBorder,
+          textPrimary: textPrimary,
+          textSecondary: textSecondary,
+          isDarkMode: isDarkMode,
+        ),
+        _buildInfoTile(
+          icon: Icons.alternate_email_rounded,
+          label: "REGISTERED EMAIL (GMAIL)",
+          value: (user?['registeredEmail'] != null &&
+                  user!['registeredEmail'].toString().trim().isNotEmpty)
+              ? user!['registeredEmail'].toString().trim().toLowerCase()
+              : "Not Linked Yet",
+          accent: const Color(0xFF42A5F5),
+          boxBg: boxBg,
+          cardBorder: cardBorder,
+          textPrimary: textPrimary,
+          textSecondary: textSecondary,
+          isDarkMode: isDarkMode,
+        ),
+      ] else
+        _buildInfoTile(
+          icon: Icons.alternate_email_rounded,
+          label: "REGISTERED EMAIL",
+          value: (user?['email'] ?? "N/A").toString().toLowerCase(),
+          accent: const Color(0xFF42A5F5),
+          boxBg: boxBg,
+          cardBorder: cardBorder,
+          textPrimary: textPrimary,
+          textSecondary: textSecondary,
+          isDarkMode: isDarkMode,
+        ),
 
       if (role == 'teacher')
         _buildInfoTile(

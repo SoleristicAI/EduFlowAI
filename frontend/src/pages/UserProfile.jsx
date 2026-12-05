@@ -156,6 +156,16 @@ const UserProfile = () => {
                                     </span>
                                 </div>
                             )}
+
+                            {['student', 'teacher', 'finance'].includes(role) && (
+                                <div className="flex items-center gap-2 bg-blue-50/70 dark:bg-blue-500/10 px-4 py-2.5 rounded-xl border border-blue-200 dark:border-blue-500/30">
+                                    <Mail size={15} className="text-[#42A5F5] shrink-0" />
+                                    <span className="text-sm font-bold text-[#42A5F5] break-all">
+                                        {userProfile.registeredEmail || 'Gmail Not Linked'}
+                                    </span>
+                                </div>
+                            )}
+                            
                             <div className="flex items-center gap-2 bg-slate-50 dark:bg-[#0B1120] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
                                 <Phone size={15} className="text-emerald-500 shrink-0" />
                                 <span className="text-sm font-bold text-slate-700 dark:text-slate-300">

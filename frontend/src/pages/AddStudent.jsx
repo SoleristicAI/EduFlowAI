@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { 
-    ArrowLeft, Zap, Eye, EyeOff, PlusCircle, Download, 
-    User, Mail, Lock, Phone, BookOpen, Fingerprint, 
-    Users, MapPin, CalendarDays, Check, ChevronLeft, ChevronRight 
+import {
+    ArrowLeft, Zap, Eye, EyeOff, PlusCircle, Download,
+    User, Mail, Lock, Phone, BookOpen, Fingerprint,
+    Users, MapPin, CalendarDays, Check, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import API from '../api';
@@ -18,14 +18,14 @@ const AddStudent = () => {
     const [confirmPass, setConfirmPass] = useState('');
     const [isGenderOpen, setIsGenderOpen] = useState(false);
     const [msg, setMsg] = useState('');
-    
+
     // Custom Calendar States
     const [isCalOpen, setIsCalOpen] = useState(false);
     const [calView, setCalView] = useState('days'); // 'days' or 'years'
-    const [calDate, setCalDate] = useState(new Date(2010, 0, 1)); 
-    
+    const [calDate, setCalDate] = useState(new Date(2010, 0, 1));
+
     const [studentData, setStudentData] = useState({
-        name: '', email: '', password: '', grade: '',
+        name: '', email: '', registeredEmail: '', password: '', grade: '',
         fatherName: '', motherName: '', dob: '', gender: 'Male', religion: '', admissionNo: '',
         phone: '', address: { pincode: '', district: '', state: '', fullAddress: '' }
     });
@@ -35,7 +35,7 @@ const AddStudent = () => {
         if (!credentialsList || credentialsList.length === 0) return;
         const doc = new jsPDF();
         doc.setFontSize(18);
-        doc.setTextColor(66, 165, 245); 
+        doc.setTextColor(66, 165, 245);
         doc.text("EduFlowAI - Student Identity & Access Matrix", 14, 22);
         doc.setFontSize(10);
         doc.setTextColor(100);
@@ -88,20 +88,27 @@ const AddStudent = () => {
             setMsg("Neural Link Failed during Bulk Sync! 🛡️");
         } finally {
             setLoading(false);
-            e.target.value = null; 
+            e.target.value = null;
         }
     };
 
     // --- Manual Add Form ---
     const handleAddStudent = async (e) => {
         e.preventDefault();
-        
-        if(studentData.password !== confirmPass) {
+
+        const gmailRegex = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
+        const cleanRegEmail = (studentData.registeredEmail || '').trim().toLowerCase();
+        if (!gmailRegex.test(cleanRegEmail)) {
+            setMsg("Please enter a valid @gmail.com Registered Email ID! ⚠️");
+            return;
+        }
+
+        if (studentData.password !== confirmPass) {
             alert("Passwords do not match!");
             return;
         }
 
-        if(!studentData.dob) {
+        if (!studentData.dob) {
             alert("Please select a Date of Birth!");
             return;
         }
@@ -111,6 +118,8 @@ const AddStudent = () => {
             const currentUser = JSON.parse(localStorage.getItem('user'));
             const processedData = {
                 ...studentData,
+                email: studentData.email.trim().toLowerCase(),
+                registeredEmail: cleanRegEmail,
                 role: 'student',
                 schoolId: currentUser?.schoolId
             };
@@ -131,17 +140,17 @@ const AddStudent = () => {
     const daysInMonth = new Date(calDate.getFullYear(), calDate.getMonth() + 1, 0).getDate();
     const firstDayOfMonth = new Date(calDate.getFullYear(), calDate.getMonth(), 1).getDay();
     const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    
+
     const blankDays = Array(firstDayOfMonth).fill(null);
-    const monthDays = Array.from({length: daysInMonth}, (_, i) => i + 1);
-    const yearsArray = Array.from({length: new Date().getFullYear() - 1995 + 1}, (_, i) => 1995 + i).reverse();
+    const monthDays = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+    const yearsArray = Array.from({ length: new Date().getFullYear() - 1995 + 1 }, (_, i) => 1995 + i).reverse();
 
     const handleDayClick = (day) => {
         const formattedMonth = String(calDate.getMonth() + 1).padStart(2, '0');
         const formattedDay = String(day).padStart(2, '0');
         const formattedDate = `${calDate.getFullYear()}-${formattedMonth}-${formattedDay}`;
-        setStudentData({...studentData, dob: formattedDate});
-        setIsCalOpen(false); 
+        setStudentData({ ...studentData, dob: formattedDate });
+        setIsCalOpen(false);
     };
 
     // Staggered Animation variants
@@ -156,7 +165,7 @@ const AddStudent = () => {
 
     return (
         <div className="min-h-screen bg-[#F8FAFC] pb-24 font-sans italic text-slate-800 overscroll-none fixed inset-0 overflow-y-auto">
-            
+
             {/* Top Header */}
             <div className="bg-[#42A5F5] px-6 pt-12 pb-24 rounded-b-[4rem] shadow-xl relative z-10">
                 <button onClick={() => navigate(-1)} className="p-3 bg-white/20 border border-white/30 rounded-2xl text-white shadow-sm active:scale-95 transition-all mb-8">
@@ -169,7 +178,7 @@ const AddStudent = () => {
             </div>
 
             <div className="px-5 md:px-8 -mt-12 relative z-20 max-w-5xl mx-auto">
-                
+
                 {/* --- BULK IMPORT SECTION --- */}
                 <div className="bg-white p-8 rounded-[3rem] border border-blue-50 text-center space-y-4 shadow-xl mb-10 ring-1 ring-slate-100">
                     <div className="flex flex-col items-center gap-2">
@@ -182,12 +191,12 @@ const AddStudent = () => {
 
                     <div className="flex flex-col md:flex-row gap-4 pt-4">
                         <input type="file" id="bulkFile" hidden accept=".csv" onChange={handleBulkUpload} disabled={loading} />
-                        
+
                         <button
                             type="button"
                             onClick={() => {
-                                const csvContent = "name,grade,fatherName,motherName,dob,gender,religion,phone,admissionNo,pincode,district,state,fullAddress\n" +
-                                    "Rahul Kumar,10-C,Sunil Kumar,Anita Devi,2010-05-15,Male,Hindu,9876543210,ADM001,110001,Delhi,Delhi,Noida Sec 15";
+                                const csvContent = "name,grade,registeredEmail,fatherName,motherName,dob,gender,religion,phone,admissionNo,pincode,district,state,fullAddress\n" +
+                                    "Rahul Kumar,10-C,parent.rahul@gmail.com,Sunil Kumar,Anita Devi,2010-05-15,Male,Hindu,9876543210,ADM001,110001,Delhi,Delhi,Noida Sec 15";
                                 const blob = new Blob([csvContent], { type: 'text/csv' });
                                 const url = window.URL.createObjectURL(blob);
                                 const a = document.createElement('a');
@@ -216,41 +225,68 @@ const AddStudent = () => {
                 </div>
 
                 {/* --- MANUAL ENTRY FORM --- */}
-                <form 
-                    onSubmit={handleAddStudent} 
-                    autoComplete="off" 
+                <form
+                    onSubmit={handleAddStudent}
+                    autoComplete="off"
                     className="bg-white p-6 md:p-10 rounded-[3rem] shadow-2xl border border-slate-100 ring-1 ring-slate-50"
                 >
                     <input type="text" style={{ display: 'none' }} />
                     <input type="password" style={{ display: 'none' }} />
 
                     <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-10">
-                        
+
                         {/* SECTION 1: SYSTEM CREDENTIALS */}
                         <motion.div variants={itemVariants} className="space-y-6 bg-blue-50/30 p-6 rounded-[2.5rem] border border-blue-50">
                             <div className="flex items-center gap-3 mb-2">
-                                <div className="p-2 bg-blue-100 rounded-xl text-[#42A5F5]"><Lock size={18}/></div>
+                                <div className="p-2 bg-blue-100 rounded-xl text-[#42A5F5]"><Lock size={18} /></div>
                                 <h3 className="text-[16px] font-black uppercase tracking-widest text-slate-800">System Credentials</h3>
-                            </div>
-                            
-                            <div className="space-y-2">
-                                <label className="text-[14px] text-slate-500 ml-2 font-black uppercase tracking-wider flex items-center gap-2">
-                                    <Mail size={14}/> Student Email
-                                </label>
-                                <input 
-                                    type="email" 
-                                    name={`student_email_${Math.random()}`}
-                                    autoComplete="new-password"
-                                    placeholder="student@eduflow.ai" 
-                                    className="w-full p-4 bg-white rounded-[1.5rem] border border-slate-200 outline-none text-[16px] font-bold text-slate-700 focus:border-[#42A5F5] focus:ring-4 focus:ring-blue-50 transition-all shadow-inner"
-                                    onChange={(e) => setStudentData({ ...studentData, email: e.target.value })} required 
-                                />
                             </div>
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 <div className="space-y-2">
                                     <label className="text-[14px] text-slate-500 ml-2 font-black uppercase tracking-wider flex items-center gap-2">
-                                        <Fingerprint size={14}/> Set Password
+                                        <Fingerprint size={14} /> Student Login ID *
+                                    </label>
+                                    <input
+                                        type="email"
+                                        name={`student_login_${Math.random()}`}
+                                        autoComplete="new-password"
+                                        placeholder="e.g. rahul10a@eduflow.ai"
+                                        className="w-full p-4 bg-white rounded-[1.5rem] border border-slate-200 outline-none text-[16px] font-bold text-slate-700 focus:border-[#42A5F5] focus:ring-4 focus:ring-blue-50 transition-all shadow-inner"
+                                        value={studentData.email}
+                                        onChange={(e) => setStudentData({ ...studentData, email: e.target.value.replace(/\s/g, '').toLowerCase() })} required
+                                    />
+                                    <p className="text-[11px] text-slate-400 font-bold ml-2">Used by student to sign in to the portal/app.</p>
+                                </div>
+
+                                <div className="space-y-2">
+                                    <label className="text-[14px] text-slate-500 ml-2 font-black uppercase tracking-wider flex items-center gap-2">
+                                        <Mail size={14} /> Registered Email ID (Gmail) *
+                                    </label>
+                                    <input
+                                        type="email"
+                                        name={`student_gmail_${Math.random()}`}
+                                        autoComplete="new-password"
+                                        placeholder="e.g. parentname@gmail.com"
+                                        className={`w-full p-4 bg-white rounded-[1.5rem] border outline-none text-[16px] font-bold text-slate-700 transition-all shadow-inner ${studentData.registeredEmail && !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(studentData.registeredEmail)
+                                                ? 'border-rose-400 focus:border-rose-500 focus:ring-4 focus:ring-rose-50'
+                                                : 'border-slate-200 focus:border-[#42A5F5] focus:ring-4 focus:ring-blue-50'
+                                            }`}
+                                        value={studentData.registeredEmail}
+                                        onChange={(e) => setStudentData({ ...studentData, registeredEmail: e.target.value.replace(/\s/g, '').toLowerCase() })} required
+                                    />
+                                    {studentData.registeredEmail && !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(studentData.registeredEmail) ? (
+                                        <p className="text-[11px] text-rose-500 font-black ml-2">Must be a valid @gmail.com address! ⚠️</p>
+                                    ) : (
+                                        <p className="text-[11px] text-slate-400 font-bold ml-2">OTP for Forgot Password will be sent here.</p>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                <div className="space-y-2">
+                                    <label className="text-[14px] text-slate-500 ml-2 font-black uppercase tracking-wider flex items-center gap-2">
+                                        <Fingerprint size={14} /> Set Password
                                     </label>
                                     <div className="relative group">
                                         <input
@@ -294,7 +330,7 @@ const AddStudent = () => {
                         {/* SECTION 2: PERSONAL IDENTITY */}
                         <motion.div variants={itemVariants} className="space-y-6">
                             <div className="flex items-center gap-3 mb-2 px-2">
-                                <div className="p-2 bg-slate-100 rounded-xl text-slate-600"><User size={18}/></div>
+                                <div className="p-2 bg-slate-100 rounded-xl text-slate-600"><User size={18} /></div>
                                 <h3 className="text-[16px] font-black uppercase tracking-widest text-slate-800">Personal Identity</h3>
                             </div>
 
@@ -307,7 +343,7 @@ const AddStudent = () => {
 
                                 <div className="space-y-2">
                                     <label className="text-[14px] text-slate-500 ml-2 font-black uppercase tracking-wider flex items-center gap-2">
-                                        <Phone size={14}/> Mobile Number
+                                        <Phone size={14} /> Mobile Number
                                     </label>
                                     <input type="text" placeholder="10 Digit Number" maxLength="10" className="w-full p-4 bg-slate-50 rounded-[1.5rem] border border-slate-200 outline-none text-[16px] font-bold text-slate-700 focus:bg-white focus:border-[#42A5F5] focus:ring-4 focus:ring-blue-50 transition-all shadow-inner"
                                         onChange={(e) => setStudentData({ ...studentData, phone: e.target.value.replace(/\D/g, "") })} required />
@@ -315,7 +351,7 @@ const AddStudent = () => {
 
                                 <div className="space-y-2">
                                     <label className="text-[14px] text-slate-500 ml-2 font-black uppercase tracking-wider flex items-center gap-2">
-                                        <BookOpen size={14}/> Target Class
+                                        <BookOpen size={14} /> Target Class
                                     </label>
                                     <input type="text" placeholder="e.g. 10-A" className="w-full p-4 bg-slate-50 rounded-[1.5rem] border border-slate-200 outline-none text-[16px] font-bold text-slate-700 focus:bg-white focus:border-[#42A5F5] focus:ring-4 focus:ring-blue-50 transition-all uppercase shadow-inner"
                                         onChange={(e) => setStudentData({ ...studentData, grade: e.target.value })} required />
@@ -333,7 +369,7 @@ const AddStudent = () => {
                         {/* 🔥 FIX 1: DYNAMIC Z-INDEX PREVENTS OVERLAPS 🔥 */}
                         <motion.div variants={itemVariants} className={`space-y-6 relative ${(isGenderOpen || isCalOpen) ? 'z-[100]' : 'z-10'}`}>
                             <div className="flex items-center gap-3 mb-2 px-2">
-                                <div className="p-2 bg-slate-100 rounded-xl text-slate-600"><Users size={18}/></div>
+                                <div className="p-2 bg-slate-100 rounded-xl text-slate-600"><Users size={18} /></div>
                                 <h3 className="text-[16px] font-black uppercase tracking-widest text-slate-800">Demographics</h3>
                             </div>
 
@@ -348,26 +384,26 @@ const AddStudent = () => {
                                     <input type="text" placeholder="Full Name" className="w-full p-4 bg-slate-50 rounded-[1.5rem] border border-slate-200 outline-none text-[16px] font-bold text-slate-700 focus:bg-white focus:border-[#42A5F5] focus:ring-4 focus:ring-blue-50 transition-all uppercase shadow-inner"
                                         onChange={(e) => setStudentData({ ...studentData, motherName: e.target.value })} required />
                                 </div>
-                                
+
                                 {/* 🔥 FLOATING GENDER DROPDOWN 🔥 */}
                                 <div className="space-y-2 relative">
                                     <label className="text-[14px] text-slate-500 ml-2 font-black uppercase tracking-wider">Gender</label>
-                                    <div 
-                                        onClick={() => { setIsGenderOpen(!isGenderOpen); setIsCalOpen(false); }} 
+                                    <div
+                                        onClick={() => { setIsGenderOpen(!isGenderOpen); setIsCalOpen(false); }}
                                         className="w-full p-4 bg-slate-50 rounded-[1.5rem] border border-slate-200 flex items-center justify-between cursor-pointer active:scale-95 transition-all shadow-inner focus:ring-4 focus:ring-blue-50"
                                     >
                                         <span className="text-[16px] font-black text-slate-700 uppercase">{studentData.gender}</span>
                                         <div className={`transition-transform duration-300 ${isGenderOpen ? 'rotate-180' : 'rotate-0'}`}><PlusCircle size={20} className="text-[#42A5F5]" /></div>
                                     </div>
-                                    
+
                                     <AnimatePresence>
                                         {isGenderOpen && (
                                             <>
                                                 {/* Backdrop */}
                                                 <div className="fixed inset-0 z-[110]" onClick={() => setIsGenderOpen(false)} />
                                                 {/* Floating Menu */}
-                                                <motion.div 
-                                                    initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} 
+                                                <motion.div
+                                                    initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
                                                     className="absolute left-0 right-0 top-[105%] bg-white border border-blue-100 rounded-2xl shadow-2xl overflow-hidden z-[120]"
                                                 >
                                                     {["Male", "Female", "Other"].map((opt) => (
@@ -391,17 +427,17 @@ const AddStudent = () => {
                             {/* 🔥 FLOATING BOLD CALENDAR WIDGET 🔥 */}
                             <div className="space-y-2 pt-4 relative">
                                 <label className="text-[14px] text-slate-500 ml-2 font-black uppercase tracking-wider flex items-center gap-2">
-                                    <CalendarDays size={14}/> Date of Birth
+                                    <CalendarDays size={14} /> Date of Birth
                                 </label>
-                                
-                                <div 
+
+                                <div
                                     onClick={() => { setIsCalOpen(!isCalOpen); setIsGenderOpen(false); }}
                                     className={`w-full p-5 bg-slate-50 rounded-[1.5rem] border ${isCalOpen ? 'border-[#42A5F5] ring-4 ring-blue-50 bg-white' : 'border-slate-200'} cursor-pointer transition-all shadow-inner flex items-center justify-between`}
                                 >
                                     <span className={`text-[18px] font-black tracking-widest ${studentData.dob ? 'text-[#42A5F5]' : 'text-slate-400'}`}>
-                                        {studentData.dob ? new Date(studentData.dob).toLocaleDateString('en-GB', {day:'2-digit', month:'short', year:'numeric'}).toUpperCase() : 'SELECT DATE'}
+                                        {studentData.dob ? new Date(studentData.dob).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase() : 'SELECT DATE'}
                                     </span>
-                                    <CalendarDays size={24} className={studentData.dob ? 'text-[#42A5F5]' : 'text-slate-400'}/>
+                                    <CalendarDays size={24} className={studentData.dob ? 'text-[#42A5F5]' : 'text-slate-400'} />
                                 </div>
 
                                 {/* Absolute Floating Calendar Box */}
@@ -411,24 +447,24 @@ const AddStudent = () => {
                                             {/* Backdrop */}
                                             <div className="fixed inset-0 z-[110]" onClick={() => setIsCalOpen(false)} />
                                             {/* Floating Calendar */}
-                                            <motion.div 
-                                                initial={{ opacity: 0, y: -10 }} 
-                                                animate={{ opacity: 1, y: 0 }} 
-                                                exit={{ opacity: 0, y: -10 }} 
+                                            <motion.div
+                                                initial={{ opacity: 0, y: -10 }}
+                                                animate={{ opacity: 1, y: 0 }}
+                                                exit={{ opacity: 0, y: -10 }}
                                                 className="absolute left-0 md:w-3/4 lg:w-1/2 top-[105%] z-[120] bg-white border-2 border-slate-100 rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.15)] p-6 overflow-hidden"
                                             >
                                                 {/* Calendar Header */}
                                                 <div className="flex justify-between items-center mb-6">
                                                     {calView === 'days' ? (
                                                         <>
-                                                            <button type="button" onClick={() => setCalDate(new Date(calDate.getFullYear(), calDate.getMonth() - 1, 1))} className="p-3 bg-slate-50 hover:bg-blue-50 hover:text-[#42A5F5] rounded-2xl transition-colors"><ChevronLeft size={24}/></button>
-                                                            <div 
+                                                            <button type="button" onClick={() => setCalDate(new Date(calDate.getFullYear(), calDate.getMonth() - 1, 1))} className="p-3 bg-slate-50 hover:bg-blue-50 hover:text-[#42A5F5] rounded-2xl transition-colors"><ChevronLeft size={24} /></button>
+                                                            <div
                                                                 onClick={() => setCalView('years')}
                                                                 className="text-[20px] font-black uppercase text-slate-800 cursor-pointer hover:text-[#42A5F5] transition-colors"
                                                             >
                                                                 {monthNames[calDate.getMonth()]} {calDate.getFullYear()}
                                                             </div>
-                                                            <button type="button" onClick={() => setCalDate(new Date(calDate.getFullYear(), calDate.getMonth() + 1, 1))} className="p-3 bg-slate-50 hover:bg-blue-50 hover:text-[#42A5F5] rounded-2xl transition-colors"><ChevronRight size={24}/></button>
+                                                            <button type="button" onClick={() => setCalDate(new Date(calDate.getFullYear(), calDate.getMonth() + 1, 1))} className="p-3 bg-slate-50 hover:bg-blue-50 hover:text-[#42A5F5] rounded-2xl transition-colors"><ChevronRight size={24} /></button>
                                                         </>
                                                     ) : (
                                                         <div className="w-full text-center text-[20px] font-black uppercase text-slate-800">Select Year</div>
@@ -446,11 +482,11 @@ const AddStudent = () => {
                                                         <div className="grid grid-cols-7 gap-2">
                                                             {blankDays.map((_, i) => <div key={`blank-${i}`} />)}
                                                             {monthDays.map(day => {
-                                                                const isSelected = studentData.dob === `${calDate.getFullYear()}-${String(calDate.getMonth()+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+                                                                const isSelected = studentData.dob === `${calDate.getFullYear()}-${String(calDate.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                                                                 return (
-                                                                    <button 
+                                                                    <button
                                                                         type="button"
-                                                                        key={day} 
+                                                                        key={day}
                                                                         onClick={() => handleDayClick(day)}
                                                                         className={`h-12 rounded-[1rem] flex items-center justify-center text-[16px] font-black transition-all ${isSelected ? 'bg-[#42A5F5] text-white shadow-md scale-110' : 'text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-[#42A5F5]'}`}
                                                                     >
@@ -463,9 +499,9 @@ const AddStudent = () => {
                                                 ) : (
                                                     <div className="grid grid-cols-4 gap-3 max-h-64 overflow-y-auto custom-scrollbar p-2">
                                                         {yearsArray.map(yr => (
-                                                            <button 
+                                                            <button
                                                                 type="button"
-                                                                key={yr} 
+                                                                key={yr}
                                                                 onClick={() => { setCalDate(new Date(yr, calDate.getMonth(), 1)); setCalView('days'); }}
                                                                 className={`p-4 rounded-[1.2rem] text-[16px] font-black transition-all ${calDate.getFullYear() === yr ? 'bg-[#42A5F5] text-white shadow-md' : 'text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-[#42A5F5]'}`}
                                                             >
@@ -484,7 +520,7 @@ const AddStudent = () => {
                         {/* SECTION 4: ADDRESS NODE */}
                         <motion.div variants={itemVariants} className="space-y-6 relative z-10">
                             <div className="flex items-center gap-3 mb-2 px-2">
-                                <div className="p-2 bg-slate-100 rounded-xl text-slate-600"><MapPin size={18}/></div>
+                                <div className="p-2 bg-slate-100 rounded-xl text-slate-600"><MapPin size={18} /></div>
                                 <h3 className="text-[16px] font-black uppercase tracking-widest text-slate-800">Location Node</h3>
                             </div>
 
@@ -513,13 +549,13 @@ const AddStudent = () => {
                             </div>
                         </motion.div>
 
-                        <motion.button 
+                        <motion.button
                             variants={itemVariants}
-                            type="submit" 
-                            disabled={loading} 
+                            type="submit"
+                            disabled={loading}
                             className={`w-full py-6 rounded-[2rem] font-black text-[16px] uppercase tracking-widest shadow-xl transition-all mt-4 flex items-center justify-center gap-3 ${loading ? 'bg-slate-300 text-slate-500 shadow-none' : 'bg-[#42A5F5] text-white shadow-blue-200 hover:-translate-y-1 active:translate-y-0 active:scale-95'}`}
                         >
-                            {loading ? "Transmitting data..." : <><Check size={20}/> Sync Student Link</>}
+                            {loading ? "Transmitting data..." : <><Check size={20} /> Sync Student Link</>}
                         </motion.button>
 
                     </motion.div>

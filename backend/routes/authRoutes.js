@@ -178,9 +178,13 @@ router.post('/bulk-register-students', protect, uploadLocal.single('file'), asyn
                     continue;
                 }
 
+                const rawRegEmail = data.registeredEmail ? data.registeredEmail.trim().toLowerCase() : '';
+                const validRegEmail = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(rawRegEmail) ? rawRegEmail : '';
+
                 await User.create({
                     name: data.name.trim(),
                     email: autoEmail,
+                    registeredEmail: validRegEmail,
                     password: autoPassword, 
                     role: 'student',
                     schoolId: schoolId,
@@ -297,9 +301,13 @@ router.post('/bulk-register-teachers', protect, uploadLocal.single('file'), asyn
                     continue;
                 }
 
+                const rawRegEmail = data.registeredEmail ? data.registeredEmail.trim().toLowerCase() : '';
+                const validRegEmail = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(rawRegEmail) ? rawRegEmail : '';
+
                 await User.create({
                     name: tName,
                     email: autoEmail,
+                    registeredEmail: validRegEmail,
                     password: autoPassword,
                     role: tRole,
                     schoolId: schoolId,

@@ -2,86 +2,151 @@ const User = require('../models/User');
 const generateToken = require('../utils/generateToken');
 const crypto = require('crypto');
 
+const { sendOTPEmail } = require('../utils/sendEmail');
+
+const GMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
+
+// Har role ke liye exact recovery email nikalega
+const resolveRecoveryEmail = (user) => {
+    const role = (user.role || '').toLowerCase();
+    if (['student', 'teacher', 'finance'].includes(role)) {
+        if (user.registeredEmail && GMAIL_REGEX.test(user.registeredEmail.trim())) {
+            return user.registeredEmail.trim().toLowerCase();
+        }
+        // Purane accounts agar pehle se real @gmail.com par bane hon toh fallback
+        if (user.email && GMAIL_REGEX.test(user.email.trim())) {
+            return user.email.trim().toLowerCase();
+        }
+        return '';
+    }
+    // Admin, Superadmin, Librarian, Transport Incharge, Driver ki real email `email` mein hoti hai
+    return (user.registeredEmail || user.email || '').trim().toLowerCase();
+};
+
+// Privacy mask: rahulsharma@gmail.com -> ra*******ma@gmail.com
+const maskEmail = (email) => {
+    if (!email || !email.includes('@')) return '';
+    const [local, domain] = email.split('@');
+    if (local.length <= 3) return `${local[0]}***@${domain}`;
+    return `${local.slice(0, 2)}${'*'.repeat(Math.min(6, local.length - 3))}${local.slice(-2)}@${domain}`;
+};
+
 // ==========================================================
-// 1. UNIVERSAL SEND OTP PROTOCOL
+// 1. UNIVERSAL SEND OTP PROTOCOL (Sends to Registered Gmail)
 // ==========================================================
 const sendResetOTP = async (req, res) => {
-    const { identity } = req.body; // Frontend ab 'identity' bhejega (Email ki jagah)
-    if (!identity) return res.status(400).json({ message: "Identity is required!" });
+    try {
+        const { identity } = req.body;
+        if (!identity || !identity.trim()) {
+            return res.status(400).json({ message: 'Please enter your Login ID! ⚠️' });
+        }
 
-    const searchKey = identity.trim();
+        const searchKey = identity.trim();
 
-    // 🔥 KISI BHI CHEEZ SE USER DHOONDHO 🔥
-    const user = await User.findOne({
-        $or: [
-            { email: searchKey.toLowerCase() },
-            { phone: searchKey },
-            { customId: searchKey.toLowerCase() },
-            { enrollmentNo: searchKey.toUpperCase() },
-            { employeeId: searchKey.toUpperCase() }
-        ]
-    });
+        const user = await User.findOne({
+            $or: [
+                { email: searchKey.toLowerCase() },
+                { phone: searchKey },
+                { customId: searchKey.toLowerCase() },
+                { enrollmentNo: searchKey.toUpperCase() },
+                { employeeId: searchKey.toUpperCase() }
+            ]
+        }).populate('schoolId', 'schoolName logo');
 
-    if (!user) return res.status(404).json({ message: "Network Identity Not Found! ⚠️" });
+        if (!user) {
+            return res.status(404).json({ message: 'Account not found! Please check your Login ID. ⚠️' });
+        }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    user.resetOTP = otp;
-    user.otpExpires = Date.now() + 600000; // 10 mins
-    await user.save();
+        if (user.status === 'Alumni' || user.status === 'Left') {
+            return res.status(403).json({ message: 'Archived accounts cannot reset password. Contact school office.' });
+        }
 
-    // 🔥 DEV MODE TERMINAL PRINT 🔥
-    console.log(`
-    ========================================
-    NEURAL BYPASS SIGNAL DETECTED 📡
-    ========================================
-    👤 User: ${user.name} (${user.role})
-    📧 Email: ${user.email}
-    📱 Phone: ${user.phone}
-    ----------------------------------------
-    🔑 ACCESS OTP: ${otp} ⚡
-    ========================================
-    `);
+        const recoveryEmail = resolveRecoveryEmail(user);
+        if (!recoveryEmail) {
+            return res.status(400).json({
+                message: 'No Registered Gmail ID linked to this account! Please ask your School Admin to add your @gmail.com ID.'
+            });
+        }
 
-    res.json({
-        message: `Bypass OTP transmitted to terminal. 🛡️ (Dev Mode)`,
-        devMode: true
-    });
+        const otp = Math.floor(100000 + Math.random() * 900000).toString();
+        user.resetOTP = otp;
+        user.otpExpires = Date.now() + 10 * 60 * 1000; // 10 minutes
+        await user.save();
+
+        const emailResult = await sendOTPEmail({
+            toEmail: recoveryEmail,
+            userName: user.name,
+            otp,
+            role: user.role,
+            loginId: user.customId || user.email || '',
+            accountId: user.role === 'student' ? (user.enrollmentNo || '') : (user.employeeId || ''),
+            schoolName: user.schoolId?.schoolName || '',
+            schoolLogo: user.schoolId?.logo || ''
+        });
+
+        const masked = maskEmail(recoveryEmail);
+
+        res.json({
+            message: emailResult.devMode
+                ? `OTP generated for ${masked} (Dev Mode — check server terminal)`
+                : `6-digit OTP sent to ${masked} ✅`,
+            maskedEmail: masked,
+            devMode: emailResult.devMode
+        });
+    } catch (error) {
+        console.error('SEND_OTP_ERROR:', error);
+        res.status(500).json({ message: error.message || 'Failed to send OTP. Please try again.' });
+    }
 };
 
 // ==========================================================
 // 2. UNIVERSAL RESET PASSWORD PROTOCOL
 // ==========================================================
 const resetPassword = async (req, res) => {
-    const { identity, otp, newPassword } = req.body;
-    const searchKey = identity.trim();
+    try {
+        const { identity, otp, newPassword } = req.body;
+        if (!identity || !otp || !newPassword) {
+            return res.status(400).json({ message: 'Identity, OTP, and New Password are required! ⚠️' });
+        }
+        if (String(newPassword).trim().length < 6) {
+            return res.status(400).json({ message: 'Password must be at least 6 characters long! ⚠️' });
+        }
 
-    const user = await User.findOne({
-        $or: [
-            { email: searchKey.toLowerCase() },
-            { phone: searchKey },
-            { customId: searchKey.toLowerCase() },
-            { enrollmentNo: searchKey.toUpperCase() },
-            { employeeId: searchKey.toUpperCase() }
-        ],
-        resetOTP: otp,
-        otpExpires: { $gt: Date.now() }
-    });
+        const searchKey = identity.trim();
 
-    if (!user) return res.status(400).json({ message: "Invalid or Expired OTP! ❌" });
+        const user = await User.findOne({
+            $or: [
+                { email: searchKey.toLowerCase() },
+                { phone: searchKey },
+                { customId: searchKey.toLowerCase() },
+                { enrollmentNo: searchKey.toUpperCase() },
+                { employeeId: searchKey.toUpperCase() }
+            ],
+            resetOTP: String(otp).trim(),
+            otpExpires: { $gt: Date.now() }
+        });
 
-    user.password = newPassword;
-    user.resetOTP = undefined;
-    user.otpExpires = undefined;
-    await user.save();
+        if (!user) {
+            return res.status(400).json({ message: 'Invalid or Expired OTP! Please request a new one. ❌' });
+        }
 
-    res.json({ message: "Access Cipher Re-encrypted! Login now. 🔐" });
+        user.password = newPassword;
+        user.resetOTP = undefined;
+        user.otpExpires = undefined;
+        await user.save();
+
+        res.json({ message: 'Password updated successfully! You can login now. 🔐' });
+    } catch (error) {
+        console.error('RESET_PASSWORD_ERROR:', error);
+        res.status(500).json({ message: 'Password reset failed. Please try again.' });
+    }
 };
 
 const registerUser = async (req, res) => {
     const {
-        name, email, password, role, grade, subjects, schoolId,
+        name, email, registeredEmail, password, role, grade, subjects, schoolId,
         fatherName, motherName, dob, gender, religion, admissionNo,
-        phone, address, assignedClass, customId // 🔥 EXTRACT customId HERE
+        phone, address, assignedClass, customId
     } = req.body;
 
     try {
@@ -92,6 +157,14 @@ const registerUser = async (req, res) => {
         }
         
         const userExists = await User.findOne({ email });
+        let cleanRegEmail = (registeredEmail || '').trim().toLowerCase();
+        if (['student', 'teacher', 'finance'].includes(role)) {
+            if (!cleanRegEmail || !GMAIL_REGEX.test(cleanRegEmail)) {
+                return res.status(400).json({ message: 'Valid @gmail.com Registered Email ID is required! ⚠️' });
+            }
+        } else if (cleanRegEmail && !GMAIL_REGEX.test(cleanRegEmail)) {
+            return res.status(400).json({ message: 'Registered Email must be a valid @gmail.com address! ⚠️' });
+        }
         if (userExists) return res.status(400).json({ message: 'User Email already exists' });
 
         let generatedId = "";
@@ -116,7 +189,7 @@ const registerUser = async (req, res) => {
         }
 
         const user = await User.create({
-            name, email, password, role, grade,
+            name, email, registeredEmail: cleanRegEmail, password, role, grade,
             customId: role === 'transport_incharge' ? customId : undefined, // 🔥 Save Custom ID
             enrollmentNo: role === 'student' ? generatedId : undefined,
             employeeId: (role === 'teacher' || role === 'finance') ? generatedId : undefined,
@@ -175,6 +248,7 @@ const authUser = async (req, res) => {
             _id: user._id,
             name: user.name,
             email: user.email,
+            registeredEmail: user.registeredEmail || '',
             customId: user.customId,
             role: user.role,
             grade: user.grade,

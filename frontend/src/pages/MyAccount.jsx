@@ -439,7 +439,14 @@ const MyAccount = ({ user: propUser }) => {
                                         <InfoTile icon={ShieldCheck} label="Religion" value={user?.religion || 'N/A'} accent="slate" />
                                     )}
 
-                                    <InfoTile icon={Mail} label="Registered Email" value={user?.email || 'N/A'} accent="blue" lowercase />
+                                    {['student', 'teacher', 'finance'].includes(user?.role) ? (
+                                        <>
+                                            <InfoTile icon={Fingerprint} label="Login ID" value={user?.email || 'N/A'} accent="slate" lowercase />
+                                            <InfoTile icon={Mail} label="Registered Email (Gmail)" value={user?.registeredEmail || 'Not Linked Yet'} accent="blue" lowercase />
+                                        </>
+                                    ) : (
+                                        <InfoTile icon={Mail} label="Registered Email" value={user?.email || 'N/A'} accent="blue" lowercase />
+                                    )}
 
                                     {user?.role === 'teacher' && (
                                         <InfoTile

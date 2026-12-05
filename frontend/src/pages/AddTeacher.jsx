@@ -28,7 +28,7 @@ const AddTeacher = () => {
     const [calDate, setCalDate] = useState(new Date(1990, 0, 1)); 
 
     const [teacherData, setTeacherData] = useState({
-        name: '', email: '', password: '', subjects: '', assignedClass: '',
+        name: '', email: '', registeredEmail: '', password: '', subjects: '', assignedClass: '',
         fatherName: '', motherName: '', dob: '', gender: 'Male', religion: '',
         phone: '', address: { pincode: '', district: '', state: '', fullAddress: '' }
     });
@@ -121,6 +121,13 @@ const AddTeacher = () => {
     // --- Manual Add Form ---
     const handleAddTeacher = async (e) => {
         e.preventDefault();
+
+        const gmailRegex = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
+        const cleanRegEmail = (teacherData.registeredEmail || '').trim().toLowerCase();
+        if (!gmailRegex.test(cleanRegEmail)) {
+            setMsg("Please enter a valid @gmail.com Registered Email ID! ⚠️");
+            return;
+        }
         
         if(teacherData.password !== confirmPass) {
             alert("Passwords do not match!");
@@ -137,6 +144,8 @@ const AddTeacher = () => {
             const currentUser = JSON.parse(localStorage.getItem('user'));
             const processedData = {
                 ...teacherData,
+                email: teacherData.email.trim().toLowerCase(),
+                registeredEmail: cleanRegEmail,
                 role: isFinance ? 'finance' : 'teacher',
                 schoolId: currentUser?.schoolId,
                 assignedClass: isFinance ? null : (teacherData.assignedClass?.trim().toUpperCase() || null),
@@ -218,8 +227,8 @@ const AddTeacher = () => {
                         <button
                             type="button"
                             onClick={() => {
-                                const csvContent = "name,role,subjects,assignedClass,fatherName,motherName,dob,gender,religion,phone,pincode,district,state,fullAddress\n" +
-                                                   "Ravi Kumar,teacher,Math,10-C,Deshwal,Neeta,1990-05-15,Male,Hindu,9876543210,110001,Delhi,Delhi,Noida Sec 15";
+                                const csvContent = "name,role,registeredEmail,subjects,assignedClass,fatherName,motherName,dob,gender,religion,phone,pincode,district,state,fullAddress\n" +
+                                                   "Ravi Kumar,teacher,ravi.kumar@gmail.com,Math,10-C,Deshwal,Neeta,1990-05-15,Male,Hindu,9876543210,110001,Delhi,Delhi,Noida Sec 15";
                                 const blob = new Blob([csvContent], { type: 'text/csv' });
                                 const url = window.URL.createObjectURL(blob);
                                 const a = document.createElement('a');
@@ -291,18 +300,46 @@ const AddTeacher = () => {
                                     <h3 className="text-[16px] font-black uppercase tracking-widest text-slate-800">System Credentials</h3>
                                 </div>
                                 
-                                <div className="space-y-2">
-                                    <label className="text-[14px] text-slate-500 ml-2 font-black uppercase tracking-wider flex items-center gap-2">
-                                        <Mail size={14}/> Faculty Email
-                                    </label>
-                                    <input 
-                                        type="email" 
-                                        name={`faculty_email_${Math.random()}`}
-                                        autoComplete="new-password"
-                                        placeholder="faculty@eduflow.ai" 
-                                        className="w-full p-4 bg-white rounded-[1.5rem] border border-slate-200 outline-none text-[16px] font-bold text-slate-700 focus:border-[#42A5F5] focus:ring-4 focus:ring-blue-50 transition-all shadow-inner"
-                                        onChange={(e) => setTeacherData({ ...teacherData, email: e.target.value })} required 
-                                    />
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    <div className="space-y-2">
+                                        <label className="text-[14px] text-slate-500 ml-2 font-black uppercase tracking-wider flex items-center gap-2">
+                                            <Fingerprint size={14}/> {isFinance ? 'Finance Login ID *' : 'Faculty Login ID *'}
+                                        </label>
+                                        <input 
+                                            type="email" 
+                                            name={`faculty_login_${Math.random()}`}
+                                            autoComplete="new-password"
+                                            placeholder={isFinance ? "e.g. finance@eduflow.ai" : "e.g. ravi@eduflow.ai"} 
+                                            className="w-full p-4 bg-white rounded-[1.5rem] border border-slate-200 outline-none text-[16px] font-bold text-slate-700 focus:border-[#42A5F5] focus:ring-4 focus:ring-blue-50 transition-all shadow-inner"
+                                            value={teacherData.email}
+                                            onChange={(e) => setTeacherData({ ...teacherData, email: e.target.value.replace(/\s/g, '').toLowerCase() })} required 
+                                        />
+                                        <p className="text-[11px] text-slate-400 font-bold ml-2">Used to sign in to the portal/app.</p>
+                                    </div>
+
+                                    <div className="space-y-2">
+                                        <label className="text-[14px] text-slate-500 ml-2 font-black uppercase tracking-wider flex items-center gap-2">
+                                            <Mail size={14}/> Registered Email ID (Gmail) *
+                                        </label>
+                                        <input 
+                                            type="email" 
+                                            name={`faculty_gmail_${Math.random()}`}
+                                            autoComplete="new-password"
+                                            placeholder="e.g. ravikumar@gmail.com" 
+                                            className={`w-full p-4 bg-white rounded-[1.5rem] border outline-none text-[16px] font-bold text-slate-700 transition-all shadow-inner ${
+                                                teacherData.registeredEmail && !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(teacherData.registeredEmail)
+                                                    ? 'border-rose-400 focus:border-rose-500 focus:ring-4 focus:ring-rose-50'
+                                                    : 'border-slate-200 focus:border-[#42A5F5] focus:ring-4 focus:ring-blue-50'
+                                            }`}
+                                            value={teacherData.registeredEmail}
+                                            onChange={(e) => setTeacherData({ ...teacherData, registeredEmail: e.target.value.replace(/\s/g, '').toLowerCase() })} required 
+                                        />
+                                        {teacherData.registeredEmail && !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(teacherData.registeredEmail) ? (
+                                            <p className="text-[11px] text-rose-500 font-black ml-2">Must be a valid @gmail.com address! ⚠️</p>
+                                        ) : (
+                                            <p className="text-[11px] text-slate-400 font-bold ml-2">OTP for Forgot Password will be sent here.</p>
+                                        )}
+                                    </div>
                                 </div>
 
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

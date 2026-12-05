@@ -209,6 +209,14 @@ const ManageUsers = () => {
         try {
             const payload = new FormData();
             payload.append('name', (editingUser.name || '').trim());
+            if (['student', 'teacher', 'finance'].includes(editingUser.role)) {
+                const cleanRegEmail = (editingUser.registeredEmail || '').trim().toLowerCase();
+                if (cleanRegEmail && !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(cleanRegEmail)) {
+                    setIsSaving(false);
+                    return triggerToast('Registered Email must end with @gmail.com! ⚠️', 'error');
+                }
+                payload.append('registeredEmail', cleanRegEmail);
+            }
             payload.append('phone', (editingUser.phone || '').trim());
             payload.append('gender', editingUser.gender || '');
             if (editingUser.dob) payload.append('dob', editingUser.dob.split('T')[0]);
@@ -507,6 +515,13 @@ const ManageUsers = () => {
                                                             CT: {u.assignedClass}
                                                         </span>
                                                     )}
+
+                                                    {['student', 'teacher', 'finance'].includes(resolvedRole) && !u.registeredEmail && (
+                                                        <span className="px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-500/15 text-rose-500 text-[10px] font-black uppercase">
+                                                            Gmail Pending
+                                                        </span>
+                                                    )}
+
                                                 </div>
                                             </div>
                                         </div>
@@ -637,7 +652,9 @@ const ManageUsers = () => {
 
                                         <div className="flex-1 min-w-0 text-center sm:text-left space-y-1">
                                             <p className="text-xs font-black text-slate-400 uppercase tracking-wider">
-                                                Registered Email (Read-Only)
+                                                {['student', 'teacher', 'finance'].includes(editingUser.role)
+                                                    ? 'Login ID (Read-Only)'
+                                                    : 'Registered Email (Read-Only)'}
                                             </p>
                                             <p className="text-sm font-black text-slate-700 dark:text-slate-200 break-all">
                                                 {editingUser.email || 'N/A'}
@@ -686,6 +703,30 @@ const ManageUsers = () => {
                                                 className="w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-800 dark:text-white outline-none focus:border-[#42A5F5]"
                                             />
                                         </div>
+
+                                        {['student', 'teacher', 'finance'].includes(editingUser.role) && (
+                                            <div className="sm:col-span-2">
+                                                <label className="text-[10px] font-black text-[#42A5F5] uppercase tracking-widest ml-1 mb-1.5 block">
+                                                    Registered Email ID (Gmail Only — For OTP Reset)
+                                                </label>
+                                                <input
+                                                    type="email"
+                                                    placeholder="e.g. user@gmail.com"
+                                                    value={editingUser.registeredEmail || ''}
+                                                    onChange={(e) => setEditingUser({ ...editingUser, registeredEmail: e.target.value.replace(/\s/g, '').toLowerCase() })}
+                                                    className={`w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border text-sm font-bold text-slate-800 dark:text-white outline-none ${
+                                                        editingUser.registeredEmail && !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(editingUser.registeredEmail)
+                                                            ? 'border-rose-400 focus:border-rose-500'
+                                                            : 'border-slate-200 dark:border-slate-700 focus:border-[#42A5F5]'
+                                                    }`}
+                                                />
+                                                {editingUser.registeredEmail && !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(editingUser.registeredEmail) && (
+                                                    <p className="text-[11px] font-black text-rose-500 mt-1 ml-1">
+                                                        Must be a valid @gmail.com address! ⚠️
+                                                    </p>
+                                                )}
+                                            </div>
+                                        )}
 
                                         {editingUser.role !== 'driver' && (
                                             <>

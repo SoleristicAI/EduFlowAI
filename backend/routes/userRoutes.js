@@ -27,9 +27,11 @@ const uploadCloudinary = multer({
     limits: { fileSize: 5000000 }
 });
 
+const GMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
+
 router.post('/add-teacher', protect, adminOnly, async (req, res) => {
     const {
-        name, email, password, subjects,
+        name, email, registeredEmail, password, subjects,
         fatherName, motherName, dob, gender, religion,
         phone, address
     } = req.body;
@@ -37,6 +39,11 @@ router.post('/add-teacher', protect, adminOnly, async (req, res) => {
     try {
         const userExists = await User.findOne({ email });
         if (userExists) return res.status(400).json({ message: 'User already exists' });
+
+        const cleanRegEmail = (registeredEmail || '').trim().toLowerCase();
+        if (!cleanRegEmail || !GMAIL_REGEX.test(cleanRegEmail)) {
+            return res.status(400).json({ message: 'Valid @gmail.com Registered Email ID is required! ⚠️' });
+        }
 
         // Step 1: Find the latest teacher in THIS school
         const lastTeacher = await User.findOne({
@@ -57,6 +64,7 @@ router.post('/add-teacher', protect, adminOnly, async (req, res) => {
             schoolId: req.user.schoolId,
             name,
             email,
+            registeredEmail: cleanRegEmail,
             password,
             role: 'teacher',
             employeeId: nextEmpId,
@@ -78,7 +86,7 @@ router.post('/add-teacher', protect, adminOnly, async (req, res) => {
 // Admin adds a student (STRICT AUTO ENROLLMENT NO. + DOB LOGS)
 router.post('/add-student', protect, adminOnly, async (req, res) => {
     const {
-        name, email, password, grade,
+        name, email, registeredEmail, password, grade,
         fatherName, motherName, dob, gender, religion, admissionNo,
         phone, address
     } = req.body;
@@ -88,6 +96,11 @@ router.post('/add-student', protect, adminOnly, async (req, res) => {
 
         const userExists = await User.findOne({ email });
         if (userExists) return res.status(400).json({ message: 'User already exists' });
+
+        const cleanRegEmail = (registeredEmail || '').trim().toLowerCase();
+        if (!cleanRegEmail || !GMAIL_REGEX.test(cleanRegEmail)) {
+            return res.status(400).json({ message: 'Valid @gmail.com Registered Email ID is required! ⚠️' });
+        }
 
         // 🔥 EXPECTED FORMAT CALCULATION (e.g., STU10A) 🔥
         const classCode = grade ? grade.replace(/[^a-zA-Z0-9]/g, "").toUpperCase() : "GEN";
@@ -133,6 +146,7 @@ router.post('/add-student', protect, adminOnly, async (req, res) => {
             schoolId: req.user.schoolId,
             name,
             email,
+            registeredEmail: cleanRegEmail,
             password,
             role: 'student',
             enrollmentNo: nextEnrollNo,
@@ -167,7 +181,7 @@ router.get('/students/:grade', protect, async (req, res) => {
             schoolId: req.user.schoolId,
             status: { $nin: ['Alumni', 'Left'] }
         })
-            .select('role name email enrollmentNo grade fatherName motherName dob gender religion admissionNo phone address avatar transportRoute transportStop')
+            .select('role name email registeredEmail enrollmentNo grade fatherName motherName dob gender religion admissionNo phone address avatar transportRoute transportStop')
             .populate({
                 path: 'transportRoute',
                 select: 'routeName _id' // Safely sirf jaruri cheezein hi laayega
@@ -335,6 +349,14 @@ router.put('/update/:id', protect, adminOnly, uploadCloudinary.single('avatar'),
         // Purane Librarian / Transport Incharge ko bhi missing employeeId assign kar do
         if (!user.employeeId && ROLE_ID_PREFIX[user.role]) {
             user.employeeId = await generateRoleEmpId(req.user.schoolId, user.role, ROLE_ID_PREFIX[user.role]);
+        }
+
+        if (req.body.registeredEmail !== undefined) {
+            const cleanRegEmail = String(req.body.registeredEmail || '').trim().toLowerCase();
+            if (cleanRegEmail && !GMAIL_REGEX.test(cleanRegEmail)) {
+                return res.status(400).json({ message: 'Registered Email must be a valid @gmail.com address! ⚠️' });
+            }
+            req.body.registeredEmail = cleanRegEmail;
         }
 
         Object.assign(user, req.body);

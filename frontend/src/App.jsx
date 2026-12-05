@@ -159,14 +159,23 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [showPass, setShowPass] = useState(false); // Password visibility toggle ke liye
   const [showConfirm, setShowConfirm] = useState(false); // 👈 YE NAYI WALI ADD KAR DE
-  const [showBypass, setShowBypass] = useState(false);
-  const [bypassStep, setBypassStep] = useState(1); // 1: Email Input, 2: OTP & New Password
-  const [bypassData, setBypassData] = useState({ email: '', otp: '', newPassword: '', confirmPassword: '' });
-  const [loginError, setLoginError] = useState(''); // Error message ke liye
-  const [bypassMsg, setBypassMsg] = useState({ text: '', type: '' }); // Reset messages ke liye
+const [showBypass, setShowBypass] = useState(false);
+  const [bypassStep, setBypassStep] = useState(1); // 1: Identity Input, 2: OTP & New Password
+  const [bypassData, setBypassData] = useState({ identity: '', otp: '', newPassword: '', confirmPassword: '' });
+  const [bypassLoading, setBypassLoading] = useState(false);
+  const [maskedEmail, setMaskedEmail] = useState('');
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [loginError, setLoginError] = useState('');
+  const [bypassMsg, setBypassMsg] = useState({ text: '', type: '' });
   const navigate = useNavigate();
   const location = useLocation();
   const { isDarkMode, isMatrixActive } = useTheme();
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const timer = setInterval(() => setOtpCooldown(prev => prev - 1), 1000);
+    return () => clearInterval(timer);
+  }, [otpCooldown]);
 
   useEffect(() => {
     if (user?.role === 'admin') {
@@ -179,19 +188,28 @@ function App() {
 
   useEffect(() => {
     const savedUser = localStorage.getItem('user');
-
     if (savedUser) {
       setUser(JSON.parse(savedUser));
     }
-
     setCheckingAuth(false);
   }, []);
+
+  const closeBypassModal = () => {
+    if (bypassLoading) return;
+    setShowBypass(false);
+    setBypassStep(1);
+    setBypassData({ identity: '', otp: '', newPassword: '', confirmPassword: '' });
+    setMaskedEmail('');
+    setOtpCooldown(0);
+    setBypassMsg({ text: '', type: '' });
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoading(true);
-    setLoginError(''); // Naya attempt shuru hote hi error clear
+    setLoginError('');
     try {
-      const { data } = await API.post('/auth/login', { email, password });
+      const { data } = await API.post('/auth/login', { email: email.trim(), password });
 
       setUser(data);
       localStorage.setItem('user', JSON.stringify(data));
@@ -201,56 +219,79 @@ function App() {
         navigate("/superadmin/dashboard");
       } else if (data.role === 'finance') {
         navigate("/finance/dashboard");
-      } else if (data.role === 'transport_incharge') { // 🔥 NAYA REDIRECT
+      } else if (data.role === 'transport_incharge') {
         navigate("/transport/dashboard");
-      } else if (data.role === 'librarian') { // 🔥 LIBRARIAN REDIRECT
+      } else if (data.role === 'librarian') {
         navigate("/librarian/dashboard");
       } else {
         navigate("/");
       }
     } catch (error) {
       setLoading(false);
-      // Alert ki jagah state mein message set kar diya
       setLoginError(error.response?.data?.message || "Login failed! Check your credentials.");
     }
   };
-  const handleSendOTP = async () => {
-    setBypassMsg({ text: '', type: '' }); // Reset previous messages
+
+  const handleSendOTP = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    const id = bypassData.identity.trim();
+    if (!id) {
+      return setBypassMsg({ text: "Please enter your Login ID! ⚠️", type: 'error' });
+    }
+    setBypassLoading(true);
+    setBypassMsg({ text: '', type: '' });
     try {
-      await API.post('/auth/send-otp', { email: bypassData.email });
+      const { data } = await API.post('/auth/send-otp', { identity: id });
+      setMaskedEmail(data.maskedEmail || '');
       setBypassStep(2);
-      setBypassMsg({ text: "OTP sent to your registered email", type: 'success' });
-    } catch (err) {
-      const errorResponse = err.response?.data?.message || "";
-
-      // Agar backend se 'identity not found' jaisa kuch aaye toh 'Invalid email' dikhao
-      const customMessage = errorResponse.toLowerCase().includes("identity")
-        ? "Invalid email id! ⚠️"
-        : errorResponse || "Transmission failed";
-
+      setOtpCooldown(30);
       setBypassMsg({
-        text: customMessage,
+        text: data.message || `6-digit OTP sent to ${data.maskedEmail || 'your registered Gmail'} ✅`,
+        type: 'success'
+      });
+    } catch (err) {
+      setBypassMsg({
+        text: err.response?.data?.message || "Could not send OTP. Please try again.",
         type: 'error'
       });
+    } finally {
+      setBypassLoading(false);
     }
   };
 
-  const handleResetFinal = async () => {
-    if (bypassData.newPassword !== bypassData.confirmPassword) {
-      return setBypassMsg({ text: "Ciphers do not match!", type: 'error' });
+  const handleResetFinal = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    if (bypassData.otp.trim().length !== 6) {
+      return setBypassMsg({ text: "Please enter the valid 6-digit OTP! ⚠️", type: 'error' });
     }
+    if (bypassData.newPassword.length < 6) {
+      return setBypassMsg({ text: "Password must be at least 6 characters long! ⚠️", type: 'error' });
+    }
+    if (bypassData.newPassword !== bypassData.confirmPassword) {
+      return setBypassMsg({ text: "Passwords do not match! ❌", type: 'error' });
+    }
+
+    setBypassLoading(true);
+    setBypassMsg({ text: '', type: '' });
     try {
-      await API.post('/auth/reset-password', bypassData);
-      setBypassMsg({ text: "Password updated successfully! Please log in again. 🔐", type: 'success' });
-      // 2 sec baad modal band kar do taaki user message padh le
+      const { data } = await API.post('/auth/reset-password', {
+        identity: bypassData.identity.trim(),
+        otp: bypassData.otp.trim(),
+        newPassword: bypassData.newPassword
+      });
+      setBypassMsg({ text: data.message || "Password updated successfully! Login now. 🔐", type: 'success' });
       setTimeout(() => {
         setShowBypass(false);
         setBypassStep(1);
-        setBypassData({ email: '', otp: '', newPassword: '', confirmPassword: '' });
+        setBypassData({ identity: '', otp: '', newPassword: '', confirmPassword: '' });
+        setMaskedEmail('');
+        setOtpCooldown(0);
         setBypassMsg({ text: '', type: '' });
-      }, 2500);
+      }, 2200);
     } catch (err) {
-      setBypassMsg({ text: err.response?.data?.message || "Reset Failed", type: 'error' });
+      setBypassMsg({ text: err.response?.data?.message || "Invalid or Expired OTP ❌", type: 'error' });
+    } finally {
+      setBypassLoading(false);
     }
   };
 
@@ -348,10 +389,10 @@ function App() {
                       <Mail size={20} />
                     </div>
                     <input
-                      type="email"
+                      type="text"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="Email ID"
+                      placeholder="Login ID"
                       className="w-full bg-slate-50 border border-slate-400 py-5 pl-14 pr-8 rounded-[2.5rem] outline-none text-slate-700 font-bold text-[16px] italic focus:border-[#42A5F5] focus:bg-white transition-all"
                       required
                     />
@@ -395,45 +436,208 @@ function App() {
               </div>
             </motion.div>
 
-            {/* BYPASS MODAL (FORGOT PASSWORD) - Tera Pura Code */}
+            {/* WEB FORGOT PASSWORD MODAL */}
             <AnimatePresence>
               {showBypass && (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[100] bg-slate-900/40 backdrop-blur-md flex items-center justify-center p-6 italic">
-                  <motion.div initial={{ scale: 0.9, y: 20 }} animate={{ scale: 1, y: 0 }} className="bg-white border border-[#DDE3EA] p-10 rounded-[3.5rem] w-full max-w-md shadow-2xl relative overflow-hidden">
-                    <button onClick={() => { setShowBypass(false); setBypassStep(1) }} className="absolute top-8 right-8 text-slate-900 hover:text-slate-600 transition-all p-2 bg-slate-50 rounded-full"><X size={20} /></button>
-                    <div className="flex items-center gap-3 mb-8">
-                      <ShieldCheck className="text-[#42A5F5]" size={24} />
-                      <h3 className="text-3xl font-black text-slate-800 tracking-tighter italic capitalize">Password Reset</h3>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={closeBypassModal}
+                  className="fixed inset-0 z-[100] bg-slate-900/55 backdrop-blur-md flex items-center justify-center p-4"
+                >
+                  <motion.div
+                    initial={{ scale: 0.94, y: 20, opacity: 0 }}
+                    animate={{ scale: 1, y: 0, opacity: 1 }}
+                    exit={{ scale: 0.94, y: 20, opacity: 0 }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="bg-white border border-slate-200 rounded-[2.5rem] w-full max-w-md shadow-2xl overflow-hidden"
+                  >
+                    {/* Modal Header */}
+                    <div className="bg-gradient-to-r from-[#42A5F5] to-blue-600 px-7 py-6 text-white relative">
+                      <button
+                        type="button"
+                        onClick={closeBypassModal}
+                        className="absolute top-5 right-5 p-2 rounded-xl bg-white/20 hover:bg-white/30 text-white transition-all"
+                      >
+                        <X size={18} />
+                      </button>
+                      <div className="flex items-center gap-3">
+                        <div className="p-2.5 rounded-2xl bg-white/20 border border-white/25">
+                          <ShieldCheck size={22} />
+                        </div>
+                        <div>
+                          <h3 className="text-xl font-black tracking-tight">Reset Password</h3>
+                          <p className="text-[11px] font-bold text-blue-100 uppercase tracking-wider">
+                            {bypassStep === 1 ? 'Step 1 of 2 • Find Your Account' : 'Step 2 of 2 • Verify OTP & Set Password'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* 2-Step Progress Bar */}
+                      <div className="flex gap-2 mt-4">
+                        <div className="h-1.5 flex-1 rounded-full bg-white" />
+                        <div className={`h-1.5 flex-1 rounded-full transition-all ${bypassStep === 2 ? 'bg-white' : 'bg-white/30'}`} />
+                      </div>
                     </div>
 
-                    {bypassMsg.text && (
-                      <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className={`mb-6 p-4 rounded-2xl border flex items-center gap-3 ${bypassMsg.type === 'success' ? 'bg-blue-50 border-blue-200 text-[#42A5F5]' : 'bg-red-50 border-red-200 text-red-500'}`}>
-                        <Zap size={16} className={bypassMsg.type === 'success' ? 'animate-pulse' : ''} />
-                        <p className="text-[13px] font-bold italic">{bypassMsg.text}</p>
-                      </motion.div>
-                    )}
+                    <div className="p-7 space-y-5">
+                      {bypassMsg.text && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className={`p-3.5 rounded-2xl border flex items-start gap-2.5 text-xs font-bold ${
+                            bypassMsg.type === 'success'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              : 'bg-rose-50 border-rose-200 text-rose-600'
+                          }`}
+                        >
+                          <Zap size={15} className="shrink-0 mt-0.5" />
+                          <span>{bypassMsg.text}</span>
+                        </motion.div>
+                      )}
 
-                    {bypassStep === 1 ? (
-                      <div className="space-y-5">
-                        <p className="text-[15px] text-slate-700 font-bold italic ml-2">Enter Your Linked Email ID</p>
-                        <input type="email" placeholder="Registered Email ID" className="w-full bg-slate-50 p-5 rounded-2xl border border-slate-500 text-[15px] text-slate-700 outline-none focus:border-[#42A5F5] italic font-bold" onChange={(e) => setBypassData({ ...bypassData, email: e.target.value })} />
-                        <button onClick={handleSendOTP} className="w-full bg-[#42A5F5] text-white py-5 rounded-2xl font-black text-[15px] shadow-lg shadow-blue-50 active:scale-95 transition-all italic">Request OTP</button>
-                      </div>
-                    ) : (
-                      <div className="space-y-4">
-                        <p className="text-[13px] text-emerald-500 font-bold italic ml-2">OTP transmitted • Verify identity</p>
-                        <input type="text" placeholder="6-digit OTP" className="w-full bg-slate-50 p-5 rounded-2xl border border-slate-900 text-[15px] font-bold text-slate-900 outline-none focus:border-[#42A5F5]" value={bypassData.otp} onChange={(e) => setBypassData({ ...bypassData, otp: e.target.value })} />
-                        <div className="relative group">
-                          <input type={showPass ? "text" : "password"} placeholder="New Password" className="w-full bg-slate-50 p-5 pr-14 rounded-2xl border border-slate-900 text-[15px] font-bold text-slate-900 outline-none focus:border-[#42A5F5]" value={bypassData.newPassword} onChange={(e) => setBypassData({ ...bypassData, newPassword: e.target.value })} />
-                          <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-900 hover:text-[#42A5F5]">{showPass ? <EyeOff size={20} /> : <Eye size={20} />}</button>
-                        </div>
-                        <div className="relative group">
-                          <input type={showConfirm ? "text" : "password"} placeholder="Confirm Password" className="w-full bg-slate-50 p-5 pr-14 rounded-2xl border border-slate-900 text-[15px] font-bold text-slate-900 outline-none focus:border-[#42A5F5]" onChange={(e) => setBypassData({ ...bypassData, confirmPassword: e.target.value })} />
-                          <button type="button" onClick={() => setShowConfirm(!showConfirm)} className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-900 hover:text-[#42A5F5]">{showConfirm ? <EyeOff size={20} /> : <Eye size={20} />}</button>
-                        </div>
-                        <button onClick={handleResetFinal} className="w-full bg-[#42A5F5] text-white py-5 rounded-2xl font-black text-[15px] shadow-lg shadow-blue-50 active:scale-95 transition-all italic">Reset Password</button>
-                      </div>
-                    )}
+                      {bypassStep === 1 ? (
+                        <form onSubmit={handleSendOTP} className="space-y-4">
+                          <div>
+                            <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest ml-1 mb-1.5 block">
+                              Login ID
+                            </label>
+                            <div className="relative">
+                              <Mail size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                              <input
+                                type="text"
+                                placeholder="Enter your Login ID"
+                                value={bypassData.identity}
+                                onChange={(e) => setBypassData({ ...bypassData, identity: e.target.value })}
+                                className="w-full bg-slate-50 pl-11 pr-4 py-4 rounded-2xl border border-slate-200 text-sm font-bold text-slate-800 outline-none focus:border-[#42A5F5] focus:bg-white transition-all"
+                                required
+                              />
+                            </div>
+                            <p className="text-[11px] text-slate-400 font-semibold mt-2 ml-1">
+                              A 6-digit verification OTP will be emailed to your account's registered Gmail ID.
+                            </p>
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={bypassLoading}
+                            className="w-full bg-gradient-to-r from-[#42A5F5] to-blue-600 hover:brightness-105 disabled:opacity-50 text-white py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg shadow-blue-500/25 flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
+                          >
+                            {bypassLoading ? (
+                              <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                            ) : (
+                              <>Send Verification OTP <Zap size={15} className="fill-white" /></>
+                            )}
+                          </button>
+                        </form>
+                      ) : (
+                        <form onSubmit={handleResetFinal} className="space-y-4">
+                          {/* Masked Gmail Confirmation Strip */}
+                          <div className="p-3.5 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">OTP Sent To</p>
+                              <p className="text-xs font-black text-[#42A5F5] truncate">{maskedEmail || 'Registered Gmail'}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => { setBypassStep(1); setBypassMsg({ text: '', type: '' }); }}
+                              className="text-[11px] font-black text-slate-500 hover:text-[#42A5F5] underline shrink-0"
+                            >
+                              Change ID
+                            </button>
+                          </div>
+
+                          {/* 6-Digit OTP Input */}
+                          <div>
+                            <div className="flex items-center justify-between mb-1.5 px-1">
+                              <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
+                                6-Digit OTP
+                              </label>
+                              <button
+                                type="button"
+                                disabled={otpCooldown > 0 || bypassLoading}
+                                onClick={handleSendOTP}
+                                className="text-[11px] font-black text-[#42A5F5] disabled:text-slate-400 hover:underline"
+                              >
+                                {otpCooldown > 0 ? `Resend in ${otpCooldown}s` : 'Resend OTP'}
+                              </button>
+                            </div>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={6}
+                              placeholder="• • • • • •"
+                              value={bypassData.otp}
+                              onChange={(e) => setBypassData({ ...bypassData, otp: e.target.value.replace(/\D/g, '') })}
+                              className="w-full bg-slate-50 py-3.5 px-4 rounded-2xl border border-slate-200 text-center text-xl font-black tracking-[0.6em] text-slate-800 outline-none focus:border-[#42A5F5] focus:bg-white transition-all"
+                              required
+                            />
+                          </div>
+
+                          {/* New Password */}
+                          <div className="relative">
+                            <Lock size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                            <input
+                              type={showPass ? 'text' : 'password'}
+                              placeholder="New Password (min 6 chars)"
+                              value={bypassData.newPassword}
+                              onChange={(e) => setBypassData({ ...bypassData, newPassword: e.target.value })}
+                              className="w-full bg-slate-50 pl-11 pr-12 py-3.5 rounded-2xl border border-slate-200 text-sm font-bold text-slate-800 outline-none focus:border-[#42A5F5] focus:bg-white"
+                              required
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowPass(!showPass)}
+                              className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#42A5F5]"
+                            >
+                              {showPass ? <EyeOff size={18} /> : <Eye size={18} />}
+                            </button>
+                          </div>
+
+                          {/* Confirm Password */}
+                          <div>
+                            <div className="relative">
+                              <Lock size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                              <input
+                                type={showConfirm ? 'text' : 'password'}
+                                placeholder="Confirm New Password"
+                                value={bypassData.confirmPassword}
+                                onChange={(e) => setBypassData({ ...bypassData, confirmPassword: e.target.value })}
+                                className={`w-full bg-slate-50 pl-11 pr-12 py-3.5 rounded-2xl border text-sm font-bold text-slate-800 outline-none focus:bg-white ${
+                                  bypassData.confirmPassword && bypassData.newPassword !== bypassData.confirmPassword
+                                    ? 'border-rose-400 focus:border-rose-500'
+                                    : 'border-slate-200 focus:border-[#42A5F5]'
+                                }`}
+                                required
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowConfirm(!showConfirm)}
+                                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#42A5F5]"
+                              >
+                                {showConfirm ? <EyeOff size={18} /> : <Eye size={18} />}
+                              </button>
+                            </div>
+                            {bypassData.confirmPassword && bypassData.newPassword !== bypassData.confirmPassword && (
+                              <p className="text-[11px] font-bold text-rose-500 mt-1 ml-1">Passwords do not match</p>
+                            )}
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={bypassLoading}
+                            className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
+                          >
+                            {bypassLoading ? (
+                              <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                            ) : (
+                              'Verify & Update Password'
+                            )}
+                          </button>
+                        </form>
+                      )}
+                    </div>
                   </motion.div>
                 </motion.div>
               )}

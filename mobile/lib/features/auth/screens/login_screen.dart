@@ -707,7 +707,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           context.go('/superadmin/dashboard');
         } else if (role == 'finance') {
           context.go('/finance/dashboard');
-        } else if (role == 'transport_incharge') { 
+        } else if (role == 'transport_incharge') {
           // 👇🔥 NAYA ROUTE ADD KIYA 🔥👇
           context.go('/transporter/dashboard');
         } else {
@@ -762,7 +762,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.close_rounded, color: Color(0xFF94A3B8)),
+                          icon: const Icon(Icons.close_rounded,
+                              color: Color(0xFF94A3B8)),
                           onPressed: () => Navigator.pop(context),
                         ),
                       ],
@@ -774,7 +775,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
                       child: Text(
                         content,
-                        style: const TextStyle(fontSize: 13.5, height: 1.65, color: Color(0xFF475569)),
+                        style: const TextStyle(
+                            fontSize: 13.5,
+                            height: 1.65,
+                            color: Color(0xFF475569)),
                       ),
                     ),
                   ),
@@ -817,7 +821,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 Container(
                   decoration: const BoxDecoration(
                     gradient: LinearGradient(
-                      colors: [Color(0xFFE0F2FE), Color(0xFFF8FAFC), Color(0xFFF1F5F9)],
+                      colors: [
+                        Color(0xFFE0F2FE),
+                        Color(0xFFF8FAFC),
+                        Color(0xFFF1F5F9)
+                      ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
@@ -865,7 +873,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 Positioned.fill(
                   child: BackdropFilter(
                     filter: ImageFilter.blur(sigmaX: 50, sigmaY: 50),
-                    child: Container(color: Colors.white.withValues(alpha: 0.15)),
+                    child:
+                        Container(color: Colors.white.withValues(alpha: 0.15)),
                   ),
                 ),
 
@@ -881,7 +890,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       final t = (_bgController.value + index * 0.06) % 1.0;
                       final drift = math.sin(t * 2 * math.pi) * 14;
                       return Positioned(
-                        left: startX * MediaQuery.of(context).size.width + drift,
+                        left:
+                            startX * MediaQuery.of(context).size.width + drift,
                         top: startY * MediaQuery.of(context).size.height,
                         child: Opacity(
                           opacity: 0.35 + (math.sin(t * 2 * math.pi) * 0.25),
@@ -891,7 +901,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: accent,
-                              boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.5), blurRadius: size * 2)],
+                              boxShadow: [
+                                BoxShadow(
+                                    color: accent.withValues(alpha: 0.5),
+                                    blurRadius: size * 2)
+                              ],
                             ),
                           ),
                         ),
@@ -913,7 +927,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                           trigger: _shakeTrigger,
                           child: Container(
                             width: double.infinity,
-                            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 24, vertical: 40),
                             decoration: BoxDecoration(
                               color: Colors.white,
                               borderRadius: BorderRadius.circular(50),
@@ -934,7 +949,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.center,
                                   children: [
-                                    const Icon(Icons.memory, color: accent, size: 36)
+                                    const Icon(Icons.memory,
+                                            color: accent, size: 36)
                                         .animate(onPlay: (c) => c.repeat())
                                         .rotate(duration: 10.seconds),
                                     const SizedBox(width: 14),
@@ -954,18 +970,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
                                         boxShadow: [
-                                          BoxShadow(color: gold.withValues(alpha: 0.35), blurRadius: 8, spreadRadius: 1),
+                                          BoxShadow(
+                                              color:
+                                                  gold.withValues(alpha: 0.35),
+                                              blurRadius: 8,
+                                              spreadRadius: 1),
                                         ],
                                       ),
-                                      child: const Icon(Icons.bolt, color: gold, size: 38),
+                                      child: const Icon(Icons.bolt,
+                                          color: gold, size: 38),
                                     )
-                                        .animate(onPlay: (c) => c.repeat(reverse: true))
-                                        .scale(duration: 1500.ms, begin: const Offset(1, 1), end: const Offset(1.12, 1.12)),
+                                        .animate(
+                                            onPlay: (c) =>
+                                                c.repeat(reverse: true))
+                                        .scale(
+                                            duration: 1500.ms,
+                                            begin: const Offset(1, 1),
+                                            end: const Offset(1.12, 1.12)),
                                   ],
-                                )
-                                    .animate()
-                                    .fadeIn(duration: 500.ms)
-                                    .scale(begin: const Offset(0.85, 0.85), curve: Curves.easeOutBack),
+                                ).animate().fadeIn(duration: 500.ms).scale(
+                                    begin: const Offset(0.85, 0.85),
+                                    curve: Curves.easeOutBack),
 
                                 const SizedBox(height: 12),
 
@@ -973,13 +998,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                 Container(
                                   height: 4,
                                   width: 60,
-                                  decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(10)),
+                                  decoration: BoxDecoration(
+                                      color: accent,
+                                      borderRadius: BorderRadius.circular(10)),
                                 )
                                     .animate()
                                     .fadeIn(delay: 250.ms, duration: 300.ms)
                                     .then()
-                                    .animate(onPlay: (c) => c.repeat(reverse: true))
-                                    .scaleX(duration: 1.2.seconds, begin: 1, end: 1.5),
+                                    .animate(
+                                        onPlay: (c) => c.repeat(reverse: true))
+                                    .scaleX(
+                                        duration: 1.2.seconds,
+                                        begin: 1,
+                                        end: 1.5),
 
                                 const SizedBox(height: 16),
 
@@ -992,7 +1023,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                     fontSize: 14,
                                     letterSpacing: 1,
                                   ),
-                                ).animate().fadeIn(delay: 350.ms, duration: 400.ms),
+                                )
+                                    .animate()
+                                    .fadeIn(delay: 350.ms, duration: 400.ms),
 
                                 const SizedBox(height: 35),
 
@@ -1001,11 +1034,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                   controller: _emailController,
                                   focusNode: _emailFocus,
                                   scanController: _scanController,
-                                  hint: "Email ID",
-                                  icon: Icons.email_outlined,
-                                  keyboardType: TextInputType.emailAddress,
+                                  hint: "Login ID",
+                                  icon: Icons.badge_outlined,
+                                  keyboardType: TextInputType.text,
                                   accent: accent,
-                                ).animate().fadeIn(delay: 450.ms, duration: 450.ms).slideY(begin: 0.25, curve: Curves.easeOutCubic),
+                                )
+                                    .animate()
+                                    .fadeIn(delay: 450.ms, duration: 450.ms)
+                                    .slideY(
+                                        begin: 0.25,
+                                        curve: Curves.easeOutCubic),
 
                                 const SizedBox(height: 20),
 
@@ -1019,22 +1057,35 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                   obscureText: !_showPass,
                                   accent: accent,
                                   suffix: GestureDetector(
-                                    onTap: () => setState(() => _showPass = !_showPass),
+                                    onTap: () =>
+                                        setState(() => _showPass = !_showPass),
                                     child: AnimatedSwitcher(
-                                      duration: const Duration(milliseconds: 250),
-                                      transitionBuilder: (child, anim) => RotationTransition(
-                                        turns: Tween<double>(begin: 0.75, end: 1).animate(anim),
-                                        child: ScaleTransition(scale: anim, child: child),
+                                      duration:
+                                          const Duration(milliseconds: 250),
+                                      transitionBuilder: (child, anim) =>
+                                          RotationTransition(
+                                        turns:
+                                            Tween<double>(begin: 0.75, end: 1)
+                                                .animate(anim),
+                                        child: ScaleTransition(
+                                            scale: anim, child: child),
                                       ),
                                       child: Icon(
-                                        _showPass ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                                        _showPass
+                                            ? Icons.visibility_off_outlined
+                                            : Icons.visibility_outlined,
                                         key: ValueKey(_showPass),
                                         color: const Color(0xFF94A3B8),
                                         size: 22,
                                       ),
                                     ),
                                   ),
-                                ).animate().fadeIn(delay: 550.ms, duration: 450.ms).slideY(begin: 0.25, curve: Curves.easeOutCubic),
+                                )
+                                    .animate()
+                                    .fadeIn(delay: 550.ms, duration: 450.ms)
+                                    .slideY(
+                                        begin: 0.25,
+                                        curve: Curves.easeOutCubic),
 
                                 // --- ERROR MESSAGE ---
                                 if (authState.error != null)
@@ -1043,7 +1094,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                     child: Text(
                                       authState.error!,
                                       style: const TextStyle(
-                                          color: Colors.redAccent, fontStyle: FontStyle.italic, fontWeight: FontWeight.bold, fontSize: 13),
+                                          color: Colors.redAccent,
+                                          fontStyle: FontStyle.italic,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13),
                                     ),
                                   ).animate().fadeIn().slideY(begin: -0.2),
 
@@ -1051,11 +1105,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
                                 // --- SECURE LOGIN & FORGOT PASSWORD ROW ---
                                 Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
                                     const Row(
                                       children: [
-                                        Icon(Icons.security, size: 16, color: Color(0xFF94A3B8)),
+                                        Icon(Icons.security,
+                                            size: 16, color: Color(0xFF94A3B8)),
                                         SizedBox(width: 6),
                                         Text("SECURE\nLOGIN",
                                             style: TextStyle(
@@ -1072,7 +1128,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                           context: context,
                                           isScrollControlled: true,
                                           backgroundColor: Colors.transparent,
-                                          builder: (context) => const ForgotPasswordModal(),
+                                          builder: (context) =>
+                                              const ForgotPasswordModal(),
                                         );
                                       },
                                       child: const Text("FORGOT PASSWORD?",
@@ -1084,21 +1141,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                               letterSpacing: 0.5)),
                                     ),
                                   ],
-                                ).animate().fadeIn(delay: 650.ms, duration: 400.ms),
+                                )
+                                    .animate()
+                                    .fadeIn(delay: 650.ms, duration: 400.ms),
 
                                 const SizedBox(height: 24),
 
                                 // --- PREMIUM LOGIN BUTTON ---
                                 GestureDetector(
-                                  onTapDown: (_) => _buttonPressController.forward(),
-                                  onTapUp: (_) => _buttonPressController.reverse(),
-                                  onTapCancel: () => _buttonPressController.reverse(),
-                                  onTap: authState.isLoading ? null : _handleLogin,
+                                  onTapDown: (_) =>
+                                      _buttonPressController.forward(),
+                                  onTapUp: (_) =>
+                                      _buttonPressController.reverse(),
+                                  onTapCancel: () =>
+                                      _buttonPressController.reverse(),
+                                  onTap:
+                                      authState.isLoading ? null : _handleLogin,
                                   child: AnimatedBuilder(
                                     animation: _buttonPressController,
                                     builder: (context, child) {
-                                      final scale = 1.0 - (_buttonPressController.value * 0.035);
-                                      return Transform.scale(scale: scale, child: child);
+                                      final scale = 1.0 -
+                                          (_buttonPressController.value *
+                                              0.035);
+                                      return Transform.scale(
+                                          scale: scale, child: child);
                                     },
                                     child: Container(
                                       width: double.infinity,
@@ -1111,44 +1177,77 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                           end: Alignment.centerRight,
                                         ),
                                         boxShadow: [
-                                          BoxShadow(color: accent.withValues(alpha: 0.4), blurRadius: 20, offset: const Offset(0, 8)),
+                                          BoxShadow(
+                                              color:
+                                                  accent.withValues(alpha: 0.4),
+                                              blurRadius: 20,
+                                              offset: const Offset(0, 8)),
                                         ],
                                       ),
                                       alignment: Alignment.center,
                                       child: AnimatedSwitcher(
-                                        duration: const Duration(milliseconds: 280),
+                                        duration:
+                                            const Duration(milliseconds: 280),
                                         transitionBuilder: (child, anim) =>
-                                            ScaleTransition(scale: anim, child: FadeTransition(opacity: anim, child: child)),
+                                            ScaleTransition(
+                                                scale: anim,
+                                                child: FadeTransition(
+                                                    opacity: anim,
+                                                    child: child)),
                                         child: _showSuccessPop
-                                            ? const Icon(Icons.check_circle_rounded, key: ValueKey('success'), color: Colors.white, size: 28)
+                                            ? const Icon(
+                                                    Icons.check_circle_rounded,
+                                                    key: ValueKey('success'),
+                                                    color: Colors.white,
+                                                    size: 28)
                                                 .animate()
-                                                .scale(begin: const Offset(0.5, 0.5), curve: Curves.elasticOut)
+                                                .scale(
+                                                    begin:
+                                                        const Offset(0.5, 0.5),
+                                                    curve: Curves.elasticOut)
                                             : authState.isLoading
                                                 ? const SizedBox(
                                                     key: ValueKey('loading'),
                                                     height: 24,
                                                     width: 24,
-                                                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                            color: Colors.white,
+                                                            strokeWidth: 3),
                                                   )
                                                 : const Row(
                                                     key: ValueKey('idle'),
-                                                    mainAxisAlignment: MainAxisAlignment.center,
+                                                    mainAxisAlignment:
+                                                        MainAxisAlignment
+                                                            .center,
                                                     children: [
                                                       Text("LOGIN",
                                                           style: TextStyle(
-                                                              color: Colors.white,
+                                                              color:
+                                                                  Colors.white,
                                                               fontSize: 16,
-                                                              fontWeight: FontWeight.w900,
-                                                              fontStyle: FontStyle.italic,
-                                                              letterSpacing: 1)),
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w900,
+                                                              fontStyle:
+                                                                  FontStyle
+                                                                      .italic,
+                                                              letterSpacing:
+                                                                  1)),
                                                       SizedBox(width: 8),
-                                                      Icon(Icons.bolt, size: 20, color: Colors.white),
+                                                      Icon(Icons.bolt,
+                                                          size: 20,
+                                                          color: Colors.white),
                                                     ],
                                                   ),
                                       ),
                                     ),
                                   ),
-                                ).animate().fadeIn(delay: 750.ms, duration: 450.ms).slideY(begin: 0.3, curve: Curves.easeOutBack),
+                                )
+                                    .animate()
+                                    .fadeIn(delay: 750.ms, duration: 450.ms)
+                                    .slideY(
+                                        begin: 0.3, curve: Curves.easeOutBack),
                               ],
                             ),
                           ),
@@ -1172,7 +1271,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             GestureDetector(
-                              onTap: () => _showLegalSheet("Privacy Policy", _privacyPolicyContent),
+                              onTap: () => _showLegalSheet(
+                                  "Privacy Policy", _privacyPolicyContent),
                               child: const Text(
                                 "PRIVACY POLICY",
                                 style: TextStyle(
@@ -1186,10 +1286,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             ),
                             const Padding(
                               padding: EdgeInsets.symmetric(horizontal: 8),
-                              child: Text("•", style: TextStyle(color: Color(0xFFCBD5E1))),
+                              child: Text("•",
+                                  style: TextStyle(color: Color(0xFFCBD5E1))),
                             ),
                             GestureDetector(
-                              onTap: () => _showLegalSheet("Terms of Service", _termsContent),
+                              onTap: () => _showLegalSheet(
+                                  "Terms of Service", _termsContent),
                               child: const Text(
                                 "TERMS & CONDITIONS",
                                 style: TextStyle(
@@ -1252,7 +1354,12 @@ class _PremiumField extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(40),
         boxShadow: isFocused
-            ? [BoxShadow(color: accent.withValues(alpha: 0.28), blurRadius: 22, spreadRadius: 1)]
+            ? [
+                BoxShadow(
+                    color: accent.withValues(alpha: 0.28),
+                    blurRadius: 22,
+                    spreadRadius: 1)
+              ]
             : [],
       ),
       child: Stack(
@@ -1263,17 +1370,29 @@ class _PremiumField extends StatelessWidget {
             focusNode: focusNode,
             obscureText: obscureText,
             keyboardType: keyboardType,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontStyle: FontStyle.italic, color: Color(0xFF334155)),
+            style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontStyle: FontStyle.italic,
+                color: Color(0xFF334155)),
             decoration: InputDecoration(
               hintText: hint,
-              hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontWeight: FontWeight.bold, fontStyle: FontStyle.italic),
+              hintStyle: const TextStyle(
+                  color: Color(0xFF94A3B8),
+                  fontWeight: FontWeight.bold,
+                  fontStyle: FontStyle.italic),
               prefixIcon: AnimatedBuilder(
                 animation: scanController,
                 builder: (context, child) {
-                  final pulse = isFocused ? (0.5 + 0.5 * math.sin(scanController.value * 2 * math.pi)) : 0.0;
+                  final pulse = isFocused
+                      ? (0.5 +
+                          0.5 * math.sin(scanController.value * 2 * math.pi))
+                      : 0.0;
                   return Transform.scale(
                     scale: 1.0 + (pulse * 0.12),
-                    child: Icon(icon, color: isFocused ? accent : accent.withValues(alpha: 0.75), size: 22),
+                    child: Icon(icon,
+                        color:
+                            isFocused ? accent : accent.withValues(alpha: 0.75),
+                        size: 22),
                   );
                 },
               ),
@@ -1283,7 +1402,8 @@ class _PremiumField extends StatelessWidget {
               contentPadding: const EdgeInsets.symmetric(vertical: 20),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(40),
-                borderSide: const BorderSide(color: Color(0xFFCBD5E1), width: 1),
+                borderSide:
+                    const BorderSide(color: Color(0xFFCBD5E1), width: 1),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(40),
@@ -1340,13 +1460,15 @@ class _ShakeWrapper extends StatefulWidget {
   State<_ShakeWrapper> createState() => _ShakeWrapperState();
 }
 
-class _ShakeWrapperState extends State<_ShakeWrapper> with SingleTickerProviderStateMixin {
+class _ShakeWrapperState extends State<_ShakeWrapper>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
+    _controller = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 450));
   }
 
   @override
