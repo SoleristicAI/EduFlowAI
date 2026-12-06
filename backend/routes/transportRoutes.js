@@ -16,31 +16,51 @@ const transportAuth = (req, res, next) => {
     }
 };
 
-// ==========================================================
-// 🔥 DRIVERS ENGINE (Custom ID & Password Included) 🔥
-// ==========================================================
+const GMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
 
 // @route   POST /api/transport/drivers
 router.post('/drivers', protect, transportAuth, async (req, res) => {
     try {
         const { name, phone, address, dob, gender, email, customId, password } = req.body;
 
-        // Phone, Email ya CustomID koi bhi duplicate nahi hona chahiye
+        const cleanEmail = (email || '').trim().toLowerCase();
+        const cleanCustomId = (customId || '').trim().toLowerCase();
+        const cleanPhone = (phone || '').trim();
+
+        if (!cleanEmail || !GMAIL_REGEX.test(cleanEmail)) {
+            return res.status(400).json({ message: 'Valid @gmail.com Email ID is required for Driver! ⚠️' });
+        }
+        if (!cleanCustomId) {
+            return res.status(400).json({ message: 'Driver Login ID (Custom ID) is required! ⚠️' });
+        }
+        if (!password || String(password).trim().length < 6) {
+            return res.status(400).json({ message: 'Password must be at least 6 characters long! ⚠️' });
+        }
+
+        // Email & CustomID globally unique check + Phone same-school check
         const exists = await User.findOne({
-            schoolId: req.user.schoolId,
-            $or: [{ phone }, { email: email.toLowerCase() }, { customId: customId.toLowerCase() }]
+            $or: [
+                { email: cleanEmail },
+                { customId: cleanCustomId },
+                { schoolId: req.user.schoolId, phone: cleanPhone }
+            ]
         });
 
-        if (exists) return res.status(400).json({ message: 'Driver with this Phone, Email, or Custom ID already exists! ⚠️' });
+        if (exists) {
+            return res.status(400).json({ message: 'Driver with this Phone, Email, or Custom ID already exists! ⚠️' });
+        }
 
         const driver = await User.create({
             schoolId: req.user.schoolId,
-            name, phone, dob, gender,
-            address: { fullAddress: address },
+            name: (name || '').trim(),
+            phone: cleanPhone,
+            dob,
+            gender,
+            address: { fullAddress: address || '' },
             role: 'driver',
-            email: email.toLowerCase(), // Asli email save ho raha hai
-            customId: customId.toLowerCase(),
-            password: password
+            email: cleanEmail,
+            customId: cleanCustomId,
+            password
         });
 
         res.status(201).json({ message: 'Driver added successfully! 👤', driver });
@@ -54,18 +74,39 @@ router.put('/drivers/:id', protect, transportAuth, async (req, res) => {
     try {
         const { name, phone, address, dob, gender, email } = req.body;
 
-        // Check karo ki naya phone ya email kisi aur ke paas to nahi
+        const cleanEmail = (email || '').trim().toLowerCase();
+        const cleanPhone = (phone || '').trim();
+
+        if (!cleanEmail || !GMAIL_REGEX.test(cleanEmail)) {
+            return res.status(400).json({ message: 'Valid @gmail.com Email ID is required! ⚠️' });
+        }
+
         const exists = await User.findOne({
-            schoolId: req.user.schoolId,
             _id: { $ne: req.params.id },
-            $or: [{ phone }, { email: email.toLowerCase() }]
+            $or: [
+                { email: cleanEmail },
+                { schoolId: req.user.schoolId, phone: cleanPhone }
+            ]
         });
 
-        if (exists) return res.status(400).json({ message: 'Phone or Email already in use by another user!' });
+        if (exists) {
+            return res.status(400).json({ message: 'Phone or Email already in use by another user! ⚠️' });
+        }
 
-        const driver = await User.findByIdAndUpdate(req.params.id, {
-            name, phone, dob, gender, email: email.toLowerCase(), 'address.fullAddress': address
-        }, { new: true });
+        const driver = await User.findOneAndUpdate(
+            { _id: req.params.id, schoolId: req.user.schoolId, role: 'driver' },
+            {
+                name: (name || '').trim(),
+                phone: cleanPhone,
+                dob,
+                gender,
+                email: cleanEmail,
+                'address.fullAddress': address || ''
+            },
+            { new: true }
+        );
+
+        if (!driver) return res.status(404).json({ message: 'Driver not found!' });
 
         res.json({ message: 'Driver details updated successfully! ✅', driver });
     } catch (error) {

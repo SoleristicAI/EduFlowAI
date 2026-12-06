@@ -7,45 +7,78 @@ const { protect, superAdminOnly } = require('../middleware/authMiddleware');
 const upload = require('../middleware/uploadMiddleware');
 const generateToken = require('../utils/generateToken');
 const TechnicalIssue = require('../models/TechnicalIssue'); // 🔥 YE LINE ADD KARO
+const GMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
 
-// 1. Add New School & Create its Admin
-// 1. Add New School & Create its Admin (FIXED MAP LOGIC)
 router.post('/onboard-school', protect, superAdminOnly, upload.single('logo'), async (req, res) => {
     try {
         const schoolInfo = JSON.parse(req.body.schoolInfo);
         const adminInfo = JSON.parse(req.body.adminInfo);
         const subscription = JSON.parse(req.body.subscription);
 
+        const cleanLoginId = (adminInfo.email || '').trim().toLowerCase();
+        const cleanRegEmail = (adminInfo.registeredEmail || '').trim().toLowerCase();
+        const cleanAffNo = (schoolInfo.affiliationNo || '').trim().toUpperCase();
+
+        if (!cleanLoginId) {
+            return res.status(400).json({ message: 'Admin Login ID is required! ⚠️' });
+        }
+        if (!cleanRegEmail || !GMAIL_REGEX.test(cleanRegEmail)) {
+            return res.status(400).json({ message: 'Valid @gmail.com Registered Email ID is required for Admin! ⚠️' });
+        }
+        if (!req.body.tempPassword || String(req.body.tempPassword).trim().length < 6) {
+            return res.status(400).json({ message: 'Admin password must be at least 6 characters long! ⚠️' });
+        }
+
+        // Duplicate checks BEFORE creating school (prevents orphan School documents)
+        const existingAff = await School.findOne({ affiliationNo: cleanAffNo });
+        if (existingAff) {
+            return res.status(400).json({ message: 'A school with this Affiliation Number already exists! ⚠️' });
+        }
+        const existingUser = await User.findOne({ email: cleanLoginId });
+        if (existingUser) {
+            return res.status(400).json({ message: 'This Admin Login ID is already in use! ⚠️' });
+        }
+
         const logoPath = req.file ? `/${req.file.path.replace(/\\/g, "/")}` : '/uploads/default-school.png';
+
+        const cleanAdminInfo = {
+            ...adminInfo,
+            email: cleanLoginId,
+            registeredEmail: cleanRegEmail,
+            designation: adminInfo.designation || 'Principal'
+        };
 
         // 1. School Document Create
         const newSchool = await School.create({
             ...schoolInfo,
+            affiliationNo: cleanAffNo,
+            board: schoolInfo.board || 'CBSE',
+            udiseCode: (schoolInfo.udiseCode || '').trim().toUpperCase(),
+            schoolContact: (schoolInfo.schoolContact || adminInfo.mobile || '').trim(),
+            establishedYear: (schoolInfo.establishedYear || '').trim(),
+            website: (schoolInfo.website || '').trim(),
             logo: logoPath,
-            adminDetails: adminInfo,
+            adminDetails: cleanAdminInfo,
             subscription,
-            sessionYear: req.body.sessionYear
+            activeSession: req.body.activeSession || req.body.sessionYear || `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`
         });
 
-        // 2. Admin User Document Create (FIXED MAPPING)
-        // Yahan dhyan de: ab hum adminInfo aur schoolInfo ke andar se data nikaal rahe hain
+        // 2. Admin User Document Create
         await User.create({
-            name: adminInfo.fullName,
-            email: adminInfo.email,
+            name: cleanAdminInfo.fullName,
+            email: cleanLoginId,
+            registeredEmail: cleanRegEmail,
             password: req.body.tempPassword,
             role: 'admin',
             schoolId: newSchool._id,
-            phone: adminInfo.mobile,
-            
-            // DAY 78 FIX: Mapping from the correct nested objects
-            fatherName: adminInfo.fatherName || 'Master Root', // Agar frontend se adminInfo mein bhej rahe ho
-            motherName: adminInfo.motherName || 'N/A',
-            dob: adminInfo.dob || null,
-            gender: adminInfo.gender || 'Other',
-            religion: adminInfo.religion || 'Global',
-            
+            phone: cleanAdminInfo.mobile,
+            fatherName: cleanAdminInfo.fatherName || 'Master Root',
+            motherName: cleanAdminInfo.motherName || 'N/A',
+            dob: cleanAdminInfo.dob || null,
+            gender: cleanAdminInfo.gender || 'Other',
+            religion: cleanAdminInfo.religion || 'Global',
             address: {
-                fullAddress: schoolInfo.address, 
+                fullAddress: schoolInfo.address,
                 state: schoolInfo.state || 'N/A',
                 district: schoolInfo.district || 'N/A',
                 pincode: schoolInfo.pincode || 'N/A',
@@ -133,7 +166,11 @@ router.get('/login-as-school/:id', protect, superAdminOnly, async (req, res) => 
             _id: schoolAdmin._id,
             name: schoolAdmin.name,
             email: schoolAdmin.email,
+            registeredEmail: schoolAdmin.registeredEmail || '',
             role: schoolAdmin.role,
+            phone: schoolAdmin.phone,
+            address: schoolAdmin.address,
+            avatar: schoolAdmin.avatar,
             schoolId: schoolAdmin.schoolId,
             token: generateToken(schoolAdmin._id)
         });
@@ -145,21 +182,44 @@ router.get('/login-as-school/:id', protect, superAdminOnly, async (req, res) => 
 
 router.put('/update-school/:id', protect, superAdminOnly, async (req, res) => {
     try {
-        const updatedSchool = await School.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        const body = { ...req.body };
 
-        // 🔥 NAYA: School ke sath-sath Admin ke address fields ko bhi forcibly update karo
-        const updatePayload = {};
-        if (req.body.adminDetails) {
-            updatePayload.name = req.body.adminDetails.fullName;
-            updatePayload.email = req.body.adminDetails.email;
-            updatePayload.phone = req.body.adminDetails.mobile;
+        if (body.adminDetails?.registeredEmail !== undefined) {
+            const cleanReg = String(body.adminDetails.registeredEmail || '').trim().toLowerCase();
+            if (cleanReg && !GMAIL_REGEX.test(cleanReg)) {
+                return res.status(400).json({ message: 'Admin Registered Email must be a valid @gmail.com address! ⚠️' });
+            }
+            body.adminDetails.registeredEmail = cleanReg;
         }
-        
-        // Address parameters push
-        updatePayload['address.fullAddress'] = req.body.address;
-        updatePayload['address.pincode'] = req.body.pincode;
-        updatePayload['address.district'] = req.body.district;
-        updatePayload['address.state'] = req.body.state;
+
+        if (body.adminDetails?.email) {
+            body.adminDetails.email = String(body.adminDetails.email).trim().toLowerCase();
+        }
+        if (body.affiliationNo) {
+            body.affiliationNo = String(body.affiliationNo).trim().toUpperCase();
+        }
+        if (body.udiseCode !== undefined) {
+            body.udiseCode = String(body.udiseCode || '').trim().toUpperCase();
+        }
+
+        const updatedSchool = await School.findByIdAndUpdate(req.params.id, body, { new: true });
+        if (!updatedSchool) return res.status(404).json({ message: 'School not found' });
+
+        // Sync Admin User record cleanly (only update fields that were sent)
+        const updatePayload = {};
+        if (body.adminDetails) {
+            if (body.adminDetails.fullName) updatePayload.name = body.adminDetails.fullName;
+            if (body.adminDetails.email) updatePayload.email = body.adminDetails.email;
+            if (body.adminDetails.mobile) updatePayload.phone = body.adminDetails.mobile;
+            if (body.adminDetails.registeredEmail !== undefined) {
+                updatePayload.registeredEmail = body.adminDetails.registeredEmail;
+            }
+        }
+
+        if (body.address !== undefined) updatePayload['address.fullAddress'] = body.address;
+        if (body.pincode !== undefined) updatePayload['address.pincode'] = body.pincode;
+        if (body.district !== undefined) updatePayload['address.district'] = body.district;
+        if (body.state !== undefined) updatePayload['address.state'] = body.state;
 
         await User.findOneAndUpdate(
             { schoolId: req.params.id, role: 'admin' },
@@ -168,7 +228,8 @@ router.put('/update-school/:id', protect, superAdminOnly, async (req, res) => {
 
         res.json(updatedSchool);
     } catch (error) {
-        res.status(500).json({ message: 'Update failed' });
+        console.error('Update School Error:', error);
+        res.status(500).json({ message: error.message || 'Update failed' });
     }
 });
 
@@ -206,7 +267,7 @@ router.get('/stats', protect, superAdminOnly, async (req, res) => {
         ]);
 
         // 🔥 Sirf 1 query saare Admins ka address nikalne ke liye 🔥
-        const admins = await User.find({ schoolId: { $in: schoolIds }, role: 'admin' }).select('schoolId address');
+        const admins = await User.find({ schoolId: { $in: schoolIds }, role: 'admin' }).select('schoolId address registeredEmail');
 
         // Step 4: Data ko memory mein map kar do (Super Fast execution)
         const schoolsWithStats = visibleSchools.map(school => {
@@ -221,7 +282,8 @@ router.get('/stats', protect, superAdminOnly, async (req, res) => {
                 ...school._doc,
                 studentCount: stdData ? stdData.count : 0,
                 teacherCount: tchData ? tchData.count : 0,
-                adminAddress: adminData ? adminData.address : {} 
+                adminAddress: adminData ? adminData.address : {},
+                adminRegisteredEmail: school.adminDetails?.registeredEmail || adminData?.registeredEmail || ''
             };
         });
 

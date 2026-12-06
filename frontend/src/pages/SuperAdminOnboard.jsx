@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, School, UserCheck, CreditCard, Upload, ShieldCheck, MapPin, Hash, Mail, Lock } from 'lucide-react';
+import { ArrowLeft, School, UserCheck, CreditCard, Upload, ShieldCheck, MapPin, Hash, Mail, Lock, Phone, Fingerprint, Globe, Award, Calendar, Briefcase } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import API from '../api';
 import Toast from '../components/Toast';
@@ -10,24 +10,59 @@ const SuperAdminOnboard = () => {
     const [loading, setLoading] = useState(false);
     const [logoFile, setLogoFile] = useState(null);
     const [showPassword, setShowPassword] = useState(false);
+    const [confirmPassword, setConfirmPassword] = useState('');
 
-   const [formData, setFormData] = useState({
-        schoolInfo: { schoolName: '', address: '', pincode: '', district: '', state: '', affiliationNo: '', logo: '' },
-        adminInfo: { fullName: '', mobile: '', email: '', designation: 'Principal', fatherName: 'Institutional Root', motherName: 'System Core', gender: 'Other', religion: 'Global' },
+    const currentYear = new Date().getFullYear();
+    const sessionOptions = [0, 1, 2].map((offset) => {
+        const startYear = currentYear + offset;
+        return `${startYear}-${startYear + 1}`;
+    });
+
+    const [formData, setFormData] = useState({
+        schoolInfo: {
+            schoolName: '', address: '', pincode: '', district: '', state: '',
+            affiliationNo: '', udiseCode: '', board: 'CBSE', schoolContact: '',
+            establishedYear: '', website: '', logo: ''
+        },
+        adminInfo: {
+            fullName: '', mobile: '', email: '', registeredEmail: '',
+            designation: 'Principal', fatherName: 'Institutional Root',
+            motherName: 'System Core', gender: 'Other', religion: 'Global'
+        },
         subscription: { monthlyFee: 0, totalPaid: 0 },
         tempPassword: '',
-        sessionYear: '2026-27'
+        activeSession: sessionOptions[0]
     });
 
     const handleOnboard = async (e) => {
         e.preventDefault();
+
+        const gmailRegex = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
+        const cleanRegEmail = (formData.adminInfo.registeredEmail || '').trim().toLowerCase();
+        if (!gmailRegex.test(cleanRegEmail)) {
+            return setMsg('Please enter a valid @gmail.com Registered Email ID for Admin! ⚠️');
+        }
+        if (formData.adminInfo.mobile.length !== 10) {
+            return setMsg('Admin mobile number must be 10 digits! ⚠️');
+        }
+        if (formData.tempPassword.length < 6) {
+            return setMsg('Access password must be at least 6 characters! ⚠️');
+        }
+        if (formData.tempPassword !== confirmPassword) {
+            return setMsg('Access passwords do not match! ⚠️');
+        }
+
         setLoading(true);
         const data = new FormData();
         data.append('schoolInfo', JSON.stringify(formData.schoolInfo));
-        data.append('adminInfo', JSON.stringify(formData.adminInfo));
+        data.append('adminInfo', JSON.stringify({
+            ...formData.adminInfo,
+            email: formData.adminInfo.email.trim().toLowerCase(),
+            registeredEmail: cleanRegEmail
+        }));
         data.append('subscription', JSON.stringify(formData.subscription));
         data.append('tempPassword', formData.tempPassword);
-        data.append('sessionYear', formData.sessionYear);
+        data.append('activeSession', formData.activeSession);
         if (logoFile) data.append('logo', logoFile);
 
         try {
@@ -37,7 +72,7 @@ const SuperAdminOnboard = () => {
             setMsg("Institution integrated successfully! 🚀");
             setTimeout(() => navigate('/superadmin/dashboard'), 2000);
         } catch (err) {
-            alert(err.response?.data?.message || "Onboarding failed");
+            setMsg(err.response?.data?.message || "Onboarding failed ❌");
         } finally { setLoading(false); }
     };
 
@@ -131,6 +166,90 @@ const SuperAdminOnboard = () => {
                             <input type="text" placeholder="Affiliation or registration number" className="bg-transparent font-bold text-lg text-slate-700 outline-none w-full"
                                 onChange={(e) => setFormData({ ...formData, schoolInfo: { ...formData.schoolInfo, affiliationNo: e.target.value } })} required />
                         </div>
+                        {/* Board & UDISE / School Code */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="flex items-center bg-slate-50 border border-slate-200 rounded-2xl p-5 focus-within:border-indigo-400 transition-all">
+                                <Award size={20} className="text-slate-300 mr-4 shrink-0" />
+                                <select
+                                    value={formData.schoolInfo.board}
+                                    onChange={(e) => setFormData({ ...formData, schoolInfo: { ...formData.schoolInfo, board: e.target.value } })}
+                                    className="bg-transparent font-bold text-lg text-slate-700 outline-none w-full"
+                                    required
+                                >
+                                    <option value="CBSE">CBSE Board</option>
+                                    <option value="ICSE">ICSE / ISC Board</option>
+                                    <option value="State Board">State Board</option>
+                                    <option value="IB">IB Board</option>
+                                    <option value="IGCSE">Cambridge (IGCSE)</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                            </div>
+                            <div className="flex items-center bg-slate-50 border border-slate-200 rounded-2xl p-5 focus-within:border-indigo-400 transition-all">
+                                <ShieldCheck size={20} className="text-slate-300 mr-4 shrink-0" />
+                                <input
+                                    type="text"
+                                    placeholder="UDISE+ / School Code *"
+                                    className="bg-transparent font-bold text-lg text-slate-700 outline-none w-full uppercase"
+                                    onChange={(e) => setFormData({ ...formData, schoolInfo: { ...formData.schoolInfo, udiseCode: e.target.value } })}
+                                    required
+                                />
+                            </div>
+                        </div>
+
+                        {/* Official School Helpline & Active Session */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="flex items-center bg-slate-50 border border-slate-200 rounded-2xl p-5 focus-within:border-indigo-400 transition-all">
+                                <Phone size={20} className="text-slate-300 mr-4 shrink-0" />
+                                <input
+                                    type="text"
+                                    maxLength="12"
+                                    placeholder="School Office Phone *"
+                                    value={formData.schoolInfo.schoolContact}
+                                    className="bg-transparent font-bold text-lg text-slate-700 outline-none w-full"
+                                    onChange={(e) => setFormData({ ...formData, schoolInfo: { ...formData.schoolInfo, schoolContact: e.target.value.replace(/\D/g, '') } })}
+                                    required
+                                />
+                            </div>
+                            <div className="flex items-center bg-slate-50 border border-slate-200 rounded-2xl p-5 focus-within:border-indigo-400 transition-all">
+                                <Calendar size={20} className="text-slate-300 mr-4 shrink-0" />
+                                <select
+                                    value={formData.activeSession}
+                                    onChange={(e) => setFormData({ ...formData, activeSession: e.target.value })}
+                                    className="bg-transparent font-bold text-lg text-slate-700 outline-none w-full"
+                                    required
+                                >
+                                    {sessionOptions.map((session, idx) => (
+                                        <option key={session} value={session}>
+                                            Session {session}{idx === 0 ? ' (Current)' : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        </div>
+
+                        {/* Optional: Established Year & Website */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="flex items-center bg-slate-50 border border-slate-200 rounded-2xl p-5 focus-within:border-indigo-400 transition-all">
+                                <Calendar size={20} className="text-slate-300 mr-4 shrink-0" />
+                                <input
+                                    type="text"
+                                    maxLength="4"
+                                    placeholder="Established Year (Optional)"
+                                    value={formData.schoolInfo.establishedYear}
+                                    className="bg-transparent font-bold text-[16px] text-slate-700 outline-none w-full"
+                                    onChange={(e) => setFormData({ ...formData, schoolInfo: { ...formData.schoolInfo, establishedYear: e.target.value.replace(/\D/g, '') } })}
+                                />
+                            </div>
+                            <div className="flex items-center bg-slate-50 border border-slate-200 rounded-2xl p-5 focus-within:border-indigo-400 transition-all">
+                                <Globe size={20} className="text-slate-300 mr-4 shrink-0" />
+                                <input
+                                    type="text"
+                                    placeholder="School Website (Optional)"
+                                    className="bg-transparent font-bold text-[16px] text-slate-700 outline-none w-full"
+                                    onChange={(e) => setFormData({ ...formData, schoolInfo: { ...formData.schoolInfo, website: e.target.value } })}
+                                />
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -142,38 +261,120 @@ const SuperAdminOnboard = () => {
                         </div>
                         <h3 className="text-[18px] font-bold uppercase tracking-widest text-slate-600">Admin details</h3>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <input type="text" placeholder="Administrator name" className="p-5 bg-slate-50 rounded-2xl border border-slate-200 font-bold text-lg text-slate-700 outline-none focus:border-indigo-400"
-                            onChange={(e) => setFormData({ ...formData, adminInfo: { ...formData.adminInfo, fullName: e.target.value } })} required />
-                        <input type="text" placeholder="Contact No." className="p-5 bg-slate-50 rounded-2xl border border-slate-200 font-bold text-lg text-slate-700 outline-none focus:border-indigo-400"
-                            onChange={(e) => setFormData({ ...formData, adminInfo: { ...formData.adminInfo, mobile: e.target.value } })} required />
-                    </div>
-                    <div className="flex items-center bg-slate-50 border border-slate-200 rounded-2xl p-5 focus-within:border-indigo-400 transition-all">
-                        <Mail size={20} className="text-slate-300 mr-4" />
-                        <input type="email" placeholder="Administration email" className="bg-transparent font-bold text-lg text-slate-700 outline-none w-full"
-                            onChange={(e) => setFormData({ ...formData, adminInfo: { ...formData.adminInfo, email: e.target.value } })} required />
-                    </div>
-                    <div className="flex items-center bg-slate-50 border border-slate-200 rounded-2xl p-5 focus-within:border-indigo-400 transition-all">
 
-                        <Lock size={20} className="text-slate-300 mr-4" />
-
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <input
-                            type={showPassword ? "text" : "password"}
-                            placeholder="Access password"
-                            className="bg-transparent font-bold text-lg text-slate-700 outline-none w-full"
-                            onChange={(e) => setFormData({ ...formData, tempPassword: e.target.value })}
+                            type="text"
+                            placeholder="Administrator full name *"
+                            className="p-5 bg-slate-50 rounded-2xl border border-slate-200 font-bold text-lg text-slate-700 outline-none focus:border-indigo-400"
+                            onChange={(e) => setFormData({ ...formData, adminInfo: { ...formData.adminInfo, fullName: e.target.value } })}
                             required
                         />
+                        <div className="flex items-center bg-slate-50 border border-slate-200 rounded-2xl px-4 focus-within:border-indigo-400">
+                            <Briefcase size={18} className="text-slate-300 mr-3 shrink-0" />
+                            <select
+                                value={formData.adminInfo.designation}
+                                onChange={(e) => setFormData({ ...formData, adminInfo: { ...formData.adminInfo, designation: e.target.value } })}
+                                className="bg-transparent font-bold text-base text-slate-700 outline-none w-full py-5"
+                                required
+                            >
+                                <option value="Principal">Principal</option>
+                                <option value="Director">Director</option>
+                                <option value="Chairman">Chairman</option>
+                                <option value="Manager">Manager</option>
+                                <option value="Administrator">Administrator</option>
+                            </select>
+                        </div>
+                        <input
+                            type="text"
+                            maxLength="10"
+                            placeholder="Admin Mobile (10 Digits) *"
+                            value={formData.adminInfo.mobile}
+                            className="p-5 bg-slate-50 rounded-2xl border border-slate-200 font-bold text-lg text-slate-700 outline-none focus:border-indigo-400"
+                            onChange={(e) => setFormData({ ...formData, adminInfo: { ...formData.adminInfo, mobile: e.target.value.replace(/\D/g, '') } })}
+                            required
+                        />
+                    </div>
 
-                        {/* 👁 Toggle Button */}
-                        <button
-                            type="button"
-                            onClick={() => setShowPassword(!showPassword)}
-                            className="ml-3 text-slate-400 hover:text-indigo-500 transition"
-                        >
-                            {showPassword ? "🙈" : "👁️"}
-                        </button>
+                    {/* Admin Login ID + Registered Gmail ID */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                            <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-2">Admin Login ID *</label>
+                            <div className="flex items-center bg-slate-50 border border-slate-200 rounded-2xl p-5 focus-within:border-indigo-400 transition-all">
+                                <Fingerprint size={20} className="text-slate-300 mr-3 shrink-0" />
+                                <input
+                                    type="email"
+                                    placeholder="e.g. admin@school.in"
+                                    value={formData.adminInfo.email}
+                                    className="bg-transparent font-bold text-base text-slate-700 outline-none w-full"
+                                    onChange={(e) => setFormData({ ...formData, adminInfo: { ...formData.adminInfo, email: e.target.value.replace(/\s/g, '').toLowerCase() } })}
+                                    required
+                                />
+                            </div>
+                            <p className="text-[11px] font-bold text-slate-400 ml-2">Used by Admin to log in to EduFlowAI.</p>
+                        </div>
 
+                        <div className="space-y-1.5">
+                            <label className="text-xs font-black text-indigo-500 uppercase tracking-widest ml-2">Registered Email ID (Gmail) *</label>
+                            <div className={`flex items-center bg-slate-50 border rounded-2xl p-5 transition-all ${
+                                formData.adminInfo.registeredEmail && !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(formData.adminInfo.registeredEmail)
+                                    ? 'border-rose-400 focus-within:border-rose-500'
+                                    : 'border-slate-200 focus-within:border-indigo-400'
+                            }`}>
+                                <Mail size={20} className="text-indigo-400 mr-3 shrink-0" />
+                                <input
+                                    type="email"
+                                    placeholder="e.g. principal.school@gmail.com"
+                                    value={formData.adminInfo.registeredEmail}
+                                    className="bg-transparent font-bold text-base text-slate-700 outline-none w-full"
+                                    onChange={(e) => setFormData({ ...formData, adminInfo: { ...formData.adminInfo, registeredEmail: e.target.value.replace(/\s/g, '').toLowerCase() } })}
+                                    required
+                                />
+                            </div>
+                            {formData.adminInfo.registeredEmail && !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(formData.adminInfo.registeredEmail) ? (
+                                <p className="text-[11px] font-black text-rose-500 ml-2">Must be a valid @gmail.com address! ⚠️</p>
+                            ) : (
+                                <p className="text-[11px] font-bold text-slate-400 ml-2">Password reset OTP will be emailed here.</p>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Password + Confirm Password */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="flex items-center bg-slate-50 border border-slate-200 rounded-2xl p-5 focus-within:border-indigo-400 transition-all">
+                            <Lock size={20} className="text-slate-300 mr-3 shrink-0" />
+                            <input
+                                type={showPassword ? "text" : "password"}
+                                placeholder="Access password (min 6) *"
+                                className="bg-transparent font-bold text-base text-slate-700 outline-none w-full"
+                                onChange={(e) => setFormData({ ...formData, tempPassword: e.target.value })}
+                                required
+                            />
+                            <button type="button" onClick={() => setShowPassword(!showPassword)} className="ml-2 text-slate-400 hover:text-indigo-500 transition">
+                                {showPassword ? "🙈" : "👁️"}
+                            </button>
+                        </div>
+
+                        <div>
+                            <div className={`flex items-center bg-slate-50 border rounded-2xl p-5 transition-all ${
+                                confirmPassword && confirmPassword !== formData.tempPassword
+                                    ? 'border-rose-400 focus-within:border-rose-500'
+                                    : 'border-slate-200 focus-within:border-indigo-400'
+                            }`}>
+                                <Lock size={20} className="text-slate-300 mr-3 shrink-0" />
+                                <input
+                                    type={showPassword ? "text" : "password"}
+                                    placeholder="Confirm password *"
+                                    value={confirmPassword}
+                                    className="bg-transparent font-bold text-base text-slate-700 outline-none w-full"
+                                    onChange={(e) => setConfirmPassword(e.target.value)}
+                                    required
+                                />
+                            </div>
+                            {confirmPassword && confirmPassword !== formData.tempPassword && (
+                                <p className="text-[11px] font-black text-rose-500 mt-1 ml-2">Passwords do not match! ⚠️</p>
+                            )}
+                        </div>
                     </div>
                 </div>
 

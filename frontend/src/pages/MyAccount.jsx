@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
     ArrowLeft, UserCircle, Mail, Phone, MapPin, Fingerprint, Camera,
     User, Users, Calendar, ShieldCheck, Heart, Hash, UserCheck, Check,
-    UploadCloud, X, Copy, Sparkles, Building2, BookOpen, RefreshCw
+    UploadCloud, X, Copy, Sparkles, Building2, BookOpen, RefreshCw, Award, Globe
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -169,11 +169,17 @@ const MyAccount = ({ user: propUser }) => {
                 ? user?.enrollmentNo
                 : (user?.employeeId || user?.customId || null);
 
-    const fullAddressStr = [
-        user?.address?.fullAddress,
-        [user?.address?.district, user?.address?.state].filter(Boolean).join(', '),
-        user?.address?.pincode ? `PIN - ${user.address.pincode}` : ''
-    ].filter(Boolean).join('\n');
+const fullAddressStr = user?.role === 'admin'
+        ? [
+            schoolData?.address || user?.address?.fullAddress,
+            [schoolData?.district || user?.address?.district, schoolData?.state || user?.address?.state].filter(Boolean).join(', '),
+            (schoolData?.pincode || user?.address?.pincode) ? `PIN - ${schoolData?.pincode || user?.address?.pincode}` : ''
+        ].filter(Boolean).join('\n')
+        : [
+            user?.address?.fullAddress,
+            [user?.address?.district, user?.address?.state].filter(Boolean).join(', '),
+            user?.address?.pincode ? `PIN - ${user.address.pincode}` : ''
+        ].filter(Boolean).join('\n');
 
     const InfoTile = ({ icon: Icon, label, value, accent = 'blue', lowercase = false, uppercase = false }) => {
         const accentMap = {
@@ -373,26 +379,68 @@ const MyAccount = ({ user: propUser }) => {
                                         uppercase
                                     />
                                     <InfoTile
+                                        icon={Award}
+                                        label="Education Board"
+                                        value={schoolData?.board || 'CBSE'}
+                                        accent="blue"
+                                        uppercase
+                                    />
+                                    <InfoTile
+                                        icon={ShieldCheck}
+                                        label="UDISE / School Code"
+                                        value={schoolData?.udiseCode || 'Not Added'}
+                                        accent="slate"
+                                        uppercase
+                                    />
+                                    <InfoTile
                                         icon={UserCheck}
-                                        label="Primary Operator"
+                                        label={schoolData?.adminDetails?.designation || 'Primary Operator'}
                                         value={schoolData?.adminDetails?.fullName || user?.name}
                                         accent="emerald"
                                     />
                                     <InfoTile
                                         icon={Phone}
-                                        label="Contact Number"
+                                        label="Admin Mobile"
                                         value={schoolData?.adminDetails?.mobile || user?.phone}
                                         accent="amber"
                                     />
-                                    <div className="md:col-span-2">
-                                        <InfoTile
-                                            icon={Mail}
-                                            label="Registered Email"
-                                            value={schoolData?.adminDetails?.email || user?.email}
-                                            accent="blue"
-                                            lowercase
-                                        />
-                                    </div>
+                                    <InfoTile
+                                        icon={Phone}
+                                        label="School Office Helpline"
+                                        value={schoolData?.schoolContact || schoolData?.adminDetails?.mobile || user?.phone}
+                                        accent="emerald"
+                                    />
+                                    <InfoTile
+                                        icon={Calendar}
+                                        label="Established Year"
+                                        value={schoolData?.establishedYear || 'N/A'}
+                                        accent="amber"
+                                    />
+                                    <InfoTile
+                                        icon={Fingerprint}
+                                        label="Admin Login ID"
+                                        value={schoolData?.adminDetails?.email || user?.email}
+                                        accent="slate"
+                                        lowercase
+                                    />
+                                    <InfoTile
+                                        icon={Mail}
+                                        label="Registered Email (Gmail)"
+                                        value={schoolData?.adminDetails?.registeredEmail || user?.registeredEmail || 'Not Linked Yet'}
+                                        accent="blue"
+                                        lowercase
+                                    />
+                                    {schoolData?.website && (
+                                        <div className="md:col-span-2">
+                                            <InfoTile
+                                                icon={Globe}
+                                                label="School Website"
+                                                value={schoolData.website}
+                                                accent="indigo"
+                                                lowercase
+                                            />
+                                        </div>
+                                    )}
                                 </div>
 
                                 <div className="p-5 rounded-2xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 flex items-start gap-4">

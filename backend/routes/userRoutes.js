@@ -253,7 +253,13 @@ router.post('/add-transport-incharge', protect, adminOnly, uploadCloudinary.sing
             fullAddress, district, state, pincode
         } = req.body;
 
-        const existingUser = await User.findOne({ $or: [{ email }, { customId }] });
+        const cleanEmail = (email || '').trim().toLowerCase();
+        const cleanCustomId = (customId || '').trim().toLowerCase();
+        if (!cleanEmail || !GMAIL_REGEX.test(cleanEmail)) {
+            return res.status(400).json({ message: 'Valid @gmail.com Email ID is required! ⚠️' });
+        }
+
+        const existingUser = await User.findOne({ $or: [{ email: cleanEmail }, { customId: cleanCustomId }] });
         if (existingUser) return res.status(400).json({ message: 'Email or Custom ID already taken!' });
 
         const avatarPath = req.file ? req.file.path : 'https://cdn-icons-png.flaticon.com/512/149/149071.png';
@@ -261,7 +267,7 @@ router.post('/add-transport-incharge', protect, adminOnly, uploadCloudinary.sing
 
         const user = await User.create({
             schoolId: req.user.schoolId,
-            name, email, customId, password, phone, dob, gender,
+            name, email: cleanEmail, customId: cleanCustomId, password, phone, dob, gender,
             fatherName: fatherName || '',
             motherName: motherName || '',
             religion: religion || '',
@@ -650,7 +656,13 @@ router.post('/add-librarian', protect, adminOnly, uploadCloudinary.single('avata
             fullAddress, district, state, pincode
         } = req.body;
 
-        const existingUser = await User.findOne({ $or: [{ email }, { customId }] });
+        const cleanEmail = (email || '').trim().toLowerCase();
+        const cleanCustomId = (customId || '').trim().toLowerCase();
+        if (!cleanEmail || !GMAIL_REGEX.test(cleanEmail)) {
+            return res.status(400).json({ message: 'Valid @gmail.com Email ID is required! ⚠️' });
+        }
+
+        const existingUser = await User.findOne({ $or: [{ email: cleanEmail }, { customId: cleanCustomId }] });
         if (existingUser) return res.status(400).json({ message: 'Email or Custom ID already taken!' });
 
         const avatarPath = req.file ? req.file.path : 'https://cdn-icons-png.flaticon.com/512/149/149071.png';
@@ -658,7 +670,7 @@ router.post('/add-librarian', protect, adminOnly, uploadCloudinary.single('avata
 
         const user = await User.create({
             schoolId: req.user.schoolId,
-            name, email, customId, password, phone, dob, gender,
+            name, email: cleanEmail, customId: cleanCustomId, password, phone, dob, gender,
             fatherName: fatherName || '',
             motherName: motherName || '',
             religion: religion || '',
@@ -709,13 +721,13 @@ router.get('/available-classes', protect, adminOnly, async (req, res) => {
 router.get('/admin/live-stats', protect, async (req, res) => {
     try {
         const schoolId = req.user.schoolId;
-        const User = require('../models/User'); 
-        
+        const User = require('../models/User');
+
         // 1. Total Students counting (Left aur Alumni ko chhod kar)
-        const totalStudents = await User.countDocuments({ 
-            schoolId, 
+        const totalStudents = await User.countDocuments({
+            schoolId,
             role: 'student',
-            status: { $nin: ['Alumni', 'Left'] } 
+            status: { $nin: ['Alumni', 'Left'] }
         });
 
         // 2. 🔥 SIRF TEACHERS 🔥 (Strictly 'teacher' role)

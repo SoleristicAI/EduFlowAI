@@ -9,7 +9,7 @@ const GMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
 // Har role ke liye exact recovery email nikalega
 const resolveRecoveryEmail = (user) => {
     const role = (user.role || '').toLowerCase();
-    if (['student', 'teacher', 'finance'].includes(role)) {
+    if (['student', 'teacher', 'finance', 'admin'].includes(role)) {
         if (user.registeredEmail && GMAIL_REGEX.test(user.registeredEmail.trim())) {
             return user.registeredEmail.trim().toLowerCase();
         }

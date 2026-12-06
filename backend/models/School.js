@@ -3,7 +3,15 @@ const mongoose = require('mongoose');
 const schoolSchema = new mongoose.Schema({
     schoolName: { type: String, required: true },
     address: { type: String, required: true },
+    pincode: { type: String, default: '' },
+    district: { type: String, default: '' },
+    state: { type: String, default: '' },
     affiliationNo: { type: String, required: true, unique: true },
+    udiseCode: { type: String, default: '' },
+    board: { type: String, default: 'CBSE' },
+    schoolContact: { type: String, default: '' },
+    establishedYear: { type: String, default: '' },
+    website: { type: String, default: '' },
     logo: { type: String },
     // 🔥 PREMIUM FEATURE FLAGS 🔥
     hasTransportFeature: { type: Boolean, default: false },
@@ -17,7 +25,8 @@ const schoolSchema = new mongoose.Schema({
         fullName: String,
         mobile: String,
         email: { type: String, unique: true },
-        designation: String
+        registeredEmail: { type: String, trim: true, lowercase: true, default: '' },
+        designation: { type: String, default: 'Principal' }
     },
     subscription: {
         monthlyFee: { type: Number, default: 0 },
@@ -33,7 +42,13 @@ const schoolSchema = new mongoose.Schema({
         },
         hasPaidAdvance: { type: Boolean, default: false }
     },
-    activeSession: { type: String, default: '2026-2027' },
+    activeSession: {
+        type: String,
+        default: () => {
+            const year = new Date().getFullYear();
+            return `${year}-${year + 1}`;
+        }
+    },
     sessionStartDate: { type: Date },
     upgradedClasses: { type: [String], default: [] },
    transportExemptMonths: [{

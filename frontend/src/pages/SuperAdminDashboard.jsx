@@ -152,12 +152,22 @@ const SuperAdminDashboard = () => {
     };
 
     const handleUpdate = async () => {
+        const cleanReg = (editData.adminDetails?.registeredEmail || '').trim().toLowerCase();
+        if (cleanReg && !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(cleanReg)) {
+            return alert('Admin Registered Email must be a valid @gmail.com address! ⚠️');
+        }
         try {
-            await API.put(`/superadmin/update-school/${editingSchool._id}`, editData);
+            await API.put(`/superadmin/update-school/${editingSchool._id}`, {
+                ...editData,
+                adminDetails: {
+                    ...editData.adminDetails,
+                    registeredEmail: cleanReg
+                }
+            });
             setEditingSchool(null);
             fetchStats();
         } catch (err) {
-            alert("Update failed");
+            alert(err.response?.data?.message || "Update failed");
         }
     };
 
@@ -436,6 +446,15 @@ const SuperAdminDashboard = () => {
                                     <td className="py-6 px-6 bg-white border-y border-slate-100" onClick={() => handleGhostLogin(school._id)}>
                                         <p className="text-sm font-bold text-slate-600">{school.adminDetails?.fullName}</p>
                                         <p className="text-xs text-slate-400">{school.adminDetails?.email}</p>
+                                        {!(school.adminDetails?.registeredEmail || school.adminRegisteredEmail) ? (
+                                            <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-500 text-[10px] font-black uppercase">
+                                                Admin Gmail Pending
+                                            </span>
+                                        ) : (
+                                            <p className="text-[11px] font-bold text-indigo-500 mt-0.5">
+                                                {school.adminDetails?.registeredEmail || school.adminRegisteredEmail}
+                                            </p>
+                                        )}
                                     </td>
                                     <td className="py-6 px-6 bg-white border-y border-slate-100" onClick={() => handleGhostLogin(school._id)}>
                                         <div className="flex flex-col">
@@ -460,10 +479,20 @@ const SuperAdminDashboard = () => {
                                                     setEditData({
                                                         ...school,
                                                         address: school.address || school.adminAddress?.fullAddress || '',
-                                                        pincode: school.adminAddress?.pincode || '',
-                                                        district: school.adminAddress?.district || '',
-                                                        state: school.adminAddress?.state || ''
-                                                    }); 
+                                                        pincode: school.pincode || school.adminAddress?.pincode || '',
+                                                        district: school.district || school.adminAddress?.district || '',
+                                                        state: school.state || school.adminAddress?.state || '',
+                                                        board: school.board || 'CBSE',
+                                                        udiseCode: school.udiseCode || '',
+                                                        schoolContact: school.schoolContact || school.adminDetails?.mobile || '',
+                                                        establishedYear: school.establishedYear || '',
+                                                        website: school.website || '',
+                                                        adminDetails: {
+                                                            ...school.adminDetails,
+                                                            designation: school.adminDetails?.designation || 'Principal',
+                                                            registeredEmail: school.adminDetails?.registeredEmail || school.adminRegisteredEmail || ''
+                                                        }
+                                                    });
                                                 }}
                                                 className="p-3 bg-slate-50 text-slate-400 rounded-xl hover:text-indigo-600 hover:bg-indigo-50 transition-all"
                                             >
@@ -589,6 +618,64 @@ const SuperAdminDashboard = () => {
                                 </div>
                             </div>
 
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div className="space-y-2">
+                                    <label className="text-sm font-bold text-slate-500 ml-2">Board</label>
+                                    <select
+                                        className="w-full p-4 bg-slate-50 rounded-2xl border border-slate-200 font-bold text-slate-700 outline-none focus:border-indigo-400"
+                                        value={editData.board || 'CBSE'}
+                                        onChange={(e) => setEditData({ ...editData, board: e.target.value })}
+                                    >
+                                        <option value="CBSE">CBSE</option>
+                                        <option value="ICSE">ICSE / ISC</option>
+                                        <option value="State Board">State Board</option>
+                                        <option value="IB">IB</option>
+                                        <option value="IGCSE">IGCSE</option>
+                                        <option value="Other">Other</option>
+                                    </select>
+                                </div>
+                                <div className="space-y-2">
+                                    <label className="text-sm font-bold text-slate-500 ml-2">UDISE / School Code</label>
+                                    <input
+                                        className="w-full p-4 bg-slate-50 rounded-2xl border border-slate-200 font-bold text-slate-700 outline-none focus:border-indigo-400 uppercase"
+                                        value={editData.udiseCode || ''}
+                                        onChange={(e) => setEditData({ ...editData, udiseCode: e.target.value })}
+                                    />
+                                </div>
+                                <div className="space-y-2">
+                                    <label className="text-sm font-bold text-slate-500 ml-2">School Office Phone</label>
+                                    <input
+                                        type="text"
+                                        maxLength="12"
+                                        className="w-full p-4 bg-slate-50 rounded-2xl border border-slate-200 font-bold text-slate-700 outline-none focus:border-indigo-400"
+                                        value={editData.schoolContact || ''}
+                                        onChange={(e) => setEditData({ ...editData, schoolContact: e.target.value.replace(/\D/g, '') })}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <label className="text-sm font-bold text-slate-500 ml-2">Established Year</label>
+                                    <input
+                                        type="text"
+                                        maxLength="4"
+                                        className="w-full p-4 bg-slate-50 rounded-2xl border border-slate-200 font-bold text-slate-700 outline-none focus:border-indigo-400"
+                                        value={editData.establishedYear || ''}
+                                        onChange={(e) => setEditData({ ...editData, establishedYear: e.target.value.replace(/\D/g, '') })}
+                                    />
+                                </div>
+                                <div className="space-y-2">
+                                    <label className="text-sm font-bold text-slate-500 ml-2">Website</label>
+                                    <input
+                                        type="text"
+                                        className="w-full p-4 bg-slate-50 rounded-2xl border border-slate-200 font-bold text-slate-700 outline-none focus:border-indigo-400"
+                                        value={editData.website || ''}
+                                        onChange={(e) => setEditData({ ...editData, website: e.target.value })}
+                                    />
+                                </div>
+                            </div>
+
                             <div className="space-y-4">
                                 <div className="space-y-2">
                                     <label className="text-sm font-bold text-slate-500 ml-2">Deployment address</label>
@@ -625,6 +712,59 @@ const SuperAdminDashboard = () => {
                                         <input className="bg-transparent font-bold text-slate-700 outline-none w-full" value={editData.adminDetails?.mobile} onChange={(e) => setEditData({ ...editData, adminDetails: { ...editData.adminDetails, mobile: e.target.value } })} />
                                     </div>
                                 </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <label className="text-sm font-bold text-slate-500 ml-2">Admin Designation</label>
+                                    <select
+                                        className="w-full p-4 bg-slate-50 rounded-2xl border border-slate-200 font-bold text-slate-700 outline-none focus:border-indigo-400"
+                                        value={editData.adminDetails?.designation || 'Principal'}
+                                        onChange={(e) => setEditData({ ...editData, adminDetails: { ...editData.adminDetails, designation: e.target.value } })}
+                                    >
+                                        <option value="Principal">Principal</option>
+                                        <option value="Director">Director</option>
+                                        <option value="Chairman">Chairman</option>
+                                        <option value="Manager">Manager</option>
+                                        <option value="Administrator">Administrator</option>
+                                    </select>
+                                </div>
+                                <div className="space-y-2">
+                                    <label className="text-sm font-bold text-slate-500 ml-2">Admin Login ID</label>
+                                    <input
+                                        type="email"
+                                        className="w-full p-4 bg-slate-50 rounded-2xl border border-slate-200 font-bold text-slate-700 outline-none focus:border-indigo-400"
+                                        value={editData.adminDetails?.email || ''}
+                                        onChange={(e) => setEditData({ ...editData, adminDetails: { ...editData.adminDetails, email: e.target.value.replace(/\s/g, '').toLowerCase() } })}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="space-y-2">
+                                <label className="text-sm font-black text-indigo-600 ml-2">Admin Registered Email ID (Gmail Only — For OTP Reset)</label>
+                                <div className={`flex items-center bg-slate-50 border rounded-2xl p-4 transition-colors ${
+                                    editData.adminDetails?.registeredEmail && !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(editData.adminDetails.registeredEmail)
+                                        ? 'border-rose-400 focus-within:border-rose-500'
+                                        : 'border-slate-200 focus-within:border-indigo-400'
+                                }`}>
+                                    <Mail size={18} className="text-indigo-400 mr-3 shrink-0" />
+                                    <input
+                                        type="email"
+                                        placeholder="e.g. principal.school@gmail.com"
+                                        className="bg-transparent font-bold text-slate-700 outline-none w-full"
+                                        value={editData.adminDetails?.registeredEmail || ''}
+                                        onChange={(e) => setEditData({
+                                            ...editData,
+                                            adminDetails: {
+                                                ...editData.adminDetails,
+                                                registeredEmail: e.target.value.replace(/\s/g, '').toLowerCase()
+                                            }
+                                        })}
+                                    />
+                                </div>
+                                {editData.adminDetails?.registeredEmail && !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(editData.adminDetails.registeredEmail) && (
+                                    <p className="text-xs font-black text-rose-500 ml-2">Must be a valid @gmail.com address! ⚠️</p>
+                                )}
                             </div>
 
                             <div className="grid grid-cols-3 gap-4 pt-4 border-t border-slate-100">

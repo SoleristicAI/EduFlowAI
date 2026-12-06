@@ -91,11 +91,19 @@ router.post('/pay-advance', protect, adminOnly, async (req, res) => {
     }
 });
 
-// @desc    Get current school's subscription status (for Admin Dashboard)
+// @desc    Get current school's subscription & institutional profile (for Admin Dashboard & MyAccount)
 router.get('/subscription-status', protect, adminOnly, async (req, res) => {
     try {
-        const school = await School.findById(req.user.schoolId).select('subscription schoolName');
-        res.json(school);
+        const school = await School.findById(req.user.schoolId).select(
+            'subscription schoolName address pincode district state affiliationNo udiseCode board schoolContact establishedYear website activeSession adminDetails logo'
+        );
+        if (!school) return res.status(404).json({ message: 'School not found' });
+
+        const schoolObj = school.toObject();
+        res.json({
+            ...schoolObj,
+            school: schoolObj
+        });
     } catch (error) {
         res.status(500).json({ message: "Error fetching status" });
     }
