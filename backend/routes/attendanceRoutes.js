@@ -250,60 +250,118 @@ router.get('/admin-report/:grade', protect, adminOnly, async (req, res) => {
 router.get('/student-report/:studentId', protect, adminOnly, async (req, res) => {
     try {
         const { studentId } = req.params;
-        const { session } = req.query; // URL se session nikal liya
+        const { session } = req.query;
 
-        const student = await User.findOne({ _id: studentId, schoolId: req.user.schoolId }).select('-password');
+        const student = await User.findOne({ _id: studentId, schoolId: req.user.schoolId })
+            .select('-password')
+            .populate('transportRoute', 'routeName');
+
         if (!student) return res.status(404).json({ message: "Student Not Found" });
 
-        // 🔥 LEGACY DATA FIX 🔥
-        const sessionFilter = session === '2026-2027' 
+        const sessionFilter = session === '2026-2027'
             ? { $or: [{ session: session }, { session: { $exists: false } }] }
             : { session: session };
 
-        // 🔥 FIX 1: grade hata kar 'records.studentId' laga diya! Ab bacha kisi bhi class mein ho, data aayega! 🔥
-        const attendanceData = await Attendance.find({ 
-            schoolId: req.user.schoolId, 
-            'records.studentId': studentId, // YE LINE CHANGE KI HAI
+        const attendanceData = await Attendance.find({
+            schoolId: req.user.schoolId,
+            'records.studentId': studentId,
             ...(session && sessionFilter)
-        });
+        }).sort({ date: 1 });
 
-        // 👇 YAHAN SE LEAVE LOGIC SHURU HOTA HAI 👇
         let presentDays = 0;
-        let absentDays = 0; 
+        let absentDays = 0;
         let leaveDays = 0;
-        let leaveDatesList = [];
+        const leaveDatesList = [];
+        const monthlyMap = {};
+        const timeline = [];
 
-       attendanceData.forEach(day => {
-            const record = day.records.find(r => r.studentId.toString() === studentId);
-            if (record) {
-                if (record.status === 'Present') presentDays++;
-                else if (record.status === 'Absent') absentDays++;
-                else if (record.status === 'On Leave') {
-                    leaveDays++;
-                    leaveDatesList.push(day.date); // Save the date when student was on leave
+        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+        attendanceData.forEach(day => {
+            const record = day.records.find(r => r.studentId && r.studentId.toString() === studentId);
+            if (!record) return;
+
+            const status = record.status;
+            if (status === 'Present' || status === 'Late') presentDays++;
+            else if (status === 'Absent') absentDays++;
+            else if (status === 'On Leave') {
+                leaveDays++;
+                leaveDatesList.push(day.date);
+            }
+
+            timeline.push({ date: day.date, status });
+
+            // Group by YYYY-MM for Month-wise Attendance Bar Chart
+            if (day.date && day.date.length >= 7) {
+                const monthKey = day.date.slice(0, 7);
+                if (!monthlyMap[monthKey]) {
+                    const mIdx = parseInt(monthKey.split('-')[1], 10) - 1;
+                    monthlyMap[monthKey] = {
+                        monthKey,
+                        label: monthNames[mIdx] || monthKey,
+                        present: 0,
+                        absent: 0,
+                        leave: 0
+                    };
                 }
+                if (status === 'Present' || status === 'Late') monthlyMap[monthKey].present++;
+                else if (status === 'Absent') monthlyMap[monthKey].absent++;
+                else if (status === 'On Leave') monthlyMap[monthKey].leave++;
             }
         });
 
-        // Total days = Sab kuch mila ke (Present + Absent + Leave)
         const totalDays = presentDays + absentDays + leaveDays;
-
-        // Percentage sirf (Present / (Present + Absent)) se niklegi (Same as student app)
         const effectiveWorkingDays = presentDays + absentDays;
-        const percentage = effectiveWorkingDays === 0 ? 0 : ((presentDays / effectiveWorkingDays) * 100).toFixed(1);
+        const percentage = effectiveWorkingDays === 0 ? 0 : Number(((presentDays / effectiveWorkingDays) * 100).toFixed(1));
 
-        res.json({ 
-            profile: student, 
-            stats: { 
-                totalDays, 
-                presentDays, 
+        // Month-wise formatted trend
+        const monthlyTrend = Object.values(monthlyMap)
+            .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
+            .map(m => {
+                const working = m.present + m.absent;
+                return {
+                    ...m,
+                    total: m.present + m.absent + m.leave,
+                    percentage: working > 0 ? Number(((m.present / working) * 100).toFixed(1)) : 0
+                };
+            });
+
+        // Recent 14-day attendance strip (latest 14 working entries)
+        const recentLog = timeline.slice(-14);
+
+        // Current consecutive Present or Absent streak
+        let streakCount = 0;
+        let streakType = 'None';
+        for (let i = timeline.length - 1; i >= 0; i--) {
+            const st = timeline[i].status;
+            if (st === 'On Leave') continue;
+            const normalized = st === 'Late' ? 'Present' : st;
+            if (streakType === 'None') {
+                streakType = normalized;
+                streakCount = 1;
+            } else if (normalized === streakType) {
+                streakCount++;
+            } else {
+                break;
+            }
+        }
+
+        res.json({
+            profile: student,
+            stats: {
+                totalDays,
+                presentDays,
                 absentDays,
                 leaveDays,
                 percentage,
-                leaveDatesList // Frontend ko bheja taaki dropdown mein dikha sake
-            } 
+                leaveDatesList,
+                monthlyTrend,
+                recentLog,
+                streak: { type: streakType, count: streakCount }
+            }
         });
     } catch (error) {
+        console.error('Student Report Error:', error);
         res.status(500).json({ message: 'Error fetching report' });
     }
 });

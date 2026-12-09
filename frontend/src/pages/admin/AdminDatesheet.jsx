@@ -1,937 +1,1570 @@
-import React, { useState, useEffect, useRef } from "react";
-import { ArrowLeft, Calendar as CalendarIcon, Clock, CheckSquare, Upload, Zap, Printer, ChevronDown, Check, FileUp, AlertTriangle, FileCheck, List, Trash2, Plus, CheckCircle2 } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+    ArrowLeft, Calendar as CalendarIcon, Clock, Upload, Zap, Printer,
+    Check, FileUp, AlertTriangle, FileCheck, Trash2, Plus, CheckCircle2,
+    Sparkles, RefreshCw, Edit3, FolderKanban, Wand2, FileText, X, ShieldCheck, Shuffle
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import API from '../../api';
 import Toast from '../../components/Toast';
 import { AnimatePresence, motion } from 'framer-motion';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+
+const TITLE_PRESETS = [
+    'UNIT TEST - I',
+    'MID-TERM EXAMINATION',
+    'HALF YEARLY EXAMINATION',
+    'PRE-BOARD EXAMINATION',
+    'ANNUAL FINAL EXAMINATION'
+];
+
+const TIMING_PRESETS = [
+    '08:30 AM - 11:30 AM',
+    '09:00 AM - 12:00 PM',
+    '09:00 AM - 12:30 PM',
+    '10:00 AM - 01:00 PM'
+];
+
+const DEFAULT_NOTES =
+    '1. Students must report to the examination hall at least 15 minutes before the scheduled timing.\n' +
+    '2. Carrying school ID card and Admit Card is compulsory for every exam.\n' +
+    '3. Electronic gadgets, smartwatches, and unfair means are strictly prohibited.';
+
+// Helpers: Timezone-safe YYYY-MM-DD <-> DD-MM-YYYY
+const isoToLocalDate = (iso) => {
+    if (!iso) return null;
+    const [y, m, d] = iso.split('-').map(Number);
+    if (!y || !m || !d) return null;
+    const dt = new Date(y, m - 1, d);
+    dt.setHours(0, 0, 0, 0);
+    return dt;
+};
+
+const isoToDMY = (iso) => {
+    const dt = isoToLocalDate(iso);
+    if (!dt) return '';
+    return `${String(dt.getDate()).padStart(2, '0')}-${String(dt.getMonth() + 1).padStart(2, '0')}-${dt.getFullYear()}`;
+};
+
+const dmyToIso = (dmy) => {
+    if (!dmy) return '';
+    const [d, m, y] = dmy.split('-').map(Number);
+    if (!d || !m || !y) return '';
+    return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+};
+
+const dmyToTimestamp = (dmy) => {
+    const iso = dmyToIso(dmy);
+    const dt = isoToLocalDate(iso);
+    return dt ? dt.getTime() : 0;
+};
+
+const formatDisplayDate = (iso) => {
+    const dt = isoToLocalDate(iso);
+    if (!dt) return 'TBA';
+    return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
+const todayIso = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 const AdminDatesheet = () => {
     const navigate = useNavigate();
+    const manualFileRef = useRef(null);
+
     const [loading, setLoading] = useState(false);
     const [showToast, setShowToast] = useState({ show: false, message: '', type: '' });
-
-    // UI States
-    const [activeTab, setActiveTab] = useState('ai'); // 'ai' or 'manual'
+    const [activeTab, setActiveTab] = useState('ai'); // 'ai' | 'manual'
     const [publishConfirmModal, setPublishConfirmModal] = useState({ show: false, type: '' });
 
-    // Dropdown & Calendar States
     const [availableClasses, setAvailableClasses] = useState([]);
-    const [isClassOpen, setIsClassOpen] = useState(false);
+    const [schoolMeta, setSchoolMeta] = useState({
+        schoolName: 'EduFlowAI Public School',
+        schoolLogo: null
+    });
 
-    // AI Form States
-    const [isStartDateOpen, setIsStartDateOpen] = useState(false);
-    const [isResultDateOpen, setIsResultDateOpen] = useState(false);
-    const [isAmPmOpen, setIsAmPmOpen] = useState(false);
-    const [isToAmPmOpen, setIsToAmPmOpen] = useState(false);
-    const [isFromAmPmOpen, setIsFromAmPmOpen] = useState(false);
-    const [startViewDate, setStartViewDate] = useState(new Date());
-    const [resultViewDate, setResultViewDate] = useState(new Date());
-    const [publishedList, setPublishedList] = useState([]);
-
-    const startCalendarRef = useRef(null);
-    const resultCalendarRef = useRef(null);
-    const fromAmPmRef = useRef(null);
-    const toAmPmRef = useRef(null);
-
-    // NEW REFS FOR CUSTOM MANUAL DROPDOWNS
-    const manualDateCalendarRef = useRef(null);
-    const manualClassSelectRef = useRef(null);
-    const manualSubjectSelectRef = useRef(null);
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    // AI Form Data
+    // ==================== TAB 1: AI GENERATOR STATE ====================
     const [formData, setFormData] = useState({
-        title: '', classes: [], startDate: '', gapDays: '',
-        fromTime: '', fromAmPm: 'AM', toTime: '', toAmPm: 'PM',
-        resultDate: '', notes: '', signatures: { incharge: '', principal: '' }
+        title: '',
+        classes: [],
+        startDate: '',
+        resultDate: '',
+        gapDays: 1,
+        timing: '09:00 AM - 12:00 PM',
+        skipHolidays: true,
+        notes: DEFAULT_NOTES,
+        signatures: { incharge: '', principal: '' }
     });
-
-    // --- MANUAL WIZARD DATA & CUSTOM STATES ---
-    const [manualData, setManualData] = useState({ title: '', fileData: '', signatures: { incharge: '' } });
-    const [manualWizard, setManualWizard] = useState({
-        timing: '',
-        selectedClass: '',
-        selectedSubject: '',
-        examDate: '',
-        classSubjects: ['English', 'Mathematics', 'Science', 'Social Science', 'Hindi', 'Computer'],
-        completedClasses: [],
-        masterSchedule: [] // Tracks matrix for Admit Card Engine
-    });
-
-    // Custom UI States for Manual Wizard
-    const [isManualClassSelectOpen, setIsManualClassSelectOpen] = useState(false);
-    const [isManualSubjectOpen, setIsManualSubjectOpen] = useState(false);
-    const [isManualDateOpen, setIsManualDateOpen] = useState(false);
-    const [manualViewDate, setManualViewDate] = useState(new Date());
 
     const [generatedSchedule, setGeneratedSchedule] = useState(null);
-    const [currentSchoolName, setCurrentSchoolName] = useState("EduFlowAI Public School");
+    const [skippedHolidays, setSkippedHolidays] = useState([]);
+
+    // ==================== TAB 2: MANUAL UPLOAD + FAST MATRIX WIZARD ====================
+    const [manualData, setManualData] = useState({
+        title: '',
+        timing: '09:00 AM - 12:00 PM',
+        fileData: '',
+        fileName: '',
+        signatures: { incharge: '' }
+    });
+    const [isDraggingFile, setIsDraggingFile] = useState(false);
+
+    // Easy per-class subject-date mapper: { "10": [{ subject: "ENGLISH", dateIso: "2026-12-15" }] }
+    const [activeManualClass, setActiveManualClass] = useState('');
+    const [loadingSubjects, setLoadingSubjects] = useState(false);
+    const [classSubjectRows, setClassSubjectRows] = useState({});
+    const [lockedManualClasses, setLockedManualClasses] = useState([]);
+    const [customSubjectInput, setCustomSubjectInput] = useState('');
+    const [autoFillStart, setAutoFillStart] = useState('');
+    const [autoFillGap, setAutoFillGap] = useState(1);
+
+    const [manualTargetClasses, setManualTargetClasses] = useState([]);
+    const [enableManualAdmitCard, setEnableManualAdmitCard] = useState(false);
+
+    const toggleManualTargetClass = (cls) => {
+        setManualTargetClasses((prev) =>
+            prev.includes(cls)
+                ? prev.filter((c) => c !== cls)
+                : [...prev, cls].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+        );
+    };
+
+    const handleSelectAllManualClasses = () => {
+        setManualTargetClasses((prev) =>
+            prev.length === availableClasses.length ? [] : [...availableClasses]
+        );
+    };
 
     useEffect(() => {
-        fetchClasses();
-        fetchSchoolProfile();
-    }, []);
+        const init = async () => {
+            try {
+                const [clsRes, schoolRes] = await Promise.all([
+                    API.get('/notices/meta/classes'),
+                    API.get('/school/subscription-status').catch(() => ({ data: {} }))
+                ]);
 
-    const fetchSchoolProfile = async () => {
-        try {
-            const userStr = localStorage.getItem('user');
-            if (userStr) {
-                const userObj = JSON.parse(userStr);
-                if (userObj.schoolId && userObj.schoolId.name) {
-                    setCurrentSchoolName(userObj.schoolId.name);
+                const rawClasses = Array.isArray(clsRes.data) ? clsRes.data : [];
+                const baseOnly = [...new Set(rawClasses.map((c) => String(c).split('-')[0].trim().toUpperCase()))];
+                baseOnly.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+                setAvailableClasses(baseOnly);
+
+                const s = schoolRes.data?.school || schoolRes.data || {};
+                if (s.schoolName) {
+                    setSchoolMeta({
+                        schoolName: s.schoolName,
+                        schoolLogo: s.logo || null
+                    });
                 }
+            } catch (err) {
+                triggerToast('Failed to load classes.', 'error');
             }
-        } catch (error) { console.log("Using default school name"); }
-    };
-
-    useEffect(() => {
-        const handleClickOutside = (e) => {
-            if (startCalendarRef.current && !startCalendarRef.current.contains(e.target)) setIsStartDateOpen(false);
-            if (resultCalendarRef.current && !resultCalendarRef.current.contains(e.target)) setIsResultDateOpen(false);
-            if (fromAmPmRef.current && !fromAmPmRef.current.contains(e.target)) setIsFromAmPmOpen(false);
-            if (toAmPmRef.current && !toAmPmRef.current.contains(e.target)) setIsToAmPmOpen(false);
-
-            // Ref checks for Custom Manual Wizard
-            if (manualDateCalendarRef.current && !manualDateCalendarRef.current.contains(e.target)) setIsManualDateOpen(false);
-            if (manualClassSelectRef.current && !manualClassSelectRef.current.contains(e.target)) setIsManualClassSelectOpen(false);
-            if (manualSubjectSelectRef.current && !manualSubjectSelectRef.current.contains(e.target)) setIsManualSubjectOpen(false);
         };
-        document.addEventListener("mousedown", handleClickOutside);
-        return () => document.removeEventListener("mousedown", handleClickOutside);
+        init();
     }, []);
 
-    const fetchClasses = async () => {
-        try {
-            const { data } = await API.get('/notices/meta/classes');
-
-            // Remove sections and duplicates
-            const baseClassesOnly = [...new Set(data.map(cls => String(cls).split('-')[0].trim()))];
-            const sorted = baseClassesOnly.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
-
-            setAvailableClasses(sorted);
-        } catch (err) {
-            triggerToast("Failed to fetch classes", "error");
-        }
+    const triggerToast = (message, type = 'success') => {
+        setShowToast({ show: true, message, type });
+        setTimeout(() => setShowToast({ show: false, message: '', type: '' }), 3200);
     };
 
-    // Fetches Real Subjects when Manual Class is selected
-    const handleManualClassSelect = async (cls) => {
-        setManualWizard(prev => ({ ...prev, selectedClass: cls, selectedSubject: '', examDate: '', classSubjects: [] }));
-        if (!cls) return;
-
-        try {
-            const { data } = await API.get(`/datesheet/class-subjects/${cls}`);
-            setManualWizard(prev => ({ ...prev, classSubjects: data }));
-        } catch (err) {
-            setManualWizard(prev => ({ ...prev, classSubjects: ['English', 'Mathematics', 'Science', 'Social Science', 'Hindi'] }));
-        }
-    };
-
-    const triggerToast = (msg, type = "success") => {
-        setShowToast({ show: true, message: msg, type });
-        setTimeout(() => setShowToast({ show: false, message: '', type: '' }), 3000);
-    };
-
+    // ==================== AI TAB HANDLERS ====================
     const toggleClassAI = (cls) => {
-        setFormData(prev => ({
-            ...prev, classes: prev.classes.includes(cls) ? prev.classes.filter(c => c !== cls) : [...prev.classes, cls]
-        }));
-    };
-    const handleSelectAllAI = () => {
-        setFormData(prev => ({ ...prev, classes: prev.classes.length === availableClasses.length ? [] : [...availableClasses] }));
-    };
-
-    const handleSignatureUpload = (e, type) => {
-        const file = e.target.files[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onloadend = () => setFormData(prev => ({ ...prev, signatures: { ...prev.signatures, [type]: reader.result } }));
-            reader.readAsDataURL(file);
-        }
-    };
-
-    const handleManualFileUpload = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onloadend = () => setManualData(prev => ({ ...prev, fileData: reader.result }));
-            reader.readAsDataURL(file);
-        }
-    };
-
-    // Handle Manual Incharge Signature
-    const handleManualSignatureUpload = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onloadend = () => setManualData(prev => ({ ...prev, signatures: { incharge: reader.result } }));
-            reader.readAsDataURL(file);
-        }
-    };
-
-    // --- MANUAL WIZARD FUNCTIONS ---
-    // Computed array of BASE CLASSES ONLY (e.g. 9-A -> 9) excluding already completed classes AND the currently selected class
-    const baseClassesForManual = [...new Set(availableClasses.map(c => c.split('-')[0].trim()))]
-        .filter(c => !manualWizard.completedClasses.includes(c) && c !== manualWizard.selectedClass);
-
-    const handleManualAddSubject = () => {
-        if (!manualWizard.selectedClass || !manualWizard.selectedSubject || !manualWizard.examDate) {
-            return triggerToast("Please select Subject and Exam Date first!", "error");
-        }
-
-        const dateObj = new Date(manualWizard.examDate);
-        const formattedDate = dateObj.toLocaleDateString('en-GB').replace(/\//g, '-');
-        const dayName = dateObj.toLocaleDateString('en-GB', { weekday: 'long' });
-
-        setManualWizard(prev => {
-            const updatedSchedule = [...prev.masterSchedule];
-            let dateRow = updatedSchedule.find(r => r.date === formattedDate);
-            if (!dateRow) {
-                dateRow = { date: formattedDate, day: dayName, classExams: {} };
-                updatedSchedule.push(dateRow);
-            }
-            dateRow.classExams[prev.selectedClass] = prev.selectedSubject;
-
-            return {
-                ...prev,
-                masterSchedule: updatedSchedule,
-                classSubjects: prev.classSubjects.filter(s => s !== prev.selectedSubject),
-                selectedSubject: '',
-                examDate: ''
-            };
-        });
-        triggerToast("Subject scheduled!", "success");
-    };
-
-    const handleManualClassDone = () => {
-        setManualWizard(prev => ({
+        setFormData((prev) => ({
             ...prev,
-            completedClasses: [...prev.completedClasses, prev.selectedClass],
-            selectedClass: '',
-            classSubjects: ['English', 'Mathematics', 'Science', 'Social Science', 'Hindi', 'Computer']
+            classes: prev.classes.includes(cls)
+                ? prev.classes.filter((c) => c !== cls)
+                : [...prev.classes, cls].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
         }));
-        triggerToast("Class schedule locked!", "success");
     };
 
-    // --- NEW: EDIT COMPLETED CLASS LOGIC (SMART SUBJECT FILTERING) ---
-    const handleEditCompletedClass = async (cls) => {
-        try {
-            // 1. Asli subjects fetch karo backend se
-            const { data } = await API.get(`/datesheet/class-subjects/${cls}`);
-
-            setManualWizard(prev => {
-                // 2. Check karo ki is class ke kitne subjects ALREADY schedule ho chuke hain datesheet mein
-                const scheduledSubjects = prev.masterSchedule
-                    .filter(row => row.classExams[cls])
-                    .map(row => row.classExams[cls]);
-
-                // 3. Jo schedule ho chuke hain, unko total subjects mein se hata do (Filter)
-                const remainingSubjects = data.filter(s => !scheduledSubjects.includes(s));
-
-                return {
-                    ...prev,
-                    selectedClass: cls,
-                    selectedSubject: '',
-                    examDate: '',
-                    classSubjects: remainingSubjects, // Ab dropdown mein SIRF BACHE HUE subjects aayenge!
-                    completedClasses: prev.completedClasses.filter(c => c !== cls)
-                };
-            });
-        } catch (err) {
-            // Agar API fail ho jaye toh default subjects par same logic lagao
-            setManualWizard(prev => {
-                const fallbackSubjects = ['English', 'Mathematics', 'Science', 'Social Science', 'Hindi', 'Computer'];
-                const scheduledSubjects = prev.masterSchedule
-                    .filter(row => row.classExams[cls])
-                    .map(row => row.classExams[cls]);
-
-                const remainingSubjects = fallbackSubjects.filter(s => !scheduledSubjects.includes(s));
-
-                return {
-                    ...prev,
-                    selectedClass: cls,
-                    selectedSubject: '',
-                    examDate: '',
-                    classSubjects: remainingSubjects,
-                    completedClasses: prev.completedClasses.filter(c => c !== cls)
-                };
-            });
-        }
+    const handleSelectAllAI = () => {
+        setFormData((prev) => ({
+            ...prev,
+            classes: prev.classes.length === availableClasses.length ? [] : [...availableClasses]
+        }));
     };
 
-    // AI Generation
+    const handleImageRead = (file, callback) => {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onloadend = () => callback(String(reader.result || ''));
+        reader.readAsDataURL(file);
+    };
+
     const handleGenerate = async (e) => {
-        e.preventDefault();
-        if (formData.classes.length === 0) return triggerToast("Please select classes! ⚠️", "error");
-        if (!formData.startDate || !formData.resultDate) return triggerToast("Please select dates! ⚠️", "error");
-        if (!formData.fromTime || !formData.toTime) return triggerToast("Please set timings! ⚠️", "error");
+        if (e) e.preventDefault();
+        if (!formData.title.trim()) return triggerToast('Please enter Exam Datesheet Title! ⚠️', 'error');
+        if (formData.classes.length === 0) return triggerToast('Select at least one class! ⚠️', 'error');
+        if (!formData.startDate) return triggerToast('Select Exam Starting Date! ⚠️', 'error');
+        if (!formData.resultDate) return triggerToast('Select Result Declaration Date! ⚠️', 'error');
+        if (!formData.timing.trim()) return triggerToast('Enter Exam Timing! ⚠️', 'error');
 
         setLoading(true);
         try {
-            const combinedTiming = `${formData.fromTime} ${formData.fromAmPm} - ${formData.toTime} ${formData.toAmPm}`;
-            const payload = { ...formData, timing: combinedTiming };
-            const { data } = await API.post('/datesheet/generate-preview', payload);
+            const { data } = await API.post('/datesheet/generate-preview', {
+                title: formData.title.trim(),
+                classes: formData.classes,
+                startDate: formData.startDate,
+                resultDate: formData.resultDate,
+                gapDays: formData.gapDays === 'random' ? 'random' : (Number(formData.gapDays) || 0),
+                timing: formData.timing.trim(),
+                skipHolidays: formData.skipHolidays,
+                notes: formData.notes,
+                signatures: formData.signatures
+            });
 
-            setGeneratedSchedule(data.schedule);
-            if (data.schoolName) setCurrentSchoolName(data.schoolName);
-            triggerToast("Datesheet Generated Successfully! ✨", "success");
-        } catch (err) { triggerToast(err.response?.data?.message || "Generation failed.", "error"); }
-        finally { setLoading(false); }
-    };
-
-    // PUBLISH LOGIC
-    const executePublish = async () => {
-        setLoading(true);
-        try {
-            if (publishConfirmModal.type === 'ai') {
-                const combinedTiming = `${formData.fromTime} ${formData.fromAmPm} - ${formData.toTime} ${formData.toAmPm}`;
-                await API.post('/datesheet/save', { ...formData, timing: combinedTiming, schedule: generatedSchedule });
-
-                setFormData({
-                    title: '', classes: [], startDate: '', gapDays: '',
-                    fromTime: '', fromAmPm: 'AM', toTime: '', toAmPm: 'PM',
-                    resultDate: '', notes: '', signatures: { incharge: '', principal: '' }
-                });
-                setGeneratedSchedule(null);
-
-            } else {
-                const payload = {
-                    title: manualData.title,
-                    fileData: manualData.fileData,
-                    classes: manualWizard.completedClasses,
-                    timing: manualWizard.timing,
-                    schedule: manualWizard.masterSchedule,
-                    signatures: manualData.signatures
-                };
-                await API.post('/datesheet/save-manual', payload);
-
-                setManualData({ title: '', fileData: '', signatures: { incharge: '' } });
-                setManualWizard({
-                    timing: '', selectedClass: '', selectedSubject: '', examDate: '',
-                    classSubjects: ['English', 'Mathematics', 'Science', 'Social Science', 'Hindi', 'Computer'],
-                    completedClasses: [], masterSchedule: []
-                });
+            setGeneratedSchedule(data.schedule || []);
+            setSkippedHolidays(data.skippedHolidays || []);
+            if (data.schoolName || data.schoolLogo) {
+                setSchoolMeta((prev) => ({
+                    schoolName: data.schoolName || prev.schoolName,
+                    schoolLogo: data.schoolLogo || prev.schoolLogo
+                }));
             }
-
-            setPublishConfirmModal({ show: false, type: '' });
-            triggerToast("Published Officially to Students! 🚀", "success");
+            triggerToast('Datesheet Preview Ready! You can edit any cell before publishing ✨', 'success');
         } catch (err) {
-            setPublishConfirmModal({ show: false, type: '' });
-            triggerToast("Publish failed.", "error");
+            triggerToast(err.response?.data?.message || 'Generation failed.', 'error');
         } finally {
             setLoading(false);
         }
     };
 
-    return (
-        <div className="min-h-screen bg-[#F8FAFC] pb-24 font-sans italic text-slate-800 text-[15px] overflow-x-hidden fixed inset-0 overflow-y-auto">
-            {showToast.show && <Toast message={showToast.message} type={showToast.type} onClose={() => setShowToast({ show: false, message: '', type: '' })} />}
+    // Inline Edit inside AI Preview Table
+    const handleEditPreviewCell = (colIdx, cls, value) => {
+        setGeneratedSchedule((prev) =>
+            prev.map((col, idx) =>
+                idx === colIdx
+                    ? { ...col, classExams: { ...col.classExams, [cls]: value } }
+                    : col
+            )
+        );
+    };
 
-            {/* Header */}
-            <div className="bg-[#42A5F5] text-white px-6 pt-12 pb-24 rounded-b-[4rem] shadow-lg relative overflow-hidden">
-                <div className="flex justify-between items-center gap-2 relative z-10">
-                    <button onClick={() => navigate(-1)} className="p-2 md:p-3 bg-white/20 rounded-2xl border border-white/30 text-white active:scale-90 transition-all shadow-sm">
-                        <ArrowLeft size={24} />
-                    </button>
-                    <div className="text-center">
-                        <h1 className="text-4xl md:text-4xl font-black italic tracking-tight capitalize">Datesheet Engine</h1>
+    const handleEditPreviewDate = (colIdx, newIso) => {
+        const dt = isoToLocalDate(newIso);
+        if (!dt) return;
+        const formatted = isoToDMY(newIso);
+        const dayName = dt.toLocaleDateString('en-GB', { weekday: 'long' });
+
+        setGeneratedSchedule((prev) =>
+            prev.map((col, idx) =>
+                idx === colIdx ? { ...col, date: formatted, day: dayName } : col
+            )
+        );
+    };
+
+    // ==================== OFFICIAL LANDSCAPE A4 PDF EXPORT ====================
+    const handleExportPDF = () => {
+        if (!generatedSchedule || generatedSchedule.length === 0) return;
+
+        const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        const pageW = doc.internal.pageSize.getWidth();
+        const pageH = doc.internal.pageSize.getHeight();
+
+        // Top Institutional Header
+        doc.setFillColor(15, 23, 42);
+        doc.rect(0, 0, pageW, 28, 'F');
+
+        // Optional School Logo if Base64
+        if (schoolMeta.schoolLogo && schoolMeta.schoolLogo.startsWith('data:image/')) {
+            try {
+                const imgType = schoolMeta.schoolLogo.includes('png') ? 'PNG' : 'JPEG';
+                doc.addImage(schoolMeta.schoolLogo, imgType, 12, 4, 20, 20);
+            } catch (_) { /* ignore non-compatible image */ }
+        }
+
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(16);
+        doc.text(schoolMeta.schoolName.toUpperCase(), pageW / 2, 11, { align: 'center' });
+
+        doc.setFontSize(11);
+        doc.text(`${formData.title.toUpperCase()} — OFFICIAL DATE SHEET`, pageW / 2, 18, { align: 'center' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        const classLabel =
+            formData.classes.length === availableClasses.length
+                ? 'ALL CLASSES'
+                : `CLASSES: ${formData.classes.join(', ')}`;
+        doc.text(
+            `${classLabel}   |   TIMING: ${formData.timing}   |   RESULT DATE: ${formatDisplayDate(formData.resultDate)}`,
+            pageW / 2,
+            24,
+            { align: 'center' }
+        );
+
+        // Datesheet Matrix Table
+        const head = [[
+            'CLASS',
+            ...generatedSchedule.map((col) => `${col.date}\n${col.day}`)
+        ]];
+
+        const body = formData.classes.map((cls) => [
+            `Class ${cls}`,
+            ...generatedSchedule.map((col) => col.classExams[cls] || '—')
+        ]);
+
+        autoTable(doc, {
+            startY: 34,
+            head,
+            body,
+            theme: 'grid',
+            margin: { left: 12, right: 12 },
+            headStyles: {
+                fillColor: [30, 111, 217],
+                textColor: [255, 255, 255],
+                fontStyle: 'bold',
+                fontSize: 8.5,
+                halign: 'center',
+                valign: 'middle'
+            },
+            styles: {
+                fontSize: 8.5,
+                cellPadding: 3.5,
+                halign: 'center',
+                valign: 'middle',
+                textColor: [30, 41, 59],
+                lineColor: [148, 163, 184],
+                lineWidth: 0.25
+            },
+            columnStyles: {
+                0: { fontStyle: 'bold', fillColor: [241, 245, 249], cellWidth: 26 }
+            }
+        });
+
+        let cursorY = doc.lastAutoTable.finalY + 8;
+        if (cursorY > pageH - 52) {
+            doc.addPage();
+            cursorY = 20;
+        }
+
+        // Kindly Note Box
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(15, 23, 42);
+        doc.text('IMPORTANT INSTRUCTIONS:', 12, cursorY);
+        cursorY += 5;
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(51, 65, 85);
+        const noteLines = [
+            `• Examination Timing: Strictly ${formData.timing}.`,
+            `• Result Declaration Date: ${formatDisplayDate(formData.resultDate)}.`,
+            ...formData.notes.split('\n').filter((l) => l.trim()).map((l) => `• ${l.trim().replace(/^\d+\.\s*/, '')}`)
+        ];
+
+        noteLines.slice(0, 6).forEach((line) => {
+            doc.text(line, 14, cursorY);
+            cursorY += 4.5;
+        });
+
+        // Signatures Area
+        const signY = Math.max(cursorY + 18, pageH - 18);
+        if (formData.signatures.incharge && formData.signatures.incharge.startsWith('data:image/')) {
+            try {
+                const fmt = formData.signatures.incharge.includes('png') ? 'PNG' : 'JPEG';
+                doc.addImage(formData.signatures.incharge, fmt, 18, signY - 16, 36, 13);
+            } catch (_) { /* ignore */ }
+        }
+        if (formData.signatures.principal && formData.signatures.principal.startsWith('data:image/')) {
+            try {
+                const fmt = formData.signatures.principal.includes('png') ? 'PNG' : 'JPEG';
+                doc.addImage(formData.signatures.principal, fmt, pageW - 54, signY - 16, 36, 13);
+            } catch (_) { /* ignore */ }
+        }
+
+        doc.setDrawColor(100, 116, 139);
+        doc.line(14, signY, 64, signY);
+        doc.line(pageW - 64, signY, pageW - 14, signY);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.5);
+        doc.setTextColor(30, 41, 59);
+        doc.text('EXAMINATION INCHARGE', 39, signY + 5, { align: 'center' });
+        doc.text('PRINCIPAL', pageW - 39, signY + 5, { align: 'center' });
+
+        const safeTitle = formData.title.replace(/[^a-z0-9]/gi, '_');
+        doc.save(`Datesheet_${safeTitle}.pdf`);
+        triggerToast('Official Datesheet PDF Downloaded! 🖨️', 'success');
+    };
+
+    // ==================== MANUAL WIZARD HANDLERS (SUPER EASY MODE) ====================
+    const handleSelectManualClass = async (cls) => {
+        setActiveManualClass(cls);
+        setCustomSubjectInput('');
+
+        if (classSubjectRows[cls]) return; // Already loaded/edited
+
+        setLoadingSubjects(true);
+        try {
+            const { data } = await API.get(`/datesheet/class-subjects/${encodeURIComponent(cls)}`);
+            const subs = Array.isArray(data) && data.length > 0
+                ? data
+                : ['ENGLISH', 'MATHEMATICS', 'SCIENCE', 'SOCIAL SCIENCE', 'HINDI'];
+
+            setClassSubjectRows((prev) => ({
+                ...prev,
+                [cls]: subs.map((s) => ({ subject: s, dateIso: '' }))
+            }));
+        } catch (err) {
+            setClassSubjectRows((prev) => ({
+                ...prev,
+                [cls]: ['ENGLISH', 'MATHEMATICS', 'SCIENCE', 'SOCIAL SCIENCE', 'HINDI'].map((s) => ({ subject: s, dateIso: '' }))
+            }));
+        } finally {
+            setLoadingSubjects(false);
+        }
+    };
+
+    const handleManualRowDateChange = (cls, idx, isoDate) => {
+        const dt = isoToLocalDate(isoDate);
+        if (dt && dt.getDay() === 0) {
+            return triggerToast('Selected date is a Sunday! Please pick a working day ⚠️', 'error');
+        }
+        setClassSubjectRows((prev) => ({
+            ...prev,
+            [cls]: (prev[cls] || []).map((row, i) => (i === idx ? { ...row, dateIso: isoDate } : row))
+        }));
+    };
+
+    const handleAutoFillManualClassDates = () => {
+        if (!activeManualClass) return;
+        if (!autoFillStart) return triggerToast('Pick a Start Date for Auto-Fill first! ⚠️', 'error');
+
+        const startDt = isoToLocalDate(autoFillStart);
+        if (!startDt) return;
+        const isRandom = autoFillGap === 'random';
+        const fixedGap = Math.max(0, Math.min(30, Number(autoFillGap) || 0));
+        const cur = new Date(startDt.getTime());
+
+        setClassSubjectRows((prev) => {
+            const rows = prev[activeManualClass] || [];
+            const updated = rows.map((row) => {
+                while (cur.getDay() === 0) cur.setDate(cur.getDate() + 1);
+                const iso = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
+                const nextGap = isRandom ? Math.floor(Math.random() * 3) : fixedGap;
+                cur.setDate(cur.getDate() + nextGap + 1);
+                return { ...row, dateIso: iso };
+            });
+            return { ...prev, [activeManualClass]: updated };
+        });
+
+        triggerToast(
+            isRandom
+                ? `Auto-filled with random gaps (0–2d) for Class ${activeManualClass}! 🎲`
+                : `Auto-filled dates (${fixedGap}d gap) for Class ${activeManualClass}! ⚡`,
+            'success'
+        );
+    };
+
+    const handleAddCustomSubject = () => {
+        const clean = customSubjectInput.trim().toUpperCase();
+        if (!activeManualClass || !clean) return;
+        const existing = classSubjectRows[activeManualClass] || [];
+        if (existing.some((r) => r.subject === clean)) {
+            return triggerToast(`${clean} is already in Class ${activeManualClass}!`, 'error');
+        }
+        setClassSubjectRows((prev) => ({
+            ...prev,
+            [activeManualClass]: [...existing, { subject: clean, dateIso: '' }]
+        }));
+        setCustomSubjectInput('');
+    };
+
+    const handleRemoveManualSubjectRow = (cls, idx) => {
+        setClassSubjectRows((prev) => ({
+            ...prev,
+            [cls]: (prev[cls] || []).filter((_, i) => i !== idx)
+        }));
+    };
+
+    const handleLockManualClass = () => {
+        if (!activeManualClass) return;
+        const rows = (classSubjectRows[activeManualClass] || []).filter((r) => r.dateIso);
+        if (rows.length === 0) {
+            return triggerToast(`Assign at least one exam date for Class ${activeManualClass}! ⚠️`, 'error');
+        }
+
+        // Prevent duplicate date within the SAME class
+        const seenDates = new Set();
+        for (const r of rows) {
+            if (seenDates.has(r.dateIso)) {
+                return triggerToast(`Class ${activeManualClass} has two exams on ${isoToDMY(r.dateIso)}! ⚠️`, 'error');
+            }
+            seenDates.add(r.dateIso);
+        }
+
+        if (!lockedManualClasses.includes(activeManualClass)) {
+            setLockedManualClasses((prev) =>
+                [...prev, activeManualClass].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+            );
+        }
+        triggerToast(`Class ${activeManualClass} locked (${rows.length} exams)! ✅`, 'success');
+        setActiveManualClass('');
+    };
+
+    const handleUnlockManualClass = (cls) => {
+        setActiveManualClass(cls);
+    };
+
+    const handleRemoveLockedClass = (cls) => {
+        setLockedManualClasses((prev) => prev.filter((c) => c !== cls));
+    };
+
+    // Compile masterSchedule matrix dynamically from lockedManualClasses
+    const compiledManualSchedule = useMemo(() => {
+        const dateMap = {}; // "DD-MM-YYYY" -> { date, day, classExams: {} }
+        lockedManualClasses.forEach((cls) => {
+            (classSubjectRows[cls] || []).forEach((row) => {
+                if (!row.dateIso || !row.subject) return;
+                const dmy = isoToDMY(row.dateIso);
+                const dt = isoToLocalDate(row.dateIso);
+                const dayName = dt ? dt.toLocaleDateString('en-GB', { weekday: 'long' }) : '';
+                if (!dateMap[dmy]) {
+                    dateMap[dmy] = { date: dmy, day: dayName, classExams: {} };
+                }
+                dateMap[dmy].classExams[cls] = row.subject.trim().toUpperCase();
+            });
+        });
+
+        return Object.values(dateMap).sort((a, b) => dmyToTimestamp(a.date) - dmyToTimestamp(b.date));
+    }, [lockedManualClasses, classSubjectRows]);
+
+    const handleManualDocFile = (file) => {
+        if (!file) return;
+        if (file.size > 5 * 1024 * 1024) {
+            return triggerToast('File size must be under 5MB! ⚠️', 'error');
+        }
+        handleImageRead(file, (base64) => {
+            setManualData((prev) => ({ ...prev, fileData: base64, fileName: file.name }));
+        });
+    };
+
+    const finalManualClasses = useMemo(() => {
+        const merged = enableManualAdmitCard
+            ? [...manualTargetClasses, ...lockedManualClasses]
+            : [...manualTargetClasses];
+        return Array.from(new Set(merged)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    }, [enableManualAdmitCard, manualTargetClasses, lockedManualClasses]);
+
+    const isManualReady = enableManualAdmitCard
+        ? (
+            manualData.title.trim() !== '' &&
+            manualData.timing.trim() !== '' &&
+            manualData.fileData !== '' &&
+            lockedManualClasses.length > 0 &&
+            compiledManualSchedule.length > 0
+        )
+        : (
+            manualData.title.trim() !== '' &&
+            manualData.fileData !== '' &&
+            manualTargetClasses.length > 0
+        );
+
+    // ==================== PUBLISH EXECUTION ====================
+    const executePublish = async () => {
+        setLoading(true);
+        try {
+            if (publishConfirmModal.type === 'ai') {
+                await API.post('/datesheet/save', {
+                    title: formData.title.trim(),
+                    classes: formData.classes,
+                    startDate: formData.startDate,
+                    resultDate: formData.resultDate,
+                    gapDays: formData.gapDays === 'random' ? 0 : (Number(formData.gapDays) || 0),
+                    timing: formData.timing.trim(),
+                    notes: formData.notes,
+                    signatures: formData.signatures,
+                    schedule: generatedSchedule
+                });
+
+                setFormData({
+                    title: '',
+                    classes: [],
+                    startDate: '',
+                    resultDate: '',
+                    gapDays: 1,
+                    timing: '09:00 AM - 12:00 PM',
+                    skipHolidays: true,
+                    notes: DEFAULT_NOTES,
+                    signatures: { incharge: '', principal: '' }
+                });
+                setGeneratedSchedule(null);
+                setSkippedHolidays([]);
+            } else {
+                await API.post('/datesheet/save-manual', {
+                    title: manualData.title.trim(),
+                    timing: manualData.timing.trim() || 'Refer to Document',
+                    fileData: manualData.fileData,
+                    classes: finalManualClasses,
+                    schedule: enableManualAdmitCard ? compiledManualSchedule : [],
+                    signatures: manualData.signatures
+                });
+
+                setManualData({
+                    title: '',
+                    timing: '09:00 AM - 12:00 PM',
+                    fileData: '',
+                    fileName: '',
+                    signatures: { incharge: '' }
+                });
+                setManualTargetClasses([]);
+                setEnableManualAdmitCard(false);
+                setLockedManualClasses([]);
+                setClassSubjectRows({});
+                setActiveManualClass('');
+            }
+
+            setPublishConfirmModal({ show: false, type: '' });
+            triggerToast('Datesheet Published Live to Students & Teachers! 🚀', 'success');
+        } catch (err) {
+            setPublishConfirmModal({ show: false, type: '' });
+            triggerToast(err.response?.data?.message || 'Publish failed.', 'error');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const inputBase =
+        'w-full px-4 py-3.5 bg-slate-50 dark:bg-[#0B1120] rounded-2xl border border-slate-200 dark:border-slate-700/80 outline-none text-sm font-bold text-slate-800 dark:text-white placeholder-slate-400 focus:bg-white dark:focus:bg-[#0F172A] focus:border-[#42A5F5] focus:ring-4 focus:ring-blue-500/10 transition-all';
+
+    return (
+        <div className="min-h-screen bg-[#F4F7FB] dark:bg-[#0B1120] pb-20 font-sans text-slate-800 dark:text-slate-100 -mt-px">
+            {showToast.show && (
+                <Toast
+                    message={showToast.message}
+                    type={showToast.type}
+                    onClose={() => setShowToast({ show: false, message: '', type: '' })}
+                />
+            )}
+
+            {/* ==================== EXECUTIVE HEADER ==================== */}
+            <div className="bg-gradient-to-br from-[#42A5F5] via-[#2B8CEE] to-[#1E6FD9] text-white px-5 md:px-10 pt-8 pb-24 rounded-b-[3rem] shadow-xl relative overflow-hidden">
+                <div className="absolute -top-24 -right-24 w-72 h-72 bg-white/10 rounded-full blur-3xl pointer-events-none" />
+                <div className="max-w-6xl mx-auto relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                    <div className="flex items-center gap-4">
+                        <button
+                            type="button"
+                            onClick={() => (generatedSchedule ? setGeneratedSchedule(null) : navigate(-1))}
+                            className="p-3 bg-white/20 hover:bg-white/30 rounded-2xl border border-white/25 text-white active:scale-95 transition-all shrink-0"
+                        >
+                            <ArrowLeft size={20} />
+                        </button>
+                        <div>
+                            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/20 text-[10px] font-black uppercase tracking-widest mb-1.5">
+                                <Sparkles size={11} /> Examination Control Studio
+                            </div>
+                            <h1 className="text-2xl md:text-3xl font-black tracking-tight">
+                                {generatedSchedule ? 'Review & Edit Datesheet' : 'Datesheet Engine'}
+                            </h1>
+                            <p className="text-xs md:text-sm font-semibold text-blue-100 mt-0.5">
+                                {generatedSchedule
+                                    ? 'Click any subject or date cell to tweak before exporting PDF or publishing'
+                                    : 'Auto-generate holiday-free exam schedules or upload a document with Admit Card matrix'}
+                            </p>
+                        </div>
                     </div>
-                    <div className="p-2 md:p-3 bg-white/20 rounded-2xl border border-white/30 text-white shadow-sm">
-                        <Zap size={24} />
-                    </div>
+
+                    {!generatedSchedule && (
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <div className="bg-slate-900/20 backdrop-blur-md p-1 rounded-xl border border-white/20 flex gap-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveTab('ai')}
+                                    className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all ${activeTab === 'ai' ? 'bg-white text-[#1E6FD9] shadow-sm' : 'text-white/85 hover:bg-white/10'
+                                        }`}
+                                >
+                                    <Zap size={14} /> Auto Generator
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveTab('manual')}
+                                    className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all ${activeTab === 'manual' ? 'bg-white text-[#1E6FD9] shadow-sm' : 'text-white/85 hover:bg-white/10'
+                                        }`}
+                                >
+                                    <FileUp size={14} /> Manual Upload
+                                </button>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={() => navigate('/admin/manage-datesheets')}
+                                className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all"
+                            >
+                                <FolderKanban size={14} /> Manage Published
+                            </button>
+                        </div>
+                    )}
                 </div>
             </div>
 
-            <div className="px-5 -mt-10 relative z-20 space-y-8 max-w-6xl mx-auto">
+            {/* ==================== MAIN CONTENT ==================== */}
+            <div className="max-w-6xl mx-auto px-4 md:px-10 -mt-14 relative z-20 space-y-6">
 
-                {/* Manage Button */}
-                {!generatedSchedule && (
-                    <div className="flex justify-end mb-4">
-                        <button
-                            onClick={() => navigate('/admin/manage-datesheets')}
-                            className="bg-white border border-slate-200 text-[#42A5F5] px-6 py-3 rounded-[2rem] font-black uppercase tracking-widest text-[12px] shadow-sm hover:bg-blue-50 hover:border-blue-200 transition-all flex items-center gap-2"
-                        >
-                            Manage Uploaded
-                        </button>
-                    </div>
-                )}
-
-                {/* Toggle Tabs */}
-                {!generatedSchedule && (
-                    <div className="flex gap-2 md:gap-4 mb-6 bg-white p-2 rounded-[2.5rem] shadow-md w-full max-w-md mx-auto border border-[#DDE3EA]">
-                        <button
-                            onClick={() => setActiveTab('ai')}
-                            className={`flex-1 px-2 md:px-8 py-3 rounded-[2rem] text-[10px] md:text-sm font-black uppercase tracking-widest transition-all text-center ${activeTab === 'ai' ? 'bg-[#42A5F5] text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'}`}
-                        >
-                            AI Generator
-                        </button>
-                        <button
-                            onClick={() => setActiveTab('manual')}
-                            className={`flex-1 px-2 md:px-8 py-3 rounded-[2rem] text-[10px] md:text-sm font-black uppercase tracking-widest transition-all text-center ${activeTab === 'manual' ? 'bg-indigo-500 text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'}`}
-                        >
-                            Manual Generate
-                        </button>
-                    </div>
-                )}
-
-                {/* --- TAB 1: AI GENERATOR --- */}
+                {/* ==================== TAB 1: AUTO GENERATOR FORM ==================== */}
                 {activeTab === 'ai' && !generatedSchedule && (
-                    <motion.form initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} onSubmit={handleGenerate} className="bg-white rounded-[3.5rem] p-8 shadow-2xl border border-[#DDE3EA]">
-                        <div className="space-y-6">
-                            {/* Exam Title */}
-                            <div>
-                                <label className="text-[13px] font-black text-slate-500 uppercase ml-2 mb-2 block tracking-widest">Exam Datesheet Heading</label>
-                                <input type="text" placeholder="e.g. MID TERM EXAMINATION" className="w-full bg-slate-50 p-5 rounded-2xl border border-slate-200 text-[16px] font-bold outline-none focus:border-[#42A5F5] uppercase"
-                                    value={formData.title} onChange={(e) => setFormData({ ...formData, title: e.target.value })} required />
+                    <motion.form
+                        initial={{ opacity: 0, y: 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        onSubmit={handleGenerate}
+                        className="space-y-6"
+                    >
+                        {/* Step 1: Exam Identity & Class Selection */}
+                        <div className="bg-white dark:bg-[#131C31] rounded-[2rem] p-6 md:p-8 border border-slate-200/80 dark:border-slate-800 shadow-lg space-y-5">
+                            <div className="space-y-2">
+                                <label className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider ml-1 block">
+                                    1. Examination Title *
+                                </label>
+                                <input
+                                    type="text"
+                                    placeholder="e.g. MID-TERM EXAMINATION 2026-27"
+                                    className={`${inputBase} uppercase`}
+                                    value={formData.title}
+                                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                                    required
+                                />
+                                <div className="flex flex-wrap gap-1.5 pt-1">
+                                    {TITLE_PRESETS.map((preset) => (
+                                        <button
+                                            key={preset}
+                                            type="button"
+                                            onClick={() => setFormData({ ...formData, title: preset })}
+                                            className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-500/15 text-slate-600 dark:text-slate-300 hover:text-[#42A5F5] text-[10px] font-black uppercase transition-all"
+                                        >
+                                            + {preset}
+                                        </button>
+                                    ))}
+                                </div>
                             </div>
 
-                            {/* Animated Class Dropdown AI */}
-                            <div>
-                                <label className="text-[13px] font-black text-slate-500 uppercase ml-2 mb-2 block tracking-widest">Classes</label>
-                                <div className="relative">
-                                    <button type="button" onClick={() => setIsClassOpen(!isClassOpen)} className="w-full flex items-center justify-between bg-slate-50 p-5 rounded-2xl border border-slate-200 font-bold text-slate-700 outline-none transition-all">
-                                        <span>{formData.classes.length === availableClasses.length && availableClasses.length > 0 ? 'ALL CLASSES SELECTED' : formData.classes.length > 0 ? `${formData.classes.length} Classes Selected` : 'Select Classes from Dropdown'}</span>
-                                        <ChevronDown size={20} className={`text-[#42A5F5] transition-transform ${isClassOpen ? 'rotate-180' : ''}`} />
+                            {/* Instant Class Chips */}
+                            <div className="space-y-2.5 pt-2">
+                                <div className="flex items-center justify-between px-1">
+                                    <label className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                                        2. Select Classes ({formData.classes.length} / {availableClasses.length} Selected) *
+                                    </label>
+                                    <button
+                                        type="button"
+                                        onClick={handleSelectAllAI}
+                                        className="text-xs font-black text-[#42A5F5] hover:underline uppercase"
+                                    >
+                                        {formData.classes.length === availableClasses.length ? 'Clear All' : 'Select All Classes'}
                                     </button>
+                                </div>
 
-                                    <AnimatePresence>
-                                        {isClassOpen && (
-                                            <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="absolute z-50 w-full mt-2 bg-white border border-slate-200 rounded-3xl shadow-2xl p-4 max-h-72 overflow-y-auto">
-                                                <button type="button" onClick={handleSelectAllAI} className="w-full mb-3 bg-blue-50 text-[#42A5F5] py-3 rounded-2xl font-black uppercase tracking-widest hover:bg-blue-100 transition-all">
-                                                    {formData.classes.length === availableClasses.length ? 'Deselect All' : 'Select All Classes'}
+                                <div className="flex flex-wrap gap-2">
+                                    {availableClasses.map((cls) => {
+                                        const selected = formData.classes.includes(cls);
+                                        return (
+                                            <button
+                                                key={cls}
+                                                type="button"
+                                                onClick={() => toggleClassAI(cls)}
+                                                className={`px-4 py-2.5 rounded-xl text-xs font-black uppercase border flex items-center gap-1.5 transition-all active:scale-95 ${selected
+                                                        ? 'bg-[#42A5F5] text-white border-[#42A5F5] shadow-md shadow-blue-500/20'
+                                                        : 'bg-slate-50 dark:bg-[#0B1120] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#42A5F5]'
+                                                    }`}
+                                            >
+                                                {selected && <Check size={13} />} Class {cls}
+                                            </button>
+                                        );
+                                    })}
+                                    {availableClasses.length === 0 && (
+                                        <p className="text-xs font-bold text-slate-400">No classes found yet.</p>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Step 2: Dates, Gap, Holiday Guard & Timing */}
+                        <div className="bg-white dark:bg-[#131C31] rounded-[2rem] p-6 md:p-8 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-5">
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                                <div className="space-y-1.5">
+                                    <label className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider ml-1 block">
+                                        Exam Start Date *
+                                    </label>
+                                    <input
+                                        type="date"
+                                        min={todayIso()}
+                                        className={inputBase}
+                                        value={formData.startDate}
+                                        onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
+                                        required
+                                    />
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <label className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider ml-1 block">
+                                        Result Declaration Date *
+                                    </label>
+                                    <input
+                                        type="date"
+                                        min={formData.startDate || todayIso()}
+                                        className={inputBase}
+                                        value={formData.resultDate}
+                                        onChange={(e) => setFormData({ ...formData, resultDate: e.target.value })}
+                                        required
+                                    />
+                                </div>
+
+                               <div className="space-y-1.5">
+                                    <div className="flex items-center justify-between px-1">
+                                        <label className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                                            Preparation Gap (Days)
+                                        </label>
+                                        {formData.gapDays === 'random' && (
+                                            <span className="text-[10px] font-black text-indigo-500 uppercase">
+                                                0–2d Mix
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        {[0, 1, 2, 3].map((g) => {
+                                            const active = formData.gapDays !== 'random' && formData.gapDays !== '' && Number(formData.gapDays) === g;
+                                            return (
+                                                <button
+                                                    key={g}
+                                                    type="button"
+                                                    onClick={() => setFormData({ ...formData, gapDays: g })}
+                                                    className={`px-3 py-3 rounded-xl text-xs font-black border transition-all ${
+                                                        active
+                                                            ? 'bg-[#42A5F5] text-white border-[#42A5F5]'
+                                                            : 'bg-slate-50 dark:bg-[#0B1120] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#42A5F5]'
+                                                    }`}
+                                                >
+                                                    {g === 0 ? 'None' : `${g}d`}
                                                 </button>
-                                                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                                    {availableClasses.map(cls => (
-                                                        <button key={cls} type="button" onClick={() => toggleClassAI(cls)} className={`flex justify-between items-center px-4 py-3 rounded-xl font-bold transition-all ${formData.classes.includes(cls) ? 'bg-[#42A5F5] text-white shadow-md' : 'bg-slate-50 border border-slate-200 text-slate-600 hover:bg-slate-100'}`}>
-                                                            Class {cls} {formData.classes.includes(cls) && <Check size={16} />}
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            </motion.div>
-                                        )}
-                                    </AnimatePresence>
-                                </div>
-                            </div>
+                                            );
+                                        })}
 
-                            {/* Calendars & Gaps */}
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                                <div className="relative" ref={startCalendarRef}>
-                                    <label className="text-[13px] font-black text-slate-500 uppercase ml-2 mb-2 block tracking-widest">Exam Starting Date</label>
-                                    <button type="button" onClick={() => { setIsStartDateOpen(!isStartDateOpen); setIsResultDateOpen(false); }} className="w-full bg-slate-50 p-5 rounded-2xl border border-slate-200 font-bold text-left">{formData.startDate || "Select Date"}</button>
-                                    <AnimatePresence>
-                                        {isStartDateOpen && (
-                                            <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="absolute z-50 w-full mt-3 bg-white border border-[#DDE3EA] rounded-[2.5rem] shadow-2xl p-5">
-                                                <div className="flex justify-between items-center mb-4">
-                                                    <button type="button" onClick={() => setStartViewDate(prev => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))} className="font-black text-slate-700">←</button>
-                                                    <span className="font-black text-[#42A5F5]">{startViewDate.toLocaleDateString("en-GB", { month: "short", year: "numeric" })}</span>
-                                                    <button type="button" onClick={() => setStartViewDate(prev => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))} className="font-black text-slate-700">→</button>
-                                                </div>
-                                                <div className="grid grid-cols-7 gap-2 text-center text-[12px] font-bold text-slate-400 mb-2">
-                                                    {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(d => (<span key={d}>{d}</span>))}
-                                                </div>
-                                                {(() => {
-                                                    const year = startViewDate.getFullYear(); const month = startViewDate.getMonth(); const firstDay = new Date(year, month, 1); const lastDate = new Date(year, month + 1, 0).getDate();
-                                                    let startDay = firstDay.getDay(); startDay = startDay === 0 ? 6 : startDay - 1;
-                                                    const days = [];
-                                                    for (let i = 0; i < startDay; i++) { days.push(<div key={i}></div>); }
-                                                    for (let day = 1; day <= lastDate; day++) {
-                                                        const tempDate = new Date(year, month, day); tempDate.setHours(0, 0, 0, 0);
-                                                        const isPast = tempDate < today;
-                                                        const formatted = tempDate.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-                                                        days.push(
-                                                            <button type="button" key={day} disabled={isPast} onClick={() => { if (isPast) return; setFormData({ ...formData, startDate: formatted }); setIsStartDateOpen(false); }} className={`p-2 rounded-xl text-[13px] font-black ${isPast ? "opacity-20 cursor-not-allowed" : "text-slate-600 hover:bg-blue-100"}`}>{day}</button>
-                                                        );
-                                                    }
-                                                    return <div className="grid grid-cols-7 gap-2">{days}</div>;
-                                                })()}
-                                            </motion.div>
-                                        )}
-                                    </AnimatePresence>
-                                </div>
+                                        {/* Random Gap Button */}
+                                        <button
+                                            type="button"
+                                            onClick={() => setFormData({ ...formData, gapDays: 'random' })}
+                                            className={`px-3 py-3 rounded-xl text-xs font-black border flex items-center gap-1 transition-all ${
+                                                formData.gapDays === 'random'
+                                                    ? 'bg-indigo-500 text-white border-indigo-500 shadow-sm'
+                                                    : 'bg-slate-50 dark:bg-[#0B1120] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                                            }`}
+                                        >
+                                            <Shuffle size={12} /> Random
+                                        </button>
 
-                                <div className="relative" ref={resultCalendarRef}>
-                                    <label className="text-[13px] font-black text-slate-500 uppercase ml-2 mb-2 block tracking-widest">Result Declaration</label>
-                                    <button type="button" onClick={() => { setIsResultDateOpen(!isResultDateOpen); setIsStartDateOpen(false); }} className="w-full bg-slate-50 p-5 rounded-2xl border border-slate-200 font-bold text-left">{formData.resultDate || "Select Date"}</button>
-                                    <AnimatePresence>
-                                        {isResultDateOpen && (
-                                            <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="absolute z-50 w-full mt-3 bg-white border border-[#DDE3EA] rounded-[2.5rem) shadow-2xl p-5">
-                                                <div className="flex justify-between items-center mb-4">
-                                                    <button type="button" onClick={() => setResultViewDate(prev => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))} className="font-black text-slate-700">←</button>
-                                                    <span className="font-black text-[#42A5F5]">{resultViewDate.toLocaleDateString("en-GB", { month: "short", year: "numeric" })}</span>
-                                                    <button type="button" onClick={() => setResultViewDate(prev => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))} className="font-black text-slate-700">→</button>
-                                                </div>
-                                                <div className="grid grid-cols-7 gap-2 text-center text-[12px] font-bold text-slate-400 mb-2">
-                                                    {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(d => (<span key={d}>{d}</span>))}
-                                                </div>
-                                                {(() => {
-                                                    const year = resultViewDate.getFullYear(); const month = resultViewDate.getMonth(); const firstDay = new Date(year, month, 1); const lastDate = new Date(year, month + 1, 0).getDate();
-                                                    let startDay = firstDay.getDay(); startDay = startDay === 0 ? 6 : startDay - 1;
-                                                    const days = [];
-                                                    for (let i = 0; i < startDay; i++) { days.push(<div key={i}></div>); }
-                                                    for (let day = 1; day <= lastDate; day++) {
-                                                        const tempDate = new Date(year, month, day); tempDate.setHours(0, 0, 0, 0);
-                                                        const isPast = tempDate < today;
-                                                        const formatted = tempDate.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-                                                        days.push(
-                                                            <button type="button" key={day} disabled={isPast} onClick={() => { if (isPast) return; setFormData({ ...formData, resultDate: formatted }); setIsResultDateOpen(false); }} className={`p-2 rounded-xl text-[13px] font-black ${isPast ? "opacity-20 cursor-not-allowed" : "text-slate-600 hover:bg-blue-100"}`}>{day}</button>
-                                                        );
-                                                    }
-                                                    return <div className="grid grid-cols-7 gap-2">{days}</div>;
-                                                })()}
-                                            </motion.div>
-                                        )}
-                                    </AnimatePresence>
-                                </div>
-
-                                <div>
-                                    <label className="text-[13px] font-black text-slate-500 uppercase ml-2 mb-2 block tracking-widest">Gap Days (Excl. Sunday)</label>
-                                    <input type="number" min="0" placeholder="e.g. 1" className="w-full bg-slate-50 p-5 rounded-2xl border border-slate-200 font-bold outline-none focus:border-[#42A5F5]" value={formData.gapDays} onChange={(e) => setFormData({ ...formData, gapDays: e.target.value })} required />
-                                </div>
-                            </div>
-
-                            {/* Timing */}
-                            <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200">
-                                <label className="text-[13px] font-black text-slate-500 uppercase mb-4 block tracking-widest flex items-center gap-2"><Clock size={16} className="text-[#42A5F5]" /> Exam Timing</label>
-                                <div className="flex flex-col md:flex-row items-center gap-4">
-                                    <div className="flex-1 w-full flex items-center gap-2 bg-white p-3 rounded-2xl border border-slate-200 shadow-sm">
-                                        <span className="font-bold text-slate-400 pl-2">From</span>
-                                        <input type="text" placeholder="09:00" className="w-full text-center font-black outline-none bg-transparent text-lg" value={formData.fromTime} onChange={(e) => setFormData({ ...formData, fromTime: e.target.value })} required />
-                                        <div className="relative" ref={fromAmPmRef}>
-                                            <button type="button" onClick={() => setIsFromAmPmOpen(!isFromAmPmOpen)} className="w-full bg-blue-50 text-[#42A5F5] font-black rounded-xl p-3 outline-none flex justify-between items-center">{formData.fromAmPm}</button>
-                                            <AnimatePresence>
-                                                {isFromAmPmOpen && (
-                                                    <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="absolute top-full left-0 mt-2 w-full bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-50">
-                                                        {["AM", "PM"].map((period) => (
-                                                            <button key={period} type="button" onClick={() => { setFormData({ ...formData, fromAmPm: period }); setIsFromAmPmOpen(false); }} className={`w-full text-left px-4 py-3 font-black transition-all ${formData.fromAmPm === period ? "bg-blue-100 text-[#42A5F5]" : "hover:bg-slate-50 text-slate-700"}`}>{period}</button>
-                                                        ))}
-                                                    </motion.div>
-                                                )}
-                                            </AnimatePresence>
-                                        </div>
-                                    </div>
-                                    <span className="font-black text-slate-300">TO</span>
-                                    <div className="flex-1 w-full flex items-center gap-2 bg-white p-3 rounded-2xl border border-slate-200 shadow-sm">
-                                        <input type="text" placeholder="12:30" className="w-full text-center font-black outline-none bg-transparent text-lg" value={formData.toTime} onChange={(e) => setFormData({ ...formData, toTime: e.target.value })} required />
-                                        <div className="relative" ref={toAmPmRef}>
-                                            <button type="button" onClick={() => setIsToAmPmOpen(!isToAmPmOpen)} className="w-full bg-blue-50 text-[#42A5F5] font-black rounded-xl p-3 outline-none flex justify-between items-center">{formData.toAmPm}</button>
-                                            <AnimatePresence>
-                                                {isToAmPmOpen && (
-                                                    <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="absolute top-full left-0 mt-2 w-full bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-50">
-                                                        {["AM", "PM"].map((period) => (
-                                                            <button key={period} type="button" onClick={() => { setFormData({ ...formData, toAmPm: period }); setIsToAmPmOpen(false); }} className={`w-full text-left px-4 py-3 font-black transition-all ${formData.toAmPm === period ? "bg-blue-100 text-[#42A5F5]" : "hover:bg-slate-50 text-slate-700"}`}>{period}</button>
-                                                        ))}
-                                                    </motion.div>
-                                                )}
-                                            </AnimatePresence>
+                                        {/* Manual Custom Days Input */}
+                                        <div className={`flex items-center px-2.5 py-2.5 rounded-xl border bg-slate-50 dark:bg-[#0B1120] transition-all ${
+                                            formData.gapDays !== 'random' && Number(formData.gapDays) > 3
+                                                ? 'border-[#42A5F5] ring-2 ring-blue-500/15'
+                                                : 'border-slate-200 dark:border-slate-700'
+                                        }`}>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                max={30}
+                                                placeholder="Days"
+                                                value={formData.gapDays === 'random' ? '' : formData.gapDays}
+                                                onChange={(e) => {
+                                                    const raw = e.target.value.replace(/\D/g, '').slice(0, 2);
+                                                    setFormData({ ...formData, gapDays: raw === '' ? '' : Math.min(30, Number(raw)) });
+                                                }}
+                                                onBlur={() => {
+                                                    if (formData.gapDays === '') setFormData({ ...formData, gapDays: 0 });
+                                                }}
+                                                className="w-11 bg-transparent text-center text-xs font-black text-[#42A5F5] placeholder-slate-400 outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                            />
+                                            <span className="text-[10px] font-black text-slate-400">d</span>
                                         </div>
                                     </div>
                                 </div>
                             </div>
 
-                            {/* Instructions Box & Sigs */}
-                            <div>
-                                <label className="text-[13px] font-black text-slate-500 uppercase ml-2 mb-2 block tracking-widest">Instructions / Kindly Note</label>
-                                <textarea rows="3" placeholder="Write exam instructions here..." className="w-full bg-slate-50 p-5 rounded-2xl border border-slate-200 font-bold outline-none focus:border-[#42A5F5] resize-none" value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} required />
+                            {/* Timing + Holiday Auto-Skip Toggle */}
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-end pt-1">
+                                <div className="lg:col-span-7 space-y-2">
+                                    <label className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider ml-1 flex items-center gap-1.5">
+                                        <Clock size={12} /> Examination Timing *
+                                    </label>
+                                    <input
+                                        type="text"
+                                        placeholder="e.g. 09:00 AM - 12:00 PM"
+                                        className={`${inputBase} uppercase`}
+                                        value={formData.timing}
+                                        onChange={(e) => setFormData({ ...formData, timing: e.target.value })}
+                                        required
+                                    />
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {TIMING_PRESETS.map((t) => (
+                                            <button
+                                                key={t}
+                                                type="button"
+                                                onClick={() => setFormData({ ...formData, timing: t })}
+                                                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:text-[#42A5F5] text-[10px] font-black text-slate-500 dark:text-slate-400"
+                                            >
+                                                {t}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                <div className="lg:col-span-5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setFormData((prev) => ({ ...prev, skipHolidays: !prev.skipHolidays }))}
+                                        className={`w-full p-4 rounded-2xl border flex items-center justify-between gap-3 transition-all ${formData.skipHolidays
+                                                ? 'bg-emerald-50/80 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
+                                                : 'bg-slate-50 dark:bg-[#0B1120] border-slate-200 dark:border-slate-700 text-slate-500'
+                                            }`}
+                                    >
+                                        <div className="text-left">
+                                            <p className="text-xs font-black uppercase">Auto-Skip School Holidays</p>
+                                            <p className="text-[10px] font-semibold opacity-80">Skips Sundays &amp; Calendar Holidays</p>
+                                        </div>
+                                        <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${formData.skipHolidays ? 'bg-emerald-500 text-white' : 'bg-slate-200 dark:bg-slate-700'
+                                            }`}>
+                                            {formData.skipHolidays && <Check size={14} />}
+                                        </div>
+                                    </button>
+                                </div>
                             </div>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-slate-50 p-6 rounded-3xl border border-slate-200">
-                                <div>
-                                    <label className="text-[13px] font-black text-slate-500 uppercase ml-2 mb-2 block tracking-widest">Examination Incharge Sign</label>
-                                    <input type="file" accept="image/*" onChange={(e) => handleSignatureUpload(e, 'incharge')} required className="w-full text-sm font-bold file:mr-4 file:py-3 file:px-6 file:rounded-xl file:border-0 file:text-sm file:font-black file:bg-[#42A5F5] file:text-white hover:file:bg-blue-600" />
-                                </div>
-                                <div>
-                                    <label className="text-[13px] font-black text-slate-500 uppercase ml-2 mb-2 block tracking-widest">Principal Sign</label>
-                                    <input type="file" accept="image/*" onChange={(e) => handleSignatureUpload(e, 'principal')} required className="w-full text-sm font-bold file:mr-4 file:py-3 file:px-6 file:rounded-xl file:border-0 file:text-sm file:font-black file:bg-[#42A5F5] file:text-white hover:file:bg-blue-600" />
-                                </div>
+                        </div>
+
+                        {/* Step 3: Instructions & Optional Signatures */}
+                        <div className="bg-white dark:bg-[#131C31] rounded-[2rem] p-6 md:p-8 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-5">
+                            <div className="space-y-1.5">
+                                <label className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider ml-1 block">
+                                    Instructions / Kindly Note (Pre-filled &amp; Editable)
+                                </label>
+                                <textarea
+                                    rows={3}
+                                    className={`${inputBase} resize-none leading-relaxed`}
+                                    value={formData.notes}
+                                    onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                                />
                             </div>
 
-                            <button type="submit" disabled={loading} className="w-full py-6 bg-slate-900 text-white rounded-[2.5rem] font-black uppercase tracking-[0.2em] shadow-xl hover:bg-[#42A5F5] transition-all flex items-center justify-center gap-2">
-                                {loading ? <span className="w-6 h-6 border-4 border-white/30 border-t-white rounded-full animate-spin"></span> : <><Zap size={24} /> Generate AI Datesheet</>}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                {[
+                                    { key: 'incharge', label: 'Exam Incharge Signature (Optional)' },
+                                    { key: 'principal', label: 'Principal Signature (Optional)' }
+                                ].map((sig) => (
+                                    <div key={sig.key} className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <p className="text-[11px] font-black uppercase text-slate-500 dark:text-slate-400">{sig.label}</p>
+                                            {formData.signatures[sig.key] ? (
+                                                <div className="mt-2 flex items-center gap-2">
+                                                    <img src={formData.signatures[sig.key]} alt={sig.key} className="h-9 bg-white px-2 py-1 rounded-lg border border-slate-200 object-contain" />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setFormData((prev) => ({ ...prev, signatures: { ...prev.signatures, [sig.key]: '' } }))}
+                                                        className="text-[10px] font-black text-rose-500 hover:underline"
+                                                    >
+                                                        Remove
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <p className="text-[10px] font-semibold text-slate-400 mt-0.5">PNG / Transparent image</p>
+                                            )}
+                                        </div>
+                                        <label className="px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-[#42A5F5] hover:bg-[#42A5F5] hover:text-white text-[11px] font-black uppercase cursor-pointer shrink-0 transition-all">
+                                            Upload
+                                            <input
+                                                type="file"
+                                                accept="image/*"
+                                                hidden
+                                                onChange={(e) => handleImageRead(e.target.files?.[0], (b64) =>
+                                                    setFormData((prev) => ({ ...prev, signatures: { ...prev.signatures, [sig.key]: b64 } }))
+                                                )}
+                                            />
+                                        </label>
+                                    </div>
+                                ))}
+                            </div>
+
+                            <button
+                                type="submit"
+                                disabled={loading}
+                                className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#42A5F5] to-blue-600 hover:brightness-105 disabled:opacity-50 text-white font-black uppercase tracking-widest text-xs shadow-xl shadow-blue-500/25 flex items-center justify-center gap-2.5 active:scale-[0.99] transition-all"
+                            >
+                                {loading ? (
+                                    <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                ) : (
+                                    <>
+                                        <Zap size={17} /> Generate Editable Datesheet Preview
+                                    </>
+                                )}
                             </button>
                         </div>
                     </motion.form>
                 )}
 
-                {/* --- TAB 2: MANUAL UPLOAD & WIZARD --- */}
-                {activeTab === 'manual' && !generatedSchedule && (
-                    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="bg-white rounded-[3.5rem] p-8 shadow-2xl border border-indigo-100">
-                        <h2 className="text-2xl font-black text-indigo-900 mb-6 flex items-center gap-2">
-                            <FileUp className="text-indigo-500" /> Upload & Setup Admit Card Matrix
-                        </h2>
-
-                        <div className="space-y-6">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div>
-                                    <label className="text-[13px] font-black text-slate-500 uppercase ml-2 mb-2 block tracking-widest">Datesheet Title</label>
-                                    <input type="text" placeholder="e.g. HALF YEARLY EXAM" className="w-full bg-indigo-50/50 p-5 rounded-2xl border border-indigo-100 text-[16px] font-bold outline-none focus:border-indigo-400 uppercase"
-                                        value={manualData.title} onChange={(e) => setManualData({ ...manualData, title: e.target.value })} />
-                                </div>
-                                <div>
-                                    <label className="text-[13px] font-black text-slate-500 uppercase ml-2 mb-2 block tracking-widest">Timing</label>
-                                    <input type="text" placeholder="e.g. 09:00 AM - 12:30 PM" className="w-full bg-indigo-50/50 p-5 rounded-2xl border border-indigo-100 text-[16px] font-bold outline-none focus:border-indigo-400 uppercase"
-                                        value={manualWizard.timing} onChange={(e) => setManualWizard({ ...manualWizard, timing: e.target.value })} />
-                                </div>
-                            </div>
-
-                            {/* THE NEW SMART WIZARD FOR ADMIT CARDS WITH CUSTOM DROPDOWNS */}
-                            <div className="bg-indigo-50/30 p-6 rounded-[2rem] border border-indigo-100 space-y-4">
-                                <h3 className="font-black uppercase tracking-widest text-indigo-400 text-sm mb-2 border-b border-indigo-100 pb-2">Subject Mapping Wizard</h3>
-
-                                {/* --- NEW: INTERACTIVE COMPLETED CLASSES LIST --- */}
-                                {manualWizard.completedClasses.length > 0 && (
-                                    <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="bg-indigo-50/50 p-4 rounded-xl border border-indigo-100 mb-4">
-                                        <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest mb-3 flex items-center gap-2"><CheckCircle2 size={14} className="text-emerald-500" /> Locked Classes (Click to Edit)</p>
-                                        <div className="flex flex-wrap gap-3">
-                                            {manualWizard.completedClasses.map(cls => (
-                                                <button key={cls} type="button" onClick={() => handleEditCompletedClass(cls)} className="flex items-center gap-2 bg-emerald-50 text-emerald-700 px-4 py-2 rounded-full font-bold text-xs shadow-sm hover:bg-emerald-100 transition-all">
-                                                    Class {cls} <List size={14} />
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </motion.div>
-                                )}
-
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-
-                                    {/* Custom Manual Class Dropdown */}
-                                    <div className="relative" ref={manualClassSelectRef}>
-                                        <button type="button" onClick={() => setIsManualClassSelectOpen(!isManualClassSelectOpen)} className="w-full flex items-center justify-between bg-white p-4 rounded-xl border border-slate-200 font-bold outline-none uppercase text-sm text-slate-700">
-                                            <span>{manualWizard.selectedClass ? `Class ${manualWizard.selectedClass}` : 'Select Class'}</span>
-                                            <ChevronDown size={18} className={`text-indigo-500 transition-transform ${isManualClassSelectOpen ? 'rotate-180' : ''}`} />
-                                        </button>
-                                        <AnimatePresence>
-                                            {isManualClassSelectOpen && (
-                                                <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="absolute z-50 w-full mt-2 bg-white border border-slate-200 rounded-2xl shadow-xl p-3 max-h-60 overflow-y-auto">
-                                                    <div className="flex flex-col gap-2">
-                                                        {baseClassesForManual.map(c => (
-                                                            <button key={c} type="button" onClick={() => { handleManualClassSelect(c); setIsManualClassSelectOpen(false); }} className={`text-left px-4 py-3 rounded-xl font-bold text-sm transition-all ${manualWizard.selectedClass === c ? 'bg-indigo-500 text-white' : 'hover:bg-slate-50 text-slate-700'}`}>
-                                                                Class {c}
-                                                            </button>
-                                                        ))}
-                                                        {baseClassesForManual.length === 0 && manualWizard.completedClasses.length > 0 && <p className="text-xs text-center text-slate-400 p-2">All classes mapped. Edit locked classes if needed.</p>}
-                                                        {baseClassesForManual.length === 0 && manualWizard.completedClasses.length === 0 && <p className="text-xs text-center text-slate-400 p-2">No classes found</p>}
-                                                    </div>
-                                                </motion.div>
-                                            )}
-                                        </AnimatePresence>
-                                    </div>
-
-                                    {/* Custom Manual Subject Dropdown */}
-                                    <div className="relative" ref={manualSubjectSelectRef}>
-                                        <button type="button" disabled={!manualWizard.selectedClass} onClick={() => setIsManualSubjectOpen(!isManualSubjectOpen)} className={`w-full flex items-center justify-between bg-white p-4 rounded-xl border border-slate-200 font-bold outline-none uppercase text-sm ${!manualWizard.selectedClass ? 'opacity-50 cursor-not-allowed text-slate-400' : 'text-slate-700'}`}>
-                                            <span className="truncate">{manualWizard.selectedSubject || 'Select Subject'}</span>
-                                            <ChevronDown size={18} className={`text-indigo-500 transition-transform ${isManualSubjectOpen ? 'rotate-180' : ''}`} />
-                                        </button>
-                                        <AnimatePresence>
-                                            {isManualSubjectOpen && (
-                                                <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="absolute z-50 w-full mt-2 bg-white border border-slate-200 rounded-2xl shadow-xl p-3 max-h-60 overflow-y-auto">
-                                                    <div className="flex flex-col gap-2">
-                                                        {manualWizard.classSubjects.map(s => (
-                                                            <button key={s} type="button" onClick={() => { setManualWizard({ ...manualWizard, selectedSubject: s }); setIsManualSubjectOpen(false); }} className={`text-left px-4 py-3 rounded-xl font-bold text-sm transition-all ${manualWizard.selectedSubject === s ? 'bg-indigo-500 text-white' : 'hover:bg-slate-50 text-slate-700'}`}>
-                                                                {s}
-                                                            </button>
-                                                        ))}
-                                                        {manualWizard.classSubjects.length === 0 && <p className="text-xs text-center text-slate-400 p-2">No subjects left</p>}
-                                                    </div>
-                                                </motion.div>
-                                            )}
-                                        </AnimatePresence>
-                                    </div>
-
-                                    {/* Custom Manual Exam Date Calendar */}
-                                    <div className="relative" ref={manualDateCalendarRef}>
-                                        <button type="button" disabled={!manualWizard.selectedSubject} onClick={() => setIsManualDateOpen(!isManualDateOpen)} className={`w-full bg-white p-4 rounded-xl border border-slate-200 font-bold text-left text-sm ${!manualWizard.selectedSubject ? 'opacity-50 cursor-not-allowed text-slate-400' : 'text-slate-700'}`}>
-                                            {manualWizard.examDate || "Select Exam Date"}
-                                        </button>
-                                        <AnimatePresence>
-                                            {isManualDateOpen && (
-                                                <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="absolute z-50 right-0 min-w-[280px] mt-2 bg-white border border-[#DDE3EA] rounded-2xl shadow-2xl p-4">
-                                                    <div className="flex justify-between items-center mb-3">
-                                                        <button type="button" onClick={() => setManualViewDate(prev => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))} className="font-black text-slate-700 px-2 py-1">←</button>
-                                                        <span className="font-black text-indigo-500 text-sm">{manualViewDate.toLocaleDateString("en-GB", { month: "short", year: "numeric" })}</span>
-                                                        <button type="button" onClick={() => setManualViewDate(prev => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))} className="font-black text-slate-700 px-2 py-1">→</button>
-                                                    </div>
-                                                    <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400 mb-2">
-                                                        {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(d => (<span key={d}>{d}</span>))}
-                                                    </div>
-                                                    {(() => {
-                                                        const year = manualViewDate.getFullYear(); const month = manualViewDate.getMonth(); const firstDay = new Date(year, month, 1); const lastDate = new Date(year, month + 1, 0).getDate();
-                                                        let startDay = firstDay.getDay(); startDay = startDay === 0 ? 6 : startDay - 1;
-
-                                                        // --- SMART DATE BLOCKER LOGIC (RESET FOR NEW CLASS) ---
-                                                        let minAllowedDate = new Date();
-                                                        minAllowedDate.setHours(0, 0, 0, 0); // Default constraint: Today
-                                                        
-                                                        if (manualWizard.selectedClass) {
-                                                            // Find ONLY the dates already scheduled for the CURRENTLY selected class
-                                                            const scheduledDatesForCurrentClass = manualWizard.masterSchedule
-                                                                .filter(row => row.classExams[manualWizard.selectedClass])
-                                                                .map(row => {
-                                                                    const [d, m, y] = row.date.split('-');
-                                                                    return new Date(y, m - 1, d).getTime();
-                                                                });
-                                                            
-                                                            // Apply the blocking logic ONLY IF the current class has scheduled subjects
-                                                            if (scheduledDatesForCurrentClass.length > 0) {
-                                                                const latestExamTime = Math.max(...scheduledDatesForCurrentClass);
-                                                                minAllowedDate = new Date(latestExamTime);
-                                                                minAllowedDate.setDate(minAllowedDate.getDate() + 1); // Force next day
-                                                                minAllowedDate.setHours(0,0,0,0);
-                                                            }
-                                                        }
-
-                                                        const days = [];
-                                                        for (let i = 0; i < startDay; i++) { days.push(<div key={`empty-${i}`}></div>); }
-                                                        
-                                                        for (let day = 1; day <= lastDate; day++) {
-                                                            const tempDate = new Date(year, month, day); tempDate.setHours(0, 0, 0, 0);
-                                                            
-                                                            // 1. Block past dates AND dates before the minimum allowed date for THIS class
-                                                            const isPastOrBlocked = tempDate < minAllowedDate;
-                                                            
-                                                            // 2. Block ALL Sundays permanently
-                                                            const isSunday = tempDate.getDay() === 0;
-                                                            
-                                                            // 3. Highlight dates occupied by OTHER classes (just a visual dot, NOT blocked)
-                                                            const formattedTemp = tempDate.toLocaleDateString('en-GB').replace(/\//g, '-');
-                                                            const isDateOccupiedByOtherClass = manualWizard.masterSchedule.some(row => row.date === formattedTemp && !row.classExams[manualWizard.selectedClass]);
-
-                                                            // The date is locked IF it's past/blocked OR if it's a Sunday
-                                                            const isLocked = isPastOrBlocked || isSunday;
-                                                            const formattedDateValue = tempDate.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-                                                            
-                                                            days.push(
-                                                                <button type="button" key={day} disabled={isLocked} onClick={() => { if (isLocked) return; setManualWizard({ ...manualWizard, examDate: formattedDateValue }); setIsManualDateOpen(false); }} className={`p-1.5 rounded-lg text-[13px] font-black transition-all relative ${isLocked ? "opacity-20 cursor-not-allowed bg-slate-100 text-slate-400" : "text-slate-600 hover:bg-indigo-100"}`}>
-                                                                    {/* Shows a tiny dot if another class has an exam on this date, so admin knows it's a busy day */}
-                                                                    {isDateOccupiedByOtherClass && !isLocked && <span className="absolute -top-1 -right-1 w-1.5 h-1.5 bg-indigo-300 rounded-full"></span>}
-                                                                    {day}
-                                                                </button>
-                                                            );
-                                                        }
-                                                        return <div className="grid grid-cols-7 gap-1">{days}</div>;
-                                                    })()}
-                                                </motion.div>
-                                            )}
-                                        </AnimatePresence>
-                                    </div>
-
-                                </div>
-
-                                {/* --- LIVE SCHEDULED SUBJECTS LIST --- */}
-                                {manualWizard.selectedClass && manualWizard.masterSchedule.filter(row => row.classExams[manualWizard.selectedClass]).length > 0 && (
-                                    <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="bg-white p-4 rounded-[1rem] border border-indigo-100 shadow-sm mt-4 space-y-2">
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest border-b border-slate-50 pb-2">
-                                            Scheduled for Class {manualWizard.selectedClass}
-                                        </p>
-                                        <div className="flex flex-col gap-2 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
-                                            {manualWizard.masterSchedule
-                                                .filter(row => row.classExams[manualWizard.selectedClass])
-                                                .map((row, idx) => (
-                                                    <motion.div
-                                                        initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }}
-                                                        key={idx}
-                                                        className="flex justify-between items-center bg-indigo-50/50 px-4 py-3 rounded-xl border border-indigo-50/80"
-                                                    >
-                                                        <span className="font-bold text-[14px] text-indigo-900 capitalize">
-                                                            {row.classExams[manualWizard.selectedClass]}
-                                                        </span>
-                                                        <div className="text-right flex items-center gap-2">
-                                                            <div>
-                                                                <span className="block text-[12px] font-black text-indigo-500">{row.date}</span>
-                                                                <span className="block text-[10px] font-bold text-slate-400 uppercase">{row.day}</span>
-                                                            </div>
-                                                            {/* BONUS: Delete function for subject */}
-                                                            <button type="button" onClick={() => {
-                                                                const subToDelete = row.classExams[manualWizard.selectedClass];
-                                                                setManualWizard(prev => ({
-                                                                    ...prev,
-                                                                    masterSchedule: prev.masterSchedule.map(r => r.date === row.date ? { ...r, classExams: Object.fromEntries(Object.entries(r.classExams).filter(([k]) => k !== manualWizard.selectedClass)) } : r).filter(r => Object.keys(r.classExams).length > 0),
-                                                                    classSubjects: [subToDelete, ...prev.classSubjects].sort()
-                                                                }));
-                                                            }} className="p-1.5 text-red-300 hover:text-red-500 transition-all"><Trash2 size={16} /></button>
-                                                        </div>
-                                                    </motion.div>
-                                                ))}
-                                        </div>
-                                    </motion.div>
-                                )}
-
-                                <div className="flex gap-4 pt-4">
-                                    <button type="button" onClick={handleManualAddSubject} className="flex-1 py-3 bg-slate-900 text-white font-black uppercase tracking-widest rounded-xl hover:bg-[#42A5F5] transition-all text-xs shadow-md">
-                                        + Add Subject
-                                    </button>
-                                    {manualWizard.selectedClass && (
-                                        <button type="button" onClick={handleManualClassDone} className="flex-1 py-3 bg-emerald-500 text-white font-black uppercase tracking-widest rounded-xl shadow-md text-xs hover:bg-emerald-600">
-                                            Done for Class {manualWizard.selectedClass}
-                                        </button>
-                                    )}
-                                </div>
-
-                            </div>
-
-                            {/* --- MANUAL EXAM CONTROLLER SIGNATURE --- */}
-                            <div className="bg-indigo-50/30 p-6 rounded-[2rem] border border-indigo-100">
-                                <label className="text-[13px] font-black text-slate-500 uppercase ml-2 mb-2 block tracking-widest">
-                                    Exam Controller Signature (For Admit Card)
-                                </label>
-                                <input 
-                                    type="file" 
-                                    accept="image/*" 
-                                    onChange={handleManualSignatureUpload} 
-                                    className="w-full text-sm font-bold file:mr-4 file:py-3 file:px-6 file:rounded-xl file:border-0 file:text-sm file:font-black file:bg-indigo-500 file:text-white hover:file:bg-indigo-600" 
-                                />
-                                {/* Preview chota sa */}
-                                {manualData.signatures?.incharge && (
-                                    <div className="mt-3 bg-white p-2 rounded-xl inline-block border border-slate-200">
-                                        <img src={manualData.signatures.incharge} alt="Sign" className="h-10 object-contain" />
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Premium File Upload Box */}
-                            <div className="border-2 border-dashed border-indigo-200 rounded-[2.5rem] p-8 flex flex-col items-center justify-center bg-white transition-all hover:bg-indigo-50/20">
-                                {manualData.fileData ? (
-                                    <div className="flex flex-col items-center">
-                                        <div className="w-16 h-16 bg-emerald-50 rounded-full flex items-center justify-center mb-3 shadow-inner">
-                                            <FileCheck size={32} className="text-emerald-500" />
-                                        </div>
-                                        <p className="font-black text-slate-700 uppercase tracking-widest">Document Ready</p>
-                                        <button onClick={() => setManualData({ ...manualData, fileData: '' })} className="mt-4 px-4 py-2 bg-red-50 text-red-500 rounded-xl font-black text-[11px] uppercase tracking-widest hover:bg-red-500 hover:text-white transition-all">Remove</button>
-                                    </div>
-                                ) : (
-                                    <div className="flex flex-col items-center">
-                                        <FileUp size={40} className="text-indigo-300 mb-3" />
-                                        <label className="cursor-pointer bg-indigo-500 text-white px-8 py-3 rounded-[1.5rem] font-black uppercase tracking-widest shadow-md hover:bg-indigo-600 transition-all text-xs">
-                                            Attach PDF/Image
-                                            <input type="file" accept="image/*,application/pdf" onChange={handleManualFileUpload} className="hidden" />
-                                        </label>
-                                    </div>
-                                )}
-                            </div>
-
-                            <button
-                                disabled={!(manualData.title.trim() !== '' && manualWizard.timing.trim() !== '' && manualWizard.completedClasses.length > 0 && manualData.fileData !== '')}
-                                onClick={() => setPublishConfirmModal({ show: true, type: 'manual' })}
-                                className={`w-full py-6 rounded-[2.5rem] font-black uppercase tracking-[0.2em] shadow-xl transition-all flex items-center justify-center gap-2 ${(manualData.title.trim() !== '' && manualWizard.timing.trim() !== '' && manualWizard.completedClasses.length > 0 && manualData.fileData !== '')
-                                    ? 'bg-indigo-600 text-white hover:bg-indigo-700 active:scale-95'
-                                    : 'bg-slate-200 text-slate-400 cursor-not-allowed opacity-70 shadow-none'
-                                    }`}
-                            >
-                                <Upload size={24} /> Publish Students
-                            </button>
-                        </div>
-                    </motion.div>
-                )}
-
-
-                {/* --- GENERATED AI PREVIEW SECTION --- */}
+                {/* ==================== TAB 1 PREVIEW: LIVE EDITABLE MATRIX + PDF ==================== */}
                 {generatedSchedule && (
-                    <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-[1rem] p-8 shadow-2xl border border-slate-800 print:shadow-none print:border-none print:p-0">
-                        {/* Same UI as existing preview */}
-                        <div className="text-center mb-8 border-b-2 border-slate-800 pb-6">
-                            <h1 className="text-3xl font-black uppercase text-slate-900 tracking-wider mb-2">
-                                {currentSchoolName || "EDULFLOWAI PUBLIC SCHOOL"}
-                            </h1>
-                            <h2 className="text-xl font-bold uppercase text-slate-800 mb-1">{formData.title}</h2>
-                            <h3 className="text-lg font-bold uppercase text-slate-700">
-                                Date Sheet - {formData.classes.length === availableClasses.length ? 'ALL CLASSES' : `Class ${formData.classes.join(', ')}`}
-                            </h3>
+                    <motion.div
+                        initial={{ opacity: 0, y: 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="space-y-5"
+                    >
+                        {/* Preview Action Strip */}
+                        <div className="bg-white dark:bg-[#131C31] rounded-3xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-lg flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-[#42A5F5] text-xs font-black flex items-center gap-1.5">
+                                    <Edit3 size={13} /> Click any cell to edit directly
+                                </span>
+                                {skippedHolidays.length > 0 && (
+                                    <span className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-xs font-black flex items-center gap-1.5">
+                                        <ShieldCheck size={13} /> Skipped {skippedHolidays.length} holiday(s): {skippedHolidays.slice(0, 2).join(', ')}
+                                    </span>
+                                )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    disabled={loading}
+                                    onClick={() => handleGenerate()}
+                                    className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-500/15 text-slate-700 dark:text-slate-200 hover:text-[#42A5F5] text-xs font-black uppercase flex items-center gap-1.5 transition-all"
+                                >
+                                    <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Re-Shuffle
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleExportPDF}
+                                    className="px-4 py-2.5 rounded-xl bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 text-white text-xs font-black uppercase flex items-center gap-1.5 transition-all"
+                                >
+                                    <Printer size={14} /> Export PDF
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setPublishConfirmModal({ show: true, type: 'ai' })}
+                                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-xs font-black uppercase shadow-md shadow-emerald-500/20 flex items-center gap-1.5 active:scale-95 transition-all"
+                                >
+                                    <Upload size={14} /> Publish Live
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setGeneratedSchedule(null)}
+                                    className="px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-500 hover:bg-rose-500 hover:text-white text-xs font-black uppercase transition-all"
+                                >
+                                    Back
+                                </button>
+                            </div>
                         </div>
 
-                        <div className="overflow-x-auto mb-8">
-                            <table className="w-full border-collapse border-2 border-slate-800 text-center text-sm font-bold text-slate-800">
-                                <thead className="bg-slate-100">
-                                    <tr>
-                                        <th className="border-2 border-slate-800 p-3 uppercase tracking-wider bg-slate-200">Class \ Date</th>
-                                        {generatedSchedule.map((col, idx) => (
-                                            <th key={idx} className="border-2 border-slate-800 p-3">
-                                                <div className="font-black whitespace-nowrap">{col.date}</div>
-                                                <div className="text-slate-600 font-semibold">{col.day}</div>
+                        {/* Official Document Card */}
+                        <div className="bg-white dark:bg-[#131C31] rounded-[2rem] p-6 md:p-8 shadow-xl border border-slate-200 dark:border-slate-800 space-y-6">
+                            <div className="text-center pb-5 border-b border-slate-200 dark:border-slate-800">
+                                <h2 className="text-xl md:text-2xl font-black uppercase tracking-tight text-slate-900 dark:text-white">
+                                    {schoolMeta.schoolName}
+                                </h2>
+                                <p className="text-sm md:text-base font-black text-[#42A5F5] uppercase mt-1">
+                                    {formData.title} — Date Sheet
+                                </p>
+                                <p className="text-xs font-bold text-slate-400 mt-1">
+                                    Timing: {formData.timing} • Result Date: {formatDisplayDate(formData.resultDate)}
+                                </p>
+                            </div>
+
+                            {/* Editable Matrix Table */}
+                            <div className="overflow-x-auto">
+                                <table className="w-full border-collapse text-center text-xs">
+                                    <thead>
+                                        <tr className="bg-slate-50 dark:bg-[#0B1120] border-y border-slate-200 dark:border-slate-800">
+                                            <th className="p-3 font-black uppercase text-slate-500 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 sticky left-0 bg-slate-50 dark:bg-[#0B1120] min-w-[100px]">
+                                                Class \ Date
                                             </th>
-                                        ))}
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {formData.classes.map(cls => (
-                                        <tr key={cls}>
-                                            <td className="border-2 border-slate-800 p-3 font-black uppercase whitespace-nowrap bg-slate-50 text-lg">Class {cls}</td>
-                                            {generatedSchedule.map((col, idx) => (
-                                                <td key={idx} className="border-2 border-slate-800 p-3 capitalize">{col.classExams[cls]}</td>
+                                            {generatedSchedule.map((col, colIdx) => (
+                                                <th key={colIdx} className="p-3 border-r border-slate-200 dark:border-slate-800 min-w-[140px]">
+                                                    <input
+                                                        type="date"
+                                                        value={dmyToIso(col.date)}
+                                                        onChange={(e) => handleEditPreviewDate(colIdx, e.target.value)}
+                                                        className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] font-black text-[#42A5F5] outline-none cursor-pointer"
+                                                    />
+                                                    <div className="text-[10px] font-black uppercase text-slate-400 mt-1">
+                                                        {col.day}
+                                                    </div>
+                                                </th>
                                             ))}
                                         </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <div className="mb-24">
-                            <h4 className="font-black text-slate-800 mb-4 underline">Kindly Note:</h4>
-                            <ul className="list-disc pl-5 font-bold text-sm text-slate-700 space-y-2">
-                                <li className="text-slate-900">
-                                    <strong>Examination Timing:</strong> The examination will be conducted strictly from <span className="underline">{formData.fromTime} {formData.fromAmPm}</span> to <span className="underline">{formData.toTime} {formData.toAmPm}</span>.
-                                </li>
-                                <li className="text-slate-900">
-                                    <strong>Result Declaration:</strong> The results for the above classes will be declared on <span className="underline">{formData.resultDate}</span>.
-                                </li>
-                                {formData.notes.split('\n').map((note, i) => (
-                                    note.trim() && <li key={i}>{note}</li>
-                                ))}
-                            </ul>
-                        </div>
-
-                        <div className="flex justify-between items-end px-10">
-                            <div className="text-left w-48">
-                                {formData.signatures.incharge && <img src={formData.signatures.incharge} alt="Incharge Sign" className="h-16 mb-2 object-contain" />}
-                                <p className="font-black border-t-2 border-slate-800 pt-2 uppercase">Examination Incharge</p>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                                        {formData.classes.map((cls) => (
+                                            <tr key={cls} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                                                <td className="p-3 font-black uppercase text-slate-800 dark:text-white border-r border-slate-200 dark:border-slate-800 sticky left-0 bg-white dark:bg-[#131C31]">
+                                                    Class {cls}
+                                                </td>
+                                                {generatedSchedule.map((col, colIdx) => (
+                                                    <td key={colIdx} className="p-2 border-r border-slate-200 dark:border-slate-800">
+                                                        <input
+                                                            type="text"
+                                                            value={col.classExams[cls] || ''}
+                                                            onChange={(e) => handleEditPreviewCell(colIdx, cls, e.target.value.toUpperCase())}
+                                                            className="w-full text-center px-2 py-2 rounded-xl bg-slate-50 dark:bg-[#0B1120] border border-transparent focus:border-[#42A5F5] focus:bg-white dark:focus:bg-[#131C31] text-xs font-black uppercase text-slate-700 dark:text-slate-200 outline-none transition-all"
+                                                        />
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
                             </div>
-                            <div className="text-right w-48">
-                                {formData.signatures.principal && <img src={formData.signatures.principal} alt="Principal Sign" className="h-16 mb-2 object-contain ml-auto" />}
-                                <p className="font-black border-t-2 border-slate-800 pt-2 uppercase">Principal</p>
-                            </div>
-                        </div>
-
-                        <div className="mt-16 flex gap-4 print:hidden">
-                            <button onClick={() => window.print()} className="flex-1 py-4 bg-slate-100 text-slate-700 border border-slate-300 rounded-[2rem] font-black uppercase tracking-widest hover:bg-slate-200 transition-all flex justify-center items-center gap-2">
-                                <Printer size={20} /> Print Document
-                            </button>
-                            <button onClick={() => setPublishConfirmModal({ show: true, type: 'ai' })} className="flex-1 py-4 bg-[#42A5F5] text-white rounded-[2rem] font-black uppercase tracking-widest shadow-lg hover:bg-blue-600 transition-all flex justify-center items-center gap-2">
-                                <Upload size={20} /> Publish Publicly
-                            </button>
-                            <button onClick={() => setGeneratedSchedule(null)} className="py-4 px-8 bg-red-50 text-red-500 rounded-[2rem] font-black uppercase tracking-widest hover:bg-red-500 hover:text-white transition-all">
-                                Discard
-                            </button>
                         </div>
                     </motion.div>
                 )}
 
-                {/* --- CONFIRMATION MODAL --- */}
-                <AnimatePresence>
-                    {publishConfirmModal.show && (
-                        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
-                            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setPublishConfirmModal({ show: false, type: '' })} className="absolute inset-0 bg-slate-900/60 backdrop-blur-md" />
-                            <motion.div initial={{ scale: 0.9, y: 20, opacity: 0 }} animate={{ scale: 1, y: 0, opacity: 1 }} exit={{ scale: 0.9, y: 20, opacity: 0 }} className="bg-white w-full max-w-sm rounded-[3.5rem] p-8 shadow-2xl relative z-10 text-center border border-[#DDE3EA]">
-                                <div className="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-6">
-                                    <AlertTriangle className="text-[#42A5F5]" size={36} />
+                {/* ==================== TAB 2: MANUAL UPLOAD (OPTIONAL ADMIT CARD MATRIX) ==================== */}
+                {activeTab === 'manual' && !generatedSchedule && (
+                    <motion.div
+                        initial={{ opacity: 0, y: 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="space-y-6"
+                    >
+                        {/* Step 1: Title, Target Classes & Document Upload (Enough to Publish!) */}
+                        <div className="bg-white dark:bg-[#131C31] rounded-[2rem] p-6 md:p-8 border border-slate-200/80 dark:border-slate-800 shadow-lg space-y-5">
+                            <div className="flex items-center gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                                <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-500">
+                                    <FileUp size={18} />
                                 </div>
-                                <h2 className="text-2xl font-black text-slate-800 mb-2">Publish Datesheet</h2>
-                                <p className="text-slate-500 font-bold mb-8 leading-relaxed">
-                                    Are you sure you want to publish this {publishConfirmModal.type === 'ai' ? 'Generated' : 'Manual'} Datesheet to students?
-                                </p>
-                                <div className="flex gap-4">
-                                    <button disabled={loading} onClick={executePublish} className="flex-1 bg-[#42A5F5] text-white py-4 rounded-[2rem] font-black uppercase tracking-widest shadow-lg active:scale-95 transition-all flex justify-center items-center">
-                                        {loading ? <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></span> : "Yes, Publish"}
-                                    </button>
-                                    <button onClick={() => setPublishConfirmModal({ show: false, type: '' })} className="flex-1 bg-slate-100 text-slate-600 py-4 rounded-[2rem] font-black uppercase tracking-widest active:scale-95 transition-all hover:bg-slate-200">
-                                        Cancel
-                                    </button>
+                                <div>
+                                    <h2 className="text-sm font-black uppercase tracking-wider text-slate-800 dark:text-white">
+                                        Step 1: Upload Official Datesheet (PDF / Image)
+                                    </h2>
+                                    <p className="text-[11px] font-semibold text-slate-400">
+                                        Title + Target Classes + File lagao aur seedha Publish kar do
+                                    </p>
                                 </div>
-                            </motion.div>
-                        </div>
-                    )}
-                </AnimatePresence>
+                            </div>
 
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                <div className="space-y-1.5">
+                                    <label className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider ml-1 block">
+                                        Datesheet Title *
+                                    </label>
+                                    <input
+                                        type="text"
+                                        placeholder="e.g. HALF YEARLY EXAMINATION"
+                                        className={`${inputBase} uppercase`}
+                                        value={manualData.title}
+                                        onChange={(e) => setManualData({ ...manualData, title: e.target.value })}
+                                    />
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <label className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider ml-1 block">
+                                        Exam Timing {enableManualAdmitCard ? '*' : '(Optional)'}
+                                    </label>
+                                    <input
+                                        type="text"
+                                        placeholder="e.g. 09:00 AM - 12:30 PM"
+                                        className={`${inputBase} uppercase`}
+                                        value={manualData.timing}
+                                        onChange={(e) => setManualData({ ...manualData, timing: e.target.value })}
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Target Classes Chips (Directly inside Step 1) */}
+                            <div className="space-y-2.5">
+                                <div className="flex items-center justify-between px-1">
+                                    <label className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                                        Target Classes ({manualTargetClasses.length} / {availableClasses.length} Selected) *
+                                    </label>
+                                    <button
+                                        type="button"
+                                        onClick={handleSelectAllManualClasses}
+                                        className="text-xs font-black text-indigo-500 hover:underline uppercase"
+                                    >
+                                        {manualTargetClasses.length === availableClasses.length ? 'Clear All' : 'Select All Classes'}
+                                    </button>
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                    {availableClasses.map((cls) => {
+                                        const selected = manualTargetClasses.includes(cls);
+                                        return (
+                                            <button
+                                                key={cls}
+                                                type="button"
+                                                onClick={() => toggleManualTargetClass(cls)}
+                                                className={`px-4 py-2 rounded-xl text-xs font-black uppercase border flex items-center gap-1.5 transition-all active:scale-95 ${
+                                                    selected
+                                                        ? 'bg-indigo-500 text-white border-indigo-500 shadow-md shadow-indigo-500/20'
+                                                        : 'bg-slate-50 dark:bg-[#0B1120] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                                                }`}
+                                            >
+                                                {selected && <Check size={13} />} Class {cls}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Drag & Drop File Upload */}
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                                <div className="lg:col-span-8">
+                                    <input
+                                        ref={manualFileRef}
+                                        type="file"
+                                        accept="image/*,application/pdf"
+                                        hidden
+                                        onChange={(e) => {
+                                            handleManualDocFile(e.target.files?.[0]);
+                                            e.target.value = '';
+                                        }}
+                                    />
+                                    <div
+                                        onDragOver={(e) => { e.preventDefault(); setIsDraggingFile(true); }}
+                                        onDragLeave={() => setIsDraggingFile(false)}
+                                        onDrop={(e) => {
+                                            e.preventDefault();
+                                            setIsDraggingFile(false);
+                                            handleManualDocFile(e.dataTransfer.files?.[0]);
+                                        }}
+                                        onClick={() => !manualData.fileData && manualFileRef.current?.click()}
+                                        className={`rounded-2xl border-2 border-dashed p-5 flex items-center justify-between gap-4 transition-all ${
+                                            manualData.fileData
+                                                ? 'border-emerald-300 dark:border-emerald-500/40 bg-emerald-50/50 dark:bg-emerald-500/10'
+                                                : isDraggingFile
+                                                    ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-500/10'
+                                                    : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1120] hover:border-indigo-400 cursor-pointer'
+                                        }`}
+                                    >
+                                        <div className="flex items-center gap-3.5 min-w-0">
+                                            <div className={`p-3 rounded-xl shrink-0 ${
+                                                manualData.fileData
+                                                    ? 'bg-emerald-500 text-white'
+                                                    : 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-500'
+                                            }`}>
+                                                {manualData.fileData ? <FileCheck size={22} /> : <FileText size={22} />}
+                                            </div>
+                                            <div className="min-w-0">
+                                                <p className="text-xs font-black text-slate-800 dark:text-white truncate">
+                                                    {manualData.fileData ? (manualData.fileName || 'Official Datesheet Attached') : 'Click or drop PDF / Image Datesheet *'}
+                                                </p>
+                                                <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
+                                                    {manualData.fileData ? 'File ready to publish to students' : 'Supports PDF, PNG, JPG up to 5MB'}
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        {manualData.fileData ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setManualData((prev) => ({ ...prev, fileData: '', fileName: '' }))}
+                                                className="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-500 hover:bg-rose-500 hover:text-white text-[11px] font-black uppercase shrink-0"
+                                            >
+                                                Remove
+                                            </button>
+                                        ) : (
+                                            <span className="px-4 py-2 rounded-xl bg-indigo-500 text-white text-xs font-black uppercase shrink-0">
+                                                Browse
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* Optional Controller Signature */}
+                                <div className="lg:col-span-4 p-4 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <p className="text-[10px] font-black uppercase text-slate-400">Controller Sign (Optional)</p>
+                                        {manualData.signatures.incharge ? (
+                                            <img src={manualData.signatures.incharge} alt="Sign" className="h-8 mt-1.5 bg-white px-2 py-0.5 rounded border object-contain" />
+                                        ) : (
+                                            <p className="text-[11px] font-semibold text-slate-400 mt-1">For Admit Cards</p>
+                                        )}
+                                    </div>
+                                    <label className="px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-500 text-[10px] font-black uppercase cursor-pointer shrink-0">
+                                        {manualData.signatures.incharge ? 'Change' : 'Upload'}
+                                        <input
+                                            type="file"
+                                            accept="image/*"
+                                            hidden
+                                            onChange={(e) => handleImageRead(e.target.files?.[0], (b64) =>
+                                                setManualData((prev) => ({ ...prev, signatures: { incharge: b64 } }))
+                                            )}
+                                        />
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Step 2: OPTIONAL Admit Card Matrix Toggle & Collapsible Wizard */}
+                        <div className="bg-white dark:bg-[#131C31] rounded-[2rem] p-6 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-5">
+                            <button
+                                type="button"
+                                onClick={() => setEnableManualAdmitCard((prev) => !prev)}
+                                className="w-full flex items-center justify-between gap-4 text-left"
+                            >
+                                <div className="flex items-center gap-3.5">
+                                    <div className={`p-2.5 rounded-xl transition-colors ${
+                                        enableManualAdmitCard
+                                            ? 'bg-indigo-500 text-white'
+                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                                    }`}>
+                                        <CalendarIcon size={18} />
+                                    </div>
+                                    <div>
+                                        <div className="flex items-center gap-2">
+                                            <h3 className="text-sm font-black uppercase tracking-wider text-slate-800 dark:text-white">
+                                                Step 2: Map Dates for Auto Admit Cards
+                                            </h3>
+                                            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[10px] font-black uppercase">
+                                                Optional
+                                            </span>
+                                        </div>
+                                        <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
+                                            Turn ON only if you want auto Admit Cards generated from this upload; otherwise leave OFF and publish directly
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {/* Switch Pill */}
+                                <div className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 ${
+                                    enableManualAdmitCard ? 'bg-indigo-500' : 'bg-slate-200 dark:bg-slate-700'
+                                }`}>
+                                    <div className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                                        enableManualAdmitCard ? 'translate-x-5' : 'translate-x-0'
+                                    }`} />
+                                </div>
+                            </button>
+
+                            <AnimatePresence>
+                                {enableManualAdmitCard && (
+                                    <motion.div
+                                        initial={{ opacity: 0, height: 0 }}
+                                        animate={{ opacity: 1, height: 'auto' }}
+                                        exit={{ opacity: 0, height: 0 }}
+                                        className="overflow-hidden pt-4 border-t border-slate-100 dark:border-slate-800 space-y-5"
+                                    >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                                                Select a class below to assign subject dates:
+                                            </p>
+                                            <span className="px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[11px] font-black uppercase">
+                                                {lockedManualClasses.length} Class(es) Locked
+                                            </span>
+                                        </div>
+
+                                        <div className="flex flex-wrap gap-2">
+                                            {(manualTargetClasses.length > 0 ? manualTargetClasses : availableClasses).map((cls) => {
+                                                const isLocked = lockedManualClasses.includes(cls);
+                                                const isActive = activeManualClass === cls;
+                                                return (
+                                                    <button
+                                                        key={cls}
+                                                        type="button"
+                                                        onClick={() => handleSelectManualClass(cls)}
+                                                        className={`px-4 py-2 rounded-xl text-xs font-black uppercase border flex items-center gap-1.5 transition-all ${
+                                                            isActive
+                                                                ? 'bg-indigo-500 text-white border-indigo-500 shadow-md'
+                                                                : isLocked
+                                                                    ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-300 dark:border-emerald-500/30'
+                                                                    : 'bg-slate-50 dark:bg-[#0B1120] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                                                        }`}
+                                                    >
+                                                        {isLocked && <CheckCircle2 size={13} />} Class {cls}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+
+                                        {activeManualClass && (
+                                            <div className="p-5 rounded-3xl bg-slate-50 dark:bg-[#0B1120] border border-indigo-200/70 dark:border-indigo-500/30 space-y-4">
+                                                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+                                                    <h4 className="text-sm font-black uppercase text-indigo-600 dark:text-indigo-400">
+                                                        Mapping Subjects for Class {activeManualClass}
+                                                    </h4>
+
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <input
+                                                            type="date"
+                                                            min={todayIso()}
+                                                            value={autoFillStart}
+                                                            onChange={(e) => setAutoFillStart(e.target.value)}
+                                                            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-slate-700 text-xs font-bold outline-none"
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setAutoFillGap(autoFillGap === 'random' ? 1 : 'random')}
+                                                            className={`px-2.5 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1 transition-all ${
+                                                                autoFillGap === 'random'
+                                                                    ? 'bg-indigo-500 text-white border-indigo-500'
+                                                                    : 'bg-white dark:bg-[#131C31] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                                            }`}
+                                                        >
+                                                            <Shuffle size={12} /> Random
+                                                        </button>
+                                                        {autoFillGap !== 'random' && (
+                                                            <div className="flex items-center px-2 py-1 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-slate-700">
+                                                                <input
+                                                                    type="number"
+                                                                    min={0}
+                                                                    max={30}
+                                                                    value={autoFillGap}
+                                                                    onChange={(e) => {
+                                                                        const v = e.target.value.replace(/\D/g, '').slice(0, 2);
+                                                                        setAutoFillGap(v === '' ? '' : Math.min(30, Number(v)));
+                                                                    }}
+                                                                    onBlur={() => { if (autoFillGap === '') setAutoFillGap(0); }}
+                                                                    className="w-9 bg-transparent text-center text-xs font-black text-indigo-500 outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                                />
+                                                                <span className="text-[10px] font-black text-slate-400">d gap</span>
+                                                            </div>
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            onClick={handleAutoFillManualClassDates}
+                                                            className="px-3.5 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-black uppercase flex items-center gap-1.5 transition-all"
+                                                        >
+                                                            <Wand2 size={13} /> Auto-Fill Dates
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                {loadingSubjects ? (
+                                                    <p className="text-xs font-bold text-slate-400 py-6 text-center">Loading timetable subjects...</p>
+                                                ) : (
+                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                                        {(classSubjectRows[activeManualClass] || []).map((row, idx) => (
+                                                            <div
+                                                                key={idx}
+                                                                className="p-3 rounded-2xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2.5"
+                                                            >
+                                                                <span className="text-xs font-black uppercase text-slate-800 dark:text-white truncate flex-1">
+                                                                    {row.subject}
+                                                                </span>
+                                                                <input
+                                                                    type="date"
+                                                                    min={todayIso()}
+                                                                    value={row.dateIso}
+                                                                    onChange={(e) => handleManualRowDateChange(activeManualClass, idx, e.target.value)}
+                                                                    className="px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-xs font-bold text-indigo-600 dark:text-indigo-400 outline-none"
+                                                                />
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleRemoveManualSubjectRow(activeManualClass, idx)}
+                                                                    className="p-1.5 text-slate-400 hover:text-rose-500"
+                                                                >
+                                                                    <Trash2 size={14} />
+                                                                </button>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+
+                                                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
+                                                    <div className="flex gap-2 flex-1 max-w-sm">
+                                                        <input
+                                                            type="text"
+                                                            placeholder="Add custom subject (e.g. COMPUTER)"
+                                                            value={customSubjectInput}
+                                                            onChange={(e) => setCustomSubjectInput(e.target.value)}
+                                                            className="flex-1 px-3.5 py-2 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-slate-700 text-xs font-bold uppercase outline-none"
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            onClick={handleAddCustomSubject}
+                                                            className="px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-black uppercase flex items-center gap-1"
+                                                        >
+                                                            <Plus size={13} /> Add
+                                                        </button>
+                                                    </div>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleLockManualClass}
+                                                        className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-black uppercase tracking-wider shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition-all"
+                                                    >
+                                                        <Check size={15} /> Lock Class {activeManualClass}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {lockedManualClasses.length > 0 && (
+                                            <div className="flex flex-wrap gap-2">
+                                                {lockedManualClasses.map((cls) => (
+                                                    <span
+                                                        key={cls}
+                                                        className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-black"
+                                                    >
+                                                        <button type="button" onClick={() => handleUnlockManualClass(cls)} className="hover:underline">
+                                                            Class {cls} ({(classSubjectRows[cls] || []).filter((r) => r.dateIso).length} exams)
+                                                        </button>
+                                                        <button type="button" onClick={() => handleRemoveLockedClass(cls)} className="text-emerald-500 hover:text-rose-500">
+                                                            <X size={13} />
+                                                        </button>
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </motion.div>
+                                )}
+                            </AnimatePresence>
+                        </div>
+
+                        {/* Direct Publish Action */}
+                        <button
+                            type="button"
+                            disabled={!isManualReady || loading}
+                            onClick={() => setPublishConfirmModal({ show: true, type: 'manual' })}
+                            className="w-full py-4 rounded-2xl bg-gradient-to-r from-indigo-500 to-blue-600 hover:brightness-105 disabled:opacity-40 disabled:cursor-not-allowed text-white font-black uppercase tracking-widest text-xs shadow-xl shadow-indigo-500/20 flex items-center justify-center gap-2 transition-all"
+                        >
+                            <Upload size={17} />
+                            {enableManualAdmitCard
+                                ? `Publish Datesheet + Admit Card Matrix (${finalManualClasses.length} Class${finalManualClasses.length === 1 ? '' : 'es'})`
+                                : `Publish Datesheet Document (${finalManualClasses.length} Class${finalManualClasses.length === 1 ? '' : 'es'})`}
+                        </button>
+                    </motion.div>
+                )}
             </div>
+
+            {/* ==================== PUBLISH CONFIRMATION MODAL ==================== */}
+            <AnimatePresence>
+                {publishConfirmModal.show && (
+                    <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
+                        <motion.div
+                            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                            onClick={() => setPublishConfirmModal({ show: false, type: '' })}
+                            className="absolute inset-0 bg-slate-950/70 backdrop-blur-md"
+                        />
+                        <motion.div
+                            initial={{ scale: 0.92, y: 16, opacity: 0 }}
+                            animate={{ scale: 1, y: 0, opacity: 1 }}
+                            exit={{ scale: 0.92, y: 16, opacity: 0 }}
+                            className="bg-white dark:bg-[#131C31] w-full max-w-sm rounded-[2rem] p-7 shadow-2xl relative z-10 text-center border border-slate-200 dark:border-slate-700"
+                        >
+                            <div className="w-16 h-16 bg-blue-50 dark:bg-blue-500/15 rounded-full flex items-center justify-center mx-auto mb-5">
+                                <AlertTriangle className="text-[#42A5F5]" size={30} />
+                            </div>
+                            <h2 className="text-xl font-black text-slate-800 dark:text-white uppercase">Publish Datesheet?</h2>
+                            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-2 mb-6 leading-relaxed">
+                                This {publishConfirmModal.type === 'ai' ? 'generated' : 'manual'} datesheet will immediately appear on Student, Teacher &amp; Admit Card portals.
+                            </p>
+                            <div className="flex gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setPublishConfirmModal({ show: false, type: '' })}
+                                    className="flex-1 py-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-black uppercase text-xs"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={loading}
+                                    onClick={executePublish}
+                                    className="flex-1 py-3.5 rounded-xl bg-[#42A5F5] hover:bg-blue-600 text-white font-black uppercase text-xs shadow-lg shadow-blue-500/25 flex items-center justify-center"
+                                >
+                                    {loading ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : 'Yes, Publish'}
+                                </button>
+                            </div>
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
         </div>
     );
 };

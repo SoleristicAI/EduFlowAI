@@ -1,59 +1,86 @@
 const express = require('express');
 const router = express.Router();
 const AcademicEvent = require('../models/AcademicEvent');
-const { protect } = require('../middleware/authMiddleware');
+const School = require('../models/School');
+const { protect, adminOnly } = require('../middleware/authMiddleware');
 
-// 1. Declare a New Academic Event
-router.post('/declare', protect, async (req, res) => {
+// Helper: DD-MM-YYYY, DD/MM/YYYY ya YYYY-MM-DD sabko DD-MM-YYYY + Date object mein convert karo
+const parseFlexibleDate = (raw) => {
+    if (!raw) return null;
+    const cleaned = String(raw).trim().replace(/\//g, '-');
+    const parts = cleaned.split('-');
+    if (parts.length !== 3) return null;
+
+    let day, month, year;
+    if (parts[0].length === 4) {
+        [year, month, day] = parts.map(Number);
+    } else {
+        [day, month, year] = parts.map(Number);
+        if (year < 100) year += 2000;
+    }
+
+    if (!day || !month || !year || month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const dt = new Date(year, month - 1, day);
+    if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) return null;
+    dt.setHours(0, 0, 0, 0);
+
+    const formatted = `${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year}`;
+    return { formatted, rawDate: dt };
+};
+
+// 1. Declare a New Academic Event (Admin Only)
+router.post('/declare', protect, adminOnly, async (req, res) => {
     try {
-        const { title, description, eventType, date } = req.body;
+        const { title, description, eventType, date, session } = req.body;
         const schoolId = req.user.schoolId;
 
-        // Fetch School for activeSession
-        const School = require('../models/School');
-        const school = await School.findById(schoolId);
+        if (!title || !eventType || !date) {
+            return res.status(400).json({ message: 'Title, Category, and Date are required! ⚠️' });
+        }
 
-        const [day, month, year] = date.split('-');
-        const targetDate = new Date(year, month - 1, day);
-        targetDate.setHours(0, 0, 0, 0);
+        const school = await School.findById(schoolId).select('activeSession');
+        const parsed = parseFlexibleDate(date);
+        if (!parsed) {
+            return res.status(400).json({ message: 'Invalid date format. Use DD-MM-YYYY! ⚠️' });
+        }
+
         const today = new Date();
         today.setHours(0, 0, 0, 0);
-
-        if (targetDate < today) {
-            return res.status(400).json({ message: "Cannot declare events on past dates! ⚠️" });
+        if (parsed.rawDate < today) {
+            return res.status(400).json({ message: 'Cannot declare events on past dates! ⚠️' });
         }
+
+        const targetSession = session || school?.activeSession || `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`;
 
         const newEvent = await AcademicEvent.create({
             schoolId,
-            title,
-            description,
+            title: String(title).trim(),
+            description: String(description || '').trim(),
             eventType,
-            date,
-            rawDate: targetDate,
-            session: school.activeSession // 🔥 Tagging the event with current year
+            date: parsed.formatted,
+            rawDate: parsed.rawDate,
+            session: targetSession
         });
 
-        res.status(201).json({ message: "Event Declared Successfully! 📅", data: newEvent });
+        res.status(201).json({ message: 'Event Declared Successfully! 📅', data: newEvent });
     } catch (error) {
-        res.status(500).json({ message: "Failed to declare academic event." });
+        console.error('DECLARE_EVENT_ERROR:', error);
+        res.status(500).json({ message: 'Failed to declare academic event.' });
     }
 });
 
-// =========================================================================
-// 🔥 1B. BULK DECLARE ACADEMIC EVENTS VIA CSV (FULL SESSION UPLOAD) 🔥
-// =========================================================================
-router.post('/bulk-declare', protect, async (req, res) => {
+// 1B. BULK DECLARE ACADEMIC EVENTS VIA CSV (Admin Only)
+router.post('/bulk-declare', protect, adminOnly, async (req, res) => {
     try {
         const { events, session } = req.body;
         const schoolId = req.user.schoolId;
 
         if (!Array.isArray(events) || events.length === 0) {
-            return res.status(400).json({ message: "No valid events found in CSV! ⚠️" });
+            return res.status(400).json({ message: 'No valid events found in CSV! ⚠️' });
         }
 
-        const School = require('../models/School');
-        const school = await School.findById(schoolId);
-        const targetSession = session || school?.activeSession || '2026-2027';
+        const school = await School.findById(schoolId).select('activeSession');
+        const targetSession = session || school?.activeSession || `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`;
 
         const validTypeMap = {
             holiday: 'Holiday',
@@ -62,33 +89,6 @@ router.post('/bulk-declare', protect, async (req, res) => {
             event: 'Event'
         };
 
-        // Helper: DD-MM-YYYY, DD/MM/YYYY ya YYYY-MM-DD sabko DD-MM-YYYY + Date object mein badlo
-        const parseFlexibleDate = (raw) => {
-            if (!raw) return null;
-            const cleaned = String(raw).trim().replace(/\//g, '-');
-            const parts = cleaned.split('-');
-            if (parts.length !== 3) return null;
-
-            let day, month, year;
-            if (parts[0].length === 4) {
-                // YYYY-MM-DD
-                [year, month, day] = parts.map(Number);
-            } else {
-                // DD-MM-YYYY
-                [day, month, year] = parts.map(Number);
-                if (year < 100) year += 2000;
-            }
-
-            if (!day || !month || !year || month < 1 || month > 12 || day < 1 || day > 31) return null;
-            const dt = new Date(year, month - 1, day);
-            if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) return null;
-            dt.setHours(0, 0, 0, 0);
-
-            const formatted = `${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year}`;
-            return { formatted, rawDate: dt };
-        };
-
-        // Existing events nikal lo taaki same CSV dobara upload hone par duplicate na bane
         const existingEvents = await AcademicEvent.find({
             schoolId,
             session: targetSession
@@ -141,7 +141,7 @@ router.post('/bulk-declare', protect, async (req, res) => {
             return res.status(400).json({
                 message: skippedDuplicates > 0
                     ? `All ${skippedDuplicates} events already exist in ${targetSession}! ⚠️`
-                    : "No valid rows could be imported. Please check CSV format! ⚠️"
+                    : 'No valid rows could be imported. Please check CSV format! ⚠️'
             });
         }
 
@@ -155,62 +155,91 @@ router.post('/bulk-declare', protect, async (req, res) => {
             skippedInvalid
         });
     } catch (error) {
-        console.error("BULK_CALENDAR_UPLOAD_ERROR:", error);
-        res.status(500).json({ message: "Failed to bulk upload academic calendar." });
+        console.error('BULK_CALENDAR_UPLOAD_ERROR:', error);
+        res.status(500).json({ message: 'Failed to bulk upload academic calendar.' });
     }
 });
 
-// 2. Fetch Events with Session Travel
+// 2. Fetch Events with Session Travel (All Authenticated School Roles: Admin, Teacher, Student, Staff)
 router.get('/all-events', protect, async (req, res) => {
     try {
         const schoolId = req.user.schoolId;
         const requestedSession = req.query.session;
-        
-        const School = require('../models/School');
-        const school = await School.findById(schoolId);
-        
-        const targetSession = requestedSession || school.activeSession;
-        
-        // Legacy Support: Puraane events jisme session nahi hai unko 2026-2027 mein daal do
-        const sessionFilter = targetSession === '2026-2027' 
+
+        const school = await School.findById(schoolId).select('activeSession');
+        const targetSession = requestedSession || school?.activeSession || '2026-2027';
+
+        const sessionFilter = targetSession === '2026-2027'
             ? { $or: [{ session: targetSession }, { session: { $exists: false } }] }
             : { session: targetSession };
 
         const events = await AcademicEvent.find({ schoolId, ...sessionFilter }).sort({ rawDate: 1 });
         res.json(events);
     } catch (error) {
-        res.status(500).json({ message: "Failed to fetch calendar events." });
+        res.status(500).json({ message: 'Failed to fetch calendar events.' });
     }
 });
 
-// 3. Delete Single Event
-router.delete('/:id', protect, async (req, res) => {
+// 3. Edit Existing Event (Admin Only)
+router.put('/:id', protect, adminOnly, async (req, res) => {
     try {
-        await AcademicEvent.findByIdAndDelete(req.params.id);
-        res.json({ message: "Event Deleted Successfully! 🗑️" });
+        const { title, description, eventType, date } = req.body;
+        const parsed = parseFlexibleDate(date);
+        if (!title || !eventType || !parsed) {
+            return res.status(400).json({ message: 'Valid Title, Category, and Date are required! ⚠️' });
+        }
+
+        const updated = await AcademicEvent.findOneAndUpdate(
+            { _id: req.params.id, schoolId: req.user.schoolId },
+            {
+                title: String(title).trim(),
+                description: String(description || '').trim(),
+                eventType,
+                date: parsed.formatted,
+                rawDate: parsed.rawDate
+            },
+            { new: true }
+        );
+
+        if (!updated) return res.status(404).json({ message: 'Event not found!' });
+        res.json({ message: 'Event Updated Successfully! ✅', data: updated });
     } catch (error) {
-        res.status(500).json({ message: "Failed to delete event." });
+        console.error('UPDATE_EVENT_ERROR:', error);
+        res.status(500).json({ message: 'Failed to update event.' });
     }
 });
 
-// 4. GLOBAL RESET: Wipe ONLY the Selected Academic Year
-router.delete('/actions/reset-year', protect, async (req, res) => {
+// 4. Delete Single Event (Admin Only + School Scoped)
+router.delete('/:id', protect, adminOnly, async (req, res) => {
+    try {
+        const deleted = await AcademicEvent.findOneAndDelete({
+            _id: req.params.id,
+            schoolId: req.user.schoolId
+        });
+        if (!deleted) return res.status(404).json({ message: 'Event not found!' });
+        res.json({ message: 'Event Deleted Successfully! 🗑️' });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to delete event.' });
+    }
+});
+
+// 5. GLOBAL RESET: Wipe ONLY the Selected Academic Year (Admin Only)
+router.delete('/actions/reset-year', protect, adminOnly, async (req, res) => {
     try {
         const schoolId = req.user.schoolId;
-        const targetSession = req.query.session; // Frontend batayega konsa saal udana hai
-        
-        if(!targetSession) return res.status(400).json({message: "Session missing for reset."});
+        const targetSession = req.query.session;
+
+        if (!targetSession) return res.status(400).json({ message: 'Session missing for reset.' });
 
         await AcademicEvent.deleteMany({ schoolId, session: targetSession });
-        
-        // Agar main year hai toh purana ganda data bhi saaf kardo
-        if(targetSession === '2026-2027') {
+
+        if (targetSession === '2026-2027') {
             await AcademicEvent.deleteMany({ schoolId, session: { $exists: false } });
         }
-        
+
         res.json({ message: `Academic Calendar for ${targetSession} Reset Successful! 🧹` });
     } catch (error) {
-        res.status(500).json({ message: "Failed to reset academic calendar." });
+        res.status(500).json({ message: 'Failed to reset academic calendar.' });
     }
 });
 

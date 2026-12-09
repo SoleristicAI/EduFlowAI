@@ -27,7 +27,7 @@ router.post('/initiate', protect, async (req, res) => {
         const subjectMap = {};
         timetable.schedule.forEach(day => {
             day.periods.forEach(p => {
-                if (p.subject && p.subject !== 'Break' && p.teacherEmpId) {
+                if (p.subject && p.subject.trim().toUpperCase() !== 'BREAK' && p.teacherEmpId && p.teacherEmpId !== 'BREAK') {
                     if (!subjectMap[p.subject]) subjectMap[p.subject] = new Set();
                     subjectMap[p.subject].add(p.teacherEmpId);
                 }
@@ -285,41 +285,106 @@ router.get('/my-performance', protect, async (req, res) => {
     }
 });
 
-// 9. Admin/Teacher: Fetch Specific Student's Performance
+// 9. Admin/Teacher: Fetch Specific Student's Performance + Class Benchmarks & Rank
 router.get('/student-performance/:studentId', protect, async (req, res) => {
     try {
         const { studentId } = req.params;
-        const { session } = req.query; 
+        const { session } = req.query;
 
         const school = await School.findById(req.user.schoolId).select('activeSession');
         const targetSession = session || school?.activeSession || '2026-2027';
 
-        // 🔥 THE FIX 🔥
-        const sessionFilter = targetSession === '2026-2027' 
+        const sessionFilter = targetSession === '2026-2027'
             ? { $or: [{ session: targetSession }, { session: { $exists: false } }] }
             : { session: targetSession };
-        
-        const results = await Result.find({ 
+
+        const results = await Result.find({
+            schoolId: req.user.schoolId,
             'studentMarks.studentId': studentId,
             status: 'published',
-            ...sessionFilter 
-        });
+            ...sessionFilter
+        }).sort({ createdAt: -1 }).lean();
 
         const formattedData = results.map(resObj => {
-            const myData = resObj.studentMarks.find(sm => sm.studentId.toString() === studentId.toString());
+            const maxPerSub = Number(resObj.maxMarks) || 0;
+            const allEntries = (resObj.studentMarks || []).filter(sm => Array.isArray(sm.marks) && sm.marks.length > 0);
+
+            // Compute class totals, rank, and subject-level class averages
+            const subjectClassMap = {};
+            const rankedClass = allEntries.map(sm => {
+                let obtained = 0;
+                let max = 0;
+
+                sm.marks.forEach(m => {
+                    const isAbsent = m.status === 'Absent';
+                    const score = isAbsent ? 0 : (Number(m.marksObtained) || 0);
+                    obtained += score;
+                    max += maxPerSub;
+
+                    const subKey = (m.subjectName || '').trim();
+                    if (subKey && maxPerSub > 0) {
+                        if (!subjectClassMap[subKey]) subjectClassMap[subKey] = { obtained: 0, max: 0 };
+                        subjectClassMap[subKey].obtained += score;
+                        subjectClassMap[subKey].max += maxPerSub;
+                    }
+                });
+
+                const pct = max > 0 ? (obtained / max) * 100 : 0;
+                return {
+                    studentId: sm.studentId ? sm.studentId.toString() : '',
+                    obtained,
+                    max,
+                    pct
+                };
+            }).sort((a, b) => b.pct - a.pct || b.obtained - a.obtained);
+
+            const myRankIdx = rankedClass.findIndex(r => r.studentId === studentId.toString());
+            const mySummary = myRankIdx !== -1 ? rankedClass[myRankIdx] : null;
+            const totalStudents = rankedClass.length;
+            const classAverage = totalStudents > 0
+                ? Number((rankedClass.reduce((sum, r) => sum + r.pct, 0) / totalStudents).toFixed(1))
+                : 0;
+            const classHighest = totalStudents > 0 ? Number(rankedClass[0].pct.toFixed(1)) : 0;
+
+            const myData = allEntries.find(sm => sm.studentId && sm.studentId.toString() === studentId.toString());
+
             return {
+                _id: resObj._id,
                 examTitle: resObj.examTitle,
-                date: resObj.createdAt ? new Date(resObj.createdAt).toLocaleDateString('en-GB').replace(/\//g, '-') : 'N/A',
-                subjects: myData ? myData.marks.map(m => ({
-                    subjectName: m.subjectName,
-                    marksObtained: Number(m.marksObtained),
-                    maxMarks: Number(resObj.maxMarks)
-                })) : []
+                grade: resObj.grade,
+                date: resObj.createdAt
+                    ? new Date(resObj.createdAt).toLocaleDateString('en-GB').replace(/\//g, '-')
+                    : 'N/A',
+                rank: myRankIdx !== -1 ? myRankIdx + 1 : null,
+                totalStudents,
+                studentPercentage: mySummary ? Number(mySummary.pct.toFixed(1)) : 0,
+                totalObtained: mySummary ? mySummary.obtained : 0,
+                totalMax: mySummary ? mySummary.max : 0,
+                classAverage,
+                classHighest,
+                subjects: myData
+                    ? myData.marks.map(m => {
+                        const subKey = (m.subjectName || '').trim();
+                        const classSub = subjectClassMap[subKey];
+                        const classAvgPct = classSub && classSub.max > 0
+                            ? Number(((classSub.obtained / classSub.max) * 100).toFixed(1))
+                            : null;
+
+                        return {
+                            subjectName: m.subjectName,
+                            marksObtained: m.status === 'Absent' ? 0 : Number(m.marksObtained || 0),
+                            maxMarks: maxPerSub,
+                            status: m.status || 'Present',
+                            classAvgPct
+                        };
+                    })
+                    : []
             };
         });
 
         res.json(formattedData);
     } catch (error) {
+        console.error('Student Performance Fetch Error:', error);
         res.status(500).json({ message: "Failed to fetch student performance." });
     }
 });

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Homework = require('../models/Homework');
+const School = require('../models/School');
 const { protect } = require('../middleware/authMiddleware');
 
 // 1. TEACHER: Assign or Update Homework
@@ -10,24 +11,40 @@ router.post('/assign', protect, async (req, res) => {
         const schoolId = req.user.schoolId;
         const teacherId = req.user._id;
 
-        // Check if homework already exists for this subject, class, and date
-        let homework = await Homework.findOne({ schoolId, className, subject, date });
+        if (!className || !subject || !date || !String(content || '').trim()) {
+            return res.status(400).json({ message: 'Class, Subject, Date, and Homework content are required! ⚠️' });
+        }
+
+        const cleanClass = String(className).trim();
+        const cleanSubject = String(subject).trim();
+        const cleanContent = String(content).trim();
+
+        let homework = await Homework.findOne({
+            schoolId,
+            className: cleanClass,
+            subject: cleanSubject,
+            date
+        });
 
         if (homework) {
-            // Update existing
-            homework.content = content;
-            homework.teacherId = teacherId; // In case multiple teachers take same subject
+            homework.content = cleanContent;
+            homework.teacherId = teacherId;
             await homework.save();
-            return res.json({ message: "Diary Updated! ⚡", homework });
+            return res.json({ message: 'Diary Updated! ✅', homework });
         } else {
-            // Create new
             homework = await Homework.create({
-                schoolId, teacherId, className, subject, date, content
+                schoolId,
+                teacherId,
+                className: cleanClass,
+                subject: cleanSubject,
+                date,
+                content: cleanContent
             });
-            return res.status(201).json({ message: "Homework Assigned! 📚", homework });
+            return res.status(201).json({ message: 'Homework Assigned! 📚', homework });
         }
     } catch (error) {
-        res.status(500).json({ message: "Neural Link Error in Homework" });
+        console.error('HOMEWORK_ASSIGN_ERROR:', error);
+        res.status(500).json({ message: 'Failed to save class diary.' });
     }
 });
 
@@ -37,48 +54,83 @@ router.get('/view', protect, async (req, res) => {
         const { className, date } = req.query;
         const schoolId = req.user.schoolId;
 
-        // 🔥 THE SILENT BOUNDARY LOCK PROTOCOL 🔥
-        const School = require('../models/School');
-        const school = await School.findById(schoolId).select('sessionStartDate');
+        if (!className || !date) {
+            return res.json([]);
+        }
 
+        const school = await School.findById(schoolId).select('sessionStartDate');
         if (school && school.sessionStartDate) {
-            // Yahan date ko "YYYY-MM-DD" format mein convert kar rahe hain taaki string compare ho sake
             const boundaryDate = new Date(school.sessionStartDate).toISOString().split('T')[0];
-            
-            // Agar baccha pichle session (boundary se pehle) ki diary maang raha hai, toh block kardo!
             if (date < boundaryDate) {
-                return res.json([]); // Return empty array silently
+                return res.json([]);
             }
         }
 
-        const diaries = await Homework.find({ schoolId, className, date })
-            .populate('teacherId', 'name'); // Taaki bache ko pta chale kis sir ne diya hai
+        const diaries = await Homework.find({
+            schoolId,
+            className: String(className).trim(),
+            date
+        })
+            .populate('teacherId', 'name')
+            .sort({ updatedAt: -1 });
 
         res.json(diaries);
     } catch (error) {
-        res.status(500).json({ message: "Fetch Error" });
+        res.status(500).json({ message: 'Fetch Error' });
     }
 });
-// 3. TEACHER: Get the most recent diary for a subject/class to edit
+
 // 3. TEACHER: Check if diary exists for a SPECIFIC date
 router.get('/check', protect, async (req, res) => {
     try {
-        const { className, subject, date } = req.query; // Date query se lo
+        const { className, subject, date } = req.query;
         const schoolId = req.user.schoolId;
 
-        // Sirf us specific date, class aur subject ki diary dhundo
-        const entry = await Homework.findOne({ 
-            schoolId, 
-            className, 
-            subject, 
-            date: date // Ye wahi date hai jo frontend se aayegi (e.g. 2026-05-05)
+        const entry = await Homework.findOne({
+            schoolId,
+            className: String(className || '').trim(),
+            subject: String(subject || '').trim(),
+            date
         });
 
         if (!entry) return res.json(null);
-
         res.json(entry);
     } catch (error) {
-        res.status(500).json({ message: "Fetch Error" });
+        res.status(500).json({ message: 'Fetch Error' });
+    }
+});
+
+// 4. NEW BATCH ROUTE: Fetch all submitted diary keys for a week in ONE query (Eliminates 30+ N+1 calls)
+router.get('/teacher-week-status', protect, async (req, res) => {
+    try {
+        const rawDates = String(req.query.dates || '').trim();
+        if (!rawDates) return res.json([]);
+
+        const dateList = rawDates.split(',').map((d) => d.trim()).filter(Boolean);
+        if (dateList.length === 0) return res.json([]);
+
+        const entries = await Homework.find({
+            schoolId: req.user.schoolId,
+            date: { $in: dateList }
+        }).select('className subject date').lean();
+
+        res.json(entries);
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to sync week diary status.' });
+    }
+});
+
+// 5. NEW: TEACHER Delete a Diary Entry (if assigned by mistake)
+router.delete('/:id', protect, async (req, res) => {
+    try {
+        const deleted = await Homework.findOneAndDelete({
+            _id: req.params.id,
+            schoolId: req.user.schoolId
+        });
+        if (!deleted) return res.status(404).json({ message: 'Diary entry not found.' });
+        res.json({ message: 'Diary entry removed! 🗑️' });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to delete diary entry.' });
     }
 });
 

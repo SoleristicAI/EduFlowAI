@@ -258,7 +258,7 @@ router.get('/:grade', protect, async (req, res) => {
             timetable.schedule.forEach(day => {
                 day.periods.forEach(period => {
                     const prof = teachers.find(t => t.employeeId === period.teacherEmpId);
-                    period.teacherName = prof ? prof.name : "Neural Professor";
+                    period.teacherName = period.teacherEmpId === 'BREAK' ? 'Recess / Break' : (prof ? prof.name : 'Faculty');
                 });
             });
         }
@@ -329,12 +329,21 @@ router.post('/bulk-upload', protect, adminOnly, async (req, res) => {
 
                 // 🔥 THE OVERLAP CONDITION 🔥
                 if (start1 < end2 && start2 < end1) {
-                    if (p1.teacherEmpId === p2.teacherEmpId) {
+                    if (
+                        p1.teacherEmpId &&
+                        p1.teacherEmpId !== 'BREAK' &&
+                        p1.teacherEmpId === p2.teacherEmpId
+                    ) {
                         return res.status(400).json({ 
                             message: `Matrix Error: Teacher ${p1.teacherEmpId} has overlapping classes in ${p1.grade} and ${p2.grade} between ${p1.startTime}-${p1.endTime} and ${p2.startTime}-${p2.endTime}!` 
                         });
                     }
-                    if (p1.room && p2.room && p1.room !== "N/A" && p2.room !== "N/A" && p1.room.toUpperCase() === p2.room.toUpperCase()) {
+                    if (
+                        p1.room && p2.room &&
+                        p1.room.trim() !== '' && p2.room.trim() !== '' &&
+                        p1.room.toUpperCase() !== 'N/A' && p2.room.toUpperCase() !== 'N/A' &&
+                        p1.room.trim().toUpperCase() === p2.room.trim().toUpperCase()
+                    ) {
                         return res.status(400).json({ 
                             message: `Matrix Error: Room ${p1.room} is occupied by BOTH ${p1.grade} and ${p2.grade}!` 
                         });
@@ -355,6 +364,7 @@ router.post('/bulk-upload', protect, adminOnly, async (req, res) => {
                 } else {
                     timetable.schedule.push({ day, periods }); 
                 }
+                timetable.markModified('schedule');
                 await timetable.save();
             } else {
                 if (periods.length > 0) {
@@ -436,5 +446,292 @@ router.get('/admin/teacher-schedule/:empId', protect, adminOnly, async (req, res
     }
 });
 
+// Shared helper for time normalization & minutes conversion
+const parseTimeMins = (timeStr) => {
+    if (!timeStr || typeof timeStr !== 'string' || !timeStr.includes(':')) return 0;
+    const cleaned = timeStr.trim().toUpperCase().replace(/\s+/g, ' ');
+    const match = cleaned.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/);
+    if (!match) return 0;
+    let hours = parseInt(match[1], 10);
+    const minutes = parseInt(match[2], 10);
+    const modifier = match[3];
+    if (modifier === 'PM' && hours !== 12) hours += 12;
+    if (modifier === 'AM' && hours === 12) hours = 0;
+    return hours * 60 + minutes;
+};
+
+const normalizeTimeStr = (timeStr) => {
+    if (!timeStr || typeof timeStr !== 'string') return '';
+    const cleaned = timeStr.trim().toUpperCase().replace(/\s+/g, ' ');
+    const match = cleaned.match(/^(\d{1,2}):(\d{1,2})\s*(AM|PM)$/);
+    if (!match) return cleaned;
+    const hh = String(Math.min(12, Math.max(1, parseInt(match[1], 10)))).padStart(2, '0');
+    const mm = String(Math.min(59, Math.max(0, parseInt(match[2], 10)))).padStart(2, '0');
+    return `${hh}:${mm} ${match[3]}`;
+};
+
+const VALID_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+// =====================================================================
+// 🔥 NEW: UPLOAD SAME SCHEDULE TO MULTIPLE DAYS AT ONCE
+// =====================================================================
+router.post('/upload-multi-day', protect, adminOnly, async (req, res) => {
+    const { grade, days, periods } = req.body;
+    const schoolId = req.user.schoolId;
+
+    if (!grade || !Array.isArray(days) || days.length === 0 || !Array.isArray(periods) || periods.length === 0) {
+        return res.status(400).json({ message: 'Class, at least one Day, and Periods are required! ⚠️' });
+    }
+
+    try {
+        const cleanGrade = grade.trim().toUpperCase();
+        const validTargetDays = days.filter(d => VALID_DAYS.includes(d));
+        if (validTargetDays.length === 0) {
+            return res.status(400).json({ message: 'No valid days selected! ⚠️' });
+        }
+
+        const cleanPeriods = periods.map(p => ({
+            startTime: normalizeTimeStr(p.startTime),
+            endTime: normalizeTimeStr(p.endTime),
+            subject: (p.subject || '').trim().toUpperCase(),
+            room: (p.room || 'N/A').trim().toUpperCase() || 'N/A',
+            teacherEmpId: (p.teacherEmpId || '').trim()
+        }));
+
+        const otherTimetables = await Timetable.find({ schoolId, grade: { $ne: cleanGrade } });
+
+        // Conflict check across every selected day
+        for (const targetDay of validTargetDays) {
+            for (const period of cleanPeriods) {
+                const reqStart = parseTimeMins(period.startTime);
+                const reqEnd = parseTimeMins(period.endTime);
+                if (reqStart === 0 || reqEnd === 0 || reqEnd <= reqStart) {
+                    return res.status(400).json({ message: `Invalid time range (${period.startTime} - ${period.endTime})! ⚠️` });
+                }
+
+                for (const otherDoc of otherTimetables) {
+                    const dayMatch = (otherDoc.schedule || []).find(s => s.day === targetDay);
+                    if (!dayMatch?.periods) continue;
+
+                    for (const p of dayMatch.periods) {
+                        const pStart = parseTimeMins(p.startTime);
+                        const pEnd = parseTimeMins(p.endTime);
+                        if (reqStart < pEnd && pStart < reqEnd) {
+                            if (period.teacherEmpId !== 'BREAK' && p.teacherEmpId === period.teacherEmpId) {
+                                return res.status(400).json({
+                                    message: `Conflict on ${targetDay}: Teacher ${period.teacherEmpId} is already in Class ${otherDoc.grade} (${p.startTime}-${p.endTime})! ⚠️`
+                                });
+                            }
+                            if (
+                                period.room !== 'N/A' && p.room && p.room !== 'N/A' &&
+                                period.room.toUpperCase() === p.room.trim().toUpperCase()
+                            ) {
+                                return res.status(400).json({
+                                    message: `Conflict on ${targetDay}: Room ${period.room} is occupied by Class ${otherDoc.grade} (${p.startTime}-${p.endTime})! ⚠️`
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Save all target days for this grade
+        let timetable = await Timetable.findOne({ schoolId, grade: cleanGrade });
+        if (!timetable) {
+            timetable = new Timetable({ schoolId, grade: cleanGrade, schedule: [] });
+        }
+
+        for (const targetDay of validTargetDays) {
+            const idx = timetable.schedule.findIndex(s => s.day === targetDay);
+            if (idx !== -1) {
+                timetable.schedule[idx].periods = cleanPeriods;
+            } else {
+                timetable.schedule.push({ day: targetDay, periods: cleanPeriods });
+            }
+        }
+
+        timetable.markModified('schedule');
+        await timetable.save();
+
+        res.status(201).json({
+            message: `Timetable synced for Class ${cleanGrade} (${validTargetDays.join(', ')})! ✅`,
+            timetable
+        });
+    } catch (error) {
+        console.error('MULTI_DAY_UPLOAD_ERROR:', error);
+        res.status(500).json({ message: 'Failed to save timetable: ' + error.message });
+    }
+});
+
+// =====================================================================
+// 🔥 NEW: BULK CSV IMPORT (MULTI-CLASS & MULTI-DAY WITH CONFLICT CHECK)
+// =====================================================================
+router.post('/bulk-csv-import', protect, adminOnly, async (req, res) => {
+    try {
+        const { rows, mode = 'replace' } = req.body; // mode: 'replace' (selected grade+day) or 'merge'
+        const schoolId = req.user.schoolId;
+
+        if (!Array.isArray(rows) || rows.length === 0) {
+            return res.status(400).json({ message: 'No timetable rows provided for import! ⚠️' });
+        }
+
+        const [teachers, existingTimetables] = await Promise.all([
+            User.find({ schoolId, role: 'teacher' }).select('employeeId name'),
+            Timetable.find({ schoolId })
+        ]);
+
+        const teacherByEmpId = {};
+        const teacherByName = {};
+        teachers.forEach(t => {
+            if (t.employeeId) teacherByEmpId[t.employeeId.trim().toUpperCase()] = t.employeeId;
+            if (t.name) teacherByName[t.name.trim().toLowerCase()] = t.employeeId;
+        });
+
+        const errors = [];
+        const grouped = {}; // { "10-A": { "Monday": [periods...] } }
+        const flatBatch = []; // for batch conflict detection
+
+        rows.forEach((row, idx) => {
+            const rowNum = idx + 2; // CSV header is row 1
+            const grade = String(row.grade || '').trim().toUpperCase();
+            const rawDay = String(row.day || '').trim().toLowerCase();
+            const matchedDay = VALID_DAYS.find(d => d.toLowerCase() === rawDay);
+            const startTime = normalizeTimeStr(row.startTime);
+            const endTime = normalizeTimeStr(row.endTime);
+            const subject = String(row.subject || '').trim().toUpperCase();
+            const room = String(row.room || 'N/A').trim().toUpperCase() || 'N/A';
+            const rawTeacher = String(row.teacherEmpId || '').trim();
+
+            if (!grade || !matchedDay || !startTime || !endTime || !subject) {
+                errors.push({ row: rowNum, reason: 'Missing grade, valid day (Monday-Saturday), startTime, endTime, or subject.' });
+                return;
+            }
+
+            const sMin = parseTimeMins(startTime);
+            const eMin = parseTimeMins(endTime);
+            if (!sMin || !eMin || eMin <= sMin) {
+                errors.push({ row: rowNum, reason: `Invalid time format (${row.startTime} - ${row.endTime}). Use HH:MM AM/PM.` });
+                return;
+            }
+
+            // Resolve teacher by EMP ID, Teacher Name, or BREAK
+            let resolvedEmpId = '';
+            if (subject === 'BREAK' || rawTeacher.toUpperCase() === 'BREAK') {
+                resolvedEmpId = 'BREAK';
+            } else {
+                resolvedEmpId =
+                    teacherByEmpId[rawTeacher.toUpperCase()] ||
+                    teacherByName[rawTeacher.toLowerCase()] ||
+                    '';
+            }
+
+            if (!resolvedEmpId) {
+                errors.push({ row: rowNum, reason: `Teacher "${rawTeacher || 'Empty'}" not found in school faculty list.` });
+                return;
+            }
+
+            // Check conflict within current uploaded CSV batch
+            const batchConflict = flatBatch.find(b => {
+                if (b.day !== matchedDay) return false;
+                if (!(sMin < b.eMin && b.sMin < eMin)) return false;
+                if (resolvedEmpId !== 'BREAK' && b.teacherEmpId === resolvedEmpId && b.grade !== grade) {
+                    return true;
+                }
+                if (room !== 'N/A' && b.room !== 'N/A' && b.room === room && b.grade !== grade) {
+                    return true;
+                }
+                return false;
+            });
+
+            if (batchConflict) {
+                errors.push({
+                    row: rowNum,
+                    reason: `CSV Overlap on ${matchedDay} (${startTime}-${endTime}): Conflicts with Class ${batchConflict.grade} (Row ${batchConflict.rowNum}).`
+                });
+                return;
+            }
+
+            // Check conflict against untouched existing classes in DB
+            const importedGradesSet = new Set(rows.map(r => String(r.grade || '').trim().toUpperCase()));
+            let dbConflictMsg = '';
+            for (const doc of existingTimetables) {
+                if (doc.grade === grade || importedGradesSet.has(doc.grade)) continue;
+                const dMatch = (doc.schedule || []).find(s => s.day === matchedDay);
+                if (!dMatch?.periods) continue;
+
+                for (const p of dMatch.periods) {
+                    const pStart = parseTimeMins(p.startTime);
+                    const pEnd = parseTimeMins(p.endTime);
+                    if (sMin < pEnd && pStart < eMin) {
+                        if (resolvedEmpId !== 'BREAK' && p.teacherEmpId === resolvedEmpId) {
+                            dbConflictMsg = `Teacher ${resolvedEmpId} is already in Class ${doc.grade} (${p.startTime}-${p.endTime}) on ${matchedDay}.`;
+                            break;
+                        }
+                        if (room !== 'N/A' && p.room && p.room !== 'N/A' && p.room.toUpperCase() === room) {
+                            dbConflictMsg = `Room ${room} is occupied by Class ${doc.grade} (${p.startTime}-${p.endTime}) on ${matchedDay}.`;
+                            break;
+                        }
+                    }
+                }
+                if (dbConflictMsg) break;
+            }
+
+            if (dbConflictMsg) {
+                errors.push({ row: rowNum, reason: dbConflictMsg });
+                return;
+            }
+
+            const periodObj = { startTime, endTime, subject, room, teacherEmpId: resolvedEmpId };
+            flatBatch.push({ ...periodObj, grade, day: matchedDay, sMin, eMin, rowNum });
+
+            if (!grouped[grade]) grouped[grade] = {};
+            if (!grouped[grade][matchedDay]) grouped[grade][matchedDay] = [];
+            grouped[grade][matchedDay].push(periodObj);
+        });
+
+        let savedSlots = 0;
+        const affectedClasses = Object.keys(grouped);
+
+        for (const grade of affectedClasses) {
+            let timetable = await Timetable.findOne({ schoolId, grade });
+            if (!timetable) {
+                timetable = new Timetable({ schoolId, grade, schedule: [] });
+            }
+
+            for (const dayName of Object.keys(grouped[grade])) {
+                const newPeriods = grouped[grade][dayName].sort(
+                    (a, b) => parseTimeMins(a.startTime) - parseTimeMins(b.startTime)
+                );
+                savedSlots += newPeriods.length;
+
+                const dayIdx = timetable.schedule.findIndex(s => s.day === dayName);
+                if (dayIdx !== -1) {
+                    if (mode === 'merge') {
+                        timetable.schedule[dayIdx].periods = [...timetable.schedule[dayIdx].periods, ...newPeriods]
+                            .sort((a, b) => parseTimeMins(a.startTime) - parseTimeMins(b.startTime));
+                    } else {
+                        timetable.schedule[dayIdx].periods = newPeriods;
+                    }
+                } else {
+                    timetable.schedule.push({ day: dayName, periods: newPeriods });
+                }
+            }
+
+            timetable.markModified('schedule');
+            await timetable.save();
+        }
+
+        res.status(201).json({
+            message: `Imported ${savedSlots} slots across ${affectedClasses.length} class(es)! ✅`,
+            savedSlots,
+            affectedClasses,
+            errors
+        });
+    } catch (error) {
+        console.error('BULK_CSV_IMPORT_ERROR:', error);
+        res.status(500).json({ message: 'Bulk CSV Import Failed: ' + error.message });
+    }
+});
 
 module.exports = router;

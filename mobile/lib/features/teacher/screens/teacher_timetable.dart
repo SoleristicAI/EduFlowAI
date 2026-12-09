@@ -17,10 +17,12 @@ class TeacherTimetable extends ConsumerStatefulWidget {
 class _TeacherTimetableState extends ConsumerState<TeacherTimetable> {
   bool isLoading = true;
   String activeDay = 'Monday';
+  String todayName = 'Monday';
+  String viewMode = 'day'; // 'day' | 'week'
   List<dynamic> personalSchedule = [];
-  Set<String> submittedDiaries = {}; // O(1) lookup for speed
+  Set<String> submittedDiaries = {};
 
-  final List<Map<String, String>> daysMap = [
+  final List<Map<String, dynamic>> daysMap = [
     {'short': 'Mon', 'full': 'Monday'},
     {'short': 'Tue', 'full': 'Tuesday'},
     {'short': 'Wed', 'full': 'Wednesday'},
@@ -38,48 +40,84 @@ class _TeacherTimetableState extends ConsumerState<TeacherTimetable> {
 
   void _setInitialDay() {
     final now = DateTime.now();
-    int currentDayIndex = now.weekday == 7 ? 0 : now.weekday; // Sun=0, Mon=1...
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    activeDay = currentDayIndex == 0 ? 'Monday' : days[currentDayIndex];
+    const days = [
+      'Sunday',
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday'
+    ];
+    final int idx = now.weekday == 7 ? 0 : now.weekday;
+    todayName = days[idx];
+    activeDay = idx == 0 ? 'Monday' : todayName;
   }
 
   String _getWeekDate(String targetDay) {
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const days = [
+      'Sunday',
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday'
+    ];
     final today = DateTime.now();
-    int currentDayIndex = today.weekday == 7 ? 0 : today.weekday;
-    int targetDayIndex = days.indexOf(targetDay);
-    int diff = currentDayIndex - targetDayIndex;
-    DateTime resultDate = today.subtract(Duration(days: diff));
+    final int currentDayIndex = today.weekday == 7 ? 0 : today.weekday;
+    final int targetDayIndex = days.indexOf(targetDay);
+    final int diff = currentDayIndex - targetDayIndex;
+    final DateTime resultDate = today.subtract(Duration(days: diff));
     return DateFormat('yyyy-MM-dd').format(resultDate);
   }
 
+  int _parseTimeToMinutes(String? timeStr) {
+    if (timeStr == null || !timeStr.contains(':')) return 0;
+    try {
+      final parts = timeStr.trim().toUpperCase().split(RegExp(r'\s+'));
+      final timeParts = parts[0].split(':');
+      int hours = int.parse(timeParts[0]);
+      final int minutes = int.parse(timeParts[1]);
+      final String modifier = parts.length > 1 ? parts[1] : '';
+      if (modifier == 'PM' && hours != 12) hours += 12;
+      if (modifier == 'AM' && hours == 12) hours = 0;
+      return (hours * 60) + minutes;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  // Single-batch fetch using /homework/teacher-week-status (Replaces 30+ N+1 calls)
   Future<void> _fetchInitialData({bool isRefresh = false}) async {
     if (!isRefresh && mounted) setState(() => isLoading = true);
 
     try {
-      final response = await ApiClient.dio.get('/timetable/teacher/personal-schedule');
-      List<dynamic> schedule = response.data['schedule'] ?? [];
-      
-      Set<String> activeDiaries = {};
+      final weekDates = daysMap.map((d) => _getWeekDate(d['full']!)).join(',');
 
-      // Background parallel check for diaries
-      List<Future<void>> checks = [];
-      for (var day in schedule) {
-        String targetDate = _getWeekDate(day['day']);
-        for (var period in (day['periods'] ?? [])) {
-          String key = "${period['grade']}-${period['subject']}-$targetDate";
-          checks.add(
-            ApiClient.dio.get('/homework/check?className=${period['grade']}&subject=${period['subject']}&date=$targetDate')
-            .then((res) {
-              if (res.data != null && res.data['content'] != null) {
-                activeDiaries.add(key);
-              }
-            }).catchError((_) {}) // Ignore 404s
-          );
+      final schedFuture =
+          ApiClient.dio.get('/timetable/teacher/personal-schedule');
+      final statusFuture = ApiClient.dio
+          .get('/homework/teacher-week-status?dates=$weekDates')
+          .then<dynamic>((res) => res.data)
+          .catchError((_) => <dynamic>[]);
+
+      final schedRes = await schedFuture;
+      final statusData = await statusFuture;
+
+      final schedData = schedRes.data;
+      final List<dynamic> schedule =
+          (schedData is Map && schedData['schedule'] is List)
+              ? schedData['schedule']
+              : [];
+
+      final Set<String> activeDiaries = {};
+      if (statusData is List) {
+        for (final entry in statusData) {
+          activeDiaries.add(
+              "${entry['className']}-${entry['subject']}-${entry['date']}");
         }
       }
-      
-      await Future.wait(checks);
 
       if (mounted) {
         setState(() {
@@ -94,214 +132,82 @@ class _TeacherTimetableState extends ConsumerState<TeacherTimetable> {
     }
   }
 
-  void _openDiaryModal(Map<String, dynamic> period, bool isDarkMode, Color bgColor, Color cardBorder, Color textColor) async {
-    String selectedDate = _getWeekDate(activeDay);
-    String initialContent = "";
-    bool isChecking = true;
+  List<Map<String, dynamic>> _getSortedPeriodsForDay(String dayName) {
+    final dayObj = personalSchedule.firstWhere(
+      (d) => d['day'] == dayName,
+      orElse: () => null,
+    );
+    if (dayObj == null || dayObj['periods'] is! List) return [];
+    final list = (dayObj['periods'] as List<dynamic>)
+        .map((e) => Map<String, dynamic>.from(e))
+        .where((p) =>
+            (p['subject'] ?? '').toString().trim().toUpperCase() != 'BREAK')
+        .toList();
+    list.sort((a, b) => _parseTimeToMinutes(a['startTime']?.toString())
+        .compareTo(_parseTimeToMinutes(b['startTime']?.toString())));
+    return list;
+  }
 
-    // Show Loading Modal State
-    showGeneralDialog(
+  Future<void> _openDiaryModal(
+      Map<String, dynamic> period, String dayName, bool isDarkMode) async {
+    final String initialDate = _getWeekDate(dayName);
+
+    await showModalBottomSheet(
       context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Diary',
-      transitionDuration: const Duration(milliseconds: 300),
-      pageBuilder: (ctx, _, __) {
-        return StatefulBuilder(
-          builder: (context, setStateModal) {
-            
-            // Check existing diary on open
-            if (isChecking) {
-              ApiClient.dio.get('/homework/check?className=${period['grade']}&subject=${period['subject']}&date=$selectedDate').then((res) {
-                if (res.data != null && res.data['content'] != null) {
-                  initialContent = res.data['content'];
-                }
-              }).catchError((_) {}).whenComplete(() {
-                if (mounted) {
-                  setStateModal(() {
-                    isChecking = false;
-                  });
-                }
-              });
-            }
-
-            TextEditingController contentCtrl = TextEditingController(text: initialContent);
-            bool isSaving = false;
-            bool isCalOpen = false;
-
-            return Scaffold(
-              backgroundColor: Colors.transparent,
-              body: Stack(
-                children: [
-                  GestureDetector(
-                    onTap: () => Navigator.pop(ctx),
-                    child: Container(color: Colors.black.withOpacity(0.5)),
-                  ),
-                  Center(
-                    child: Container(
-                      width: MediaQuery.of(context).size.width * 0.9,
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: bgColor,
-                        borderRadius: BorderRadius.circular(40),
-                        border: Border.all(color: cardBorder),
-                        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 20, offset: Offset(0, 10))],
-                      ),
-                      child: isChecking 
-                        ? const Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator(color: Color(0xFF42A5F5)))
-                        : Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text("Class Diary", style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: textColor, fontStyle: FontStyle.italic, leadingDistribution: TextLeadingDistribution.even)),
-                                      Text("${period['subject']} • Class ${period['grade']}".toUpperCase(), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFF42A5F5), letterSpacing: 1.5)),
-                                    ],
-                                  ),
-                                  GestureDetector(
-                                    onTap: () => Navigator.pop(ctx),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(8),
-                                      decoration: BoxDecoration(color: isDarkMode ? const Color(0xFF334155) : const Color(0xFFF1F5F9), shape: BoxShape.circle),
-                                      child: const Icon(Icons.close, size: 20, color: Colors.grey),
-                                    ),
-                                  )
-                                ],
-                              ),
-                              const SizedBox(height: 24),
-
-                              const Text("DATE", style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.grey, letterSpacing: 2, fontStyle: FontStyle.italic)),
-                              const SizedBox(height: 6),
-                              GestureDetector(
-                                onTap: () => setStateModal(() => isCalOpen = !isCalOpen),
-                                child: Container(
-                                  padding: const EdgeInsets.all(16),
-                                  decoration: BoxDecoration(color: isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC), borderRadius: BorderRadius.circular(20), border: Border.all(color: cardBorder)),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(DateFormat('dd MMM yyyy').format(DateTime.parse(selectedDate)), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: textColor, fontStyle: FontStyle.italic)),
-                                      const Icon(Icons.calendar_month, size: 18, color: Colors.grey),
-                                    ],
-                                  ),
-                                ),
-                              ),
-
-                              // Quick Inline Calendar (Optional visual touch)
-                              AnimatedSize(
-                                duration: const Duration(milliseconds: 300),
-                                child: isCalOpen ? Container(
-                                  margin: const EdgeInsets.only(top: 10),
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(color: isDarkMode ? const Color(0xFF1E3A8A).withOpacity(0.2) : Colors.blue.shade50, borderRadius: BorderRadius.circular(20)),
-                                  child: Text("Date is auto-locked to $activeDay of the current week for accuracy.", style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: const Color(0xFF42A5F5), fontStyle: FontStyle.italic)),
-                                ) : const SizedBox.shrink(),
-                              ),
-
-                              const SizedBox(height: 20),
-                              const Text("HOMEWORK", style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.grey, letterSpacing: 2, fontStyle: FontStyle.italic)),
-                              const SizedBox(height: 6),
-                              Container(
-                                decoration: BoxDecoration(color: isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC), borderRadius: BorderRadius.circular(25), border: Border.all(color: cardBorder)),
-                                child: TextField(
-                                  controller: contentCtrl,
-                                  maxLines: 4,
-                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: textColor, fontStyle: FontStyle.italic),
-                                  decoration: InputDecoration(
-                                    hintText: "e.g. Complete Exercise 4.2...",
-                                    hintStyle: const TextStyle(color: Colors.grey, fontSize: 12),
-                                    border: InputBorder.none,
-                                    contentPadding: const EdgeInsets.all(16),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 24),
-
-                              GestureDetector(
-                                onTap: () async {
-                                  if (contentCtrl.text.trim().isEmpty) {
-                                    _showToast("Diary content is empty! ✍️", isError: true);
-                                    return;
-                                  }
-                                  setStateModal(() => isSaving = true);
-                                  try {
-                                    await ApiClient.dio.post('/homework/assign', data: {
-                                      'className': period['grade'],
-                                      'subject': period['subject'],
-                                      'date': selectedDate,
-                                      'content': contentCtrl.text.trim()
-                                    });
-                                    
-                                    // Update parent state safely
-                                    if (mounted) {
-                                      setState(() {
-                                        submittedDiaries.add("${period['grade']}-${period['subject']}-$selectedDate");
-                                      });
-                                    }
-                                    
-                                    Navigator.pop(ctx);
-                                    _showToast("Diary Submitted Successfully! 📡");
-                                  } catch (e) {
-                                    _showToast("Uplink failed! Check connection. 🛡️", isError: true);
-                                    setStateModal(() => isSaving = false);
-                                  }
-                                },
-                                child: Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.symmetric(vertical: 18),
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    // ignore: dead_code
-                                    color: isSaving ? Colors.grey : const Color(0xFF42A5F5),
-                                    borderRadius: BorderRadius.circular(25),
-                                    // ignore: dead_code
-                                    boxShadow: isSaving ? [] : [BoxShadow(color: const Color(0xFF42A5F5).withOpacity(0.4), blurRadius: 15, offset: const Offset(0, 5))],
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      // ignore: dead_code
-                                      if (isSaving) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                                      else const Icon(Icons.send, color: Colors.white, size: 16),
-                                      const SizedBox(width: 8),
-                                      // ignore: dead_code
-                                      Text(isSaving ? "SYNCING..." : "SUBMIT DIARY", style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 2, fontStyle: FontStyle.italic)),
-                                    ],
-                                  ),
-                                ),
-                              )
-                            ],
-                          ),
-                    ).animate().scale(curve: Curves.easeOutBack, duration: 400.ms),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _DiaryEditorSheet(
+        period: period,
+        initialDate: initialDate,
+        isDarkMode: isDarkMode,
+        onSaved: (savedDate) {
+          if (mounted) {
+            setState(() {
+              submittedDiaries
+                  .add("${period['grade']}-${period['subject']}-$savedDate");
+            });
+          }
+          _showToast("Diary Saved Successfully! 📡");
+        },
+        onDeleted: (deletedDate) {
+          if (mounted) {
+            setState(() {
+              submittedDiaries.remove(
+                  "${period['grade']}-${period['subject']}-$deletedDate");
+            });
+          }
+          _showToast("Diary Entry Removed 🗑️");
+        },
+      ),
     );
   }
 
   void _showToast(String message, {bool isError = false}) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            Icon(isError ? Icons.error : Icons.check_circle, color: Colors.white, size: 20),
+            Icon(isError ? Icons.error_outline : Icons.check_circle,
+                color: Colors.white, size: 19),
             const SizedBox(width: 10),
-            Expanded(child: Text(message, style: const TextStyle(fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, fontSize: 12))),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontStyle: FontStyle.italic,
+                  fontSize: 12,
+                ),
+              ),
+            ),
           ],
         ),
-        backgroundColor: isError ? const Color(0xFFF43F5E) : const Color(0xFF10B981),
+        backgroundColor:
+            isError ? const Color(0xFFF43F5E) : const Color(0xFF10B981),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        margin: const EdgeInsets.all(20),
-        duration: const Duration(seconds: 3),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        margin: const EdgeInsets.all(16),
       ),
     );
   }
@@ -313,28 +219,31 @@ class _TeacherTimetableState extends ConsumerState<TeacherTimetable> {
     final themeMode = ref.watch(themeProvider);
     final bool isDarkMode = themeMode == ThemeMode.dark;
 
-    final Color bgColor = isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+    final Color bgColor =
+        isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
     final Color cardColor = isDarkMode ? const Color(0xFF1E293B) : Colors.white;
-    final Color cardBorder = isDarkMode ? const Color(0xFF334155) : const Color(0xFFDDE3EA);
-    final Color textColorPrimary = isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
-    final Color textColorSecondary = isDarkMode ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final Color cardBorder =
+        isDarkMode ? const Color(0xFF334155) : const Color(0xFFDDE3EA);
+    final Color textColorPrimary =
+        isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
+    final Color textColorSecondary =
+        isDarkMode ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
-    final currentDayData = personalSchedule.firstWhere((d) => d['day'] == activeDay, orElse: () => null);
-    final periods = currentDayData != null ? (currentDayData['periods'] as List<dynamic>) : [];
-
-    // Sort periods by time
-    periods.sort((a, b) {
-      final tA = DateFormat("hh:mm a").parse(a['startTime'] ?? "12:00 AM");
-      final tB = DateFormat("hh:mm a").parse(b['startTime'] ?? "12:00 AM");
-      return tA.compareTo(tB);
-    });
+    final now = DateTime.now();
+    final int nowMins = now.hour * 60 + now.minute;
+    final periods = _getSortedPeriodsForDay(activeDay);
+    final String targetDate = _getWeekDate(activeDay);
+    final int doneCount = periods
+        .where((p) => submittedDiaries
+            .contains("${p['grade']}-${p['subject']}-$targetDate"))
+        .length;
 
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         if (context.canPop()) {
-          context.pop(); 
+          context.pop();
         } else {
           context.go('/teacher/home');
         }
@@ -346,24 +255,38 @@ class _TeacherTimetableState extends ConsumerState<TeacherTimetable> {
           backgroundColor: cardColor,
           onRefresh: () => _fetchInitialData(isRefresh: true),
           child: CustomScrollView(
-            // 🔥 YAHAN CLAMPING LAGA HAI (Spinner upar se aayega, Header neeche nahi khichega) 🔥
-            physics: const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
+            physics: const AlwaysScrollableScrollPhysics(
+                parent: ClampingScrollPhysics()),
             slivers: [
               SliverToBoxAdapter(
                 child: Column(
                   children: [
-                    // --- NORMAL SCROLLABLE HEADER ---
+                    // ==================== HEADER (EXACT BLUE GRADIENT) ====================
                     Container(
-                      padding: const EdgeInsets.only(top: 60, bottom: 20, left: 24, right: 24),
+                      padding: const EdgeInsets.only(
+                          top: 60, bottom: 24, left: 24, right: 24),
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
-                          colors: isDarkMode 
-                              ? [const Color(0xFF1E3A8A), const Color(0xFF3B82F6)] 
-                              : [const Color(0xFF64B5F6), const Color(0xFF42A5F5)],
-                          begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                          colors: isDarkMode
+                              ? [
+                                  const Color(0xFF1E3A8A),
+                                  const Color(0xFF3B82F6)
+                                ]
+                              : [
+                                  const Color(0xFF64B5F6),
+                                  const Color(0xFF42A5F5)
+                                ],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
                         ),
-                        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(55)),
-                        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 15, offset: Offset(0, 10))],
+                        borderRadius: const BorderRadius.vertical(
+                            bottom: Radius.circular(55)),
+                        boxShadow: const [
+                          BoxShadow(
+                              color: Colors.black12,
+                              blurRadius: 15,
+                              offset: Offset(0, 10))
+                        ],
                       ),
                       child: Column(
                         children: [
@@ -372,7 +295,6 @@ class _TeacherTimetableState extends ConsumerState<TeacherTimetable> {
                             children: [
                               GestureDetector(
                                 onTap: () {
-                                  // 🔥 SAFE BACK ROUTING LOGIC 🔥
                                   if (context.canPop()) {
                                     context.pop();
                                   } else {
@@ -381,191 +303,976 @@ class _TeacherTimetableState extends ConsumerState<TeacherTimetable> {
                                 },
                                 child: Container(
                                   padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.white.withOpacity(0.3))),
-                                  child: const Icon(Icons.arrow_back, color: Colors.white, size: 24),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withOpacity(0.2),
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                        color: Colors.white.withOpacity(0.3)),
+                                  ),
+                                  child: const Icon(Icons.arrow_back,
+                                      color: Colors.white, size: 22),
                                 ),
                               ),
                               Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Text("Class Schedule", style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Colors.white, fontStyle: FontStyle.italic, letterSpacing: -0.5)),
-                                  Text("DAILY CLASS ROUTINE", style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Colors.white.withOpacity(0.9), letterSpacing: 2)),
+                                  const Text(
+                                    "Class Schedule",
+                                    style: TextStyle(
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white,
+                                      fontStyle: FontStyle.italic,
+                                      letterSpacing: -0.5,
+                                    ),
+                                  ),
+                                  Text(
+                                    "DAILY ROUTINE & DIARY",
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white.withOpacity(0.9),
+                                      letterSpacing: 2,
+                                    ),
+                                  ),
                                 ],
                               ),
-                              Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.white.withOpacity(0.3))),
-                                child: const Icon(Icons.calendar_month, color: Colors.white, size: 24),
+                              GestureDetector(
+                                onTap: () => setState(() =>
+                                    viewMode = viewMode == 'day' ? 'week' : 'day'),
+                                child: Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withOpacity(0.2),
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                        color: Colors.white.withOpacity(0.3)),
+                                  ),
+                                  child: Icon(
+                                    viewMode == 'day'
+                                        ? Icons.grid_view_rounded
+                                        : Icons.view_day_rounded,
+                                    color: Colors.white,
+                                    size: 22,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
-                          
-                          const SizedBox(height: 30),
-                          
-                          // Day Selector Horizon
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            physics: const BouncingScrollPhysics(),
-                            child: Row(
-                              children: daysMap.map((day) {
-                                bool isActive = activeDay == day['full'];
-                                return GestureDetector(
-                                  onTap: () => setState(() => activeDay = day['full'] ?? 'Monday'),
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 300),
-                                    margin: const EdgeInsets.only(right: 12),
-                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                    decoration: BoxDecoration(
-                                      color: isActive ? Colors.white : Colors.white.withOpacity(0.2),
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(color: isActive ? Colors.white : Colors.white.withOpacity(0.3)),
-                                      boxShadow: isActive ? [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 10)] : [],
-                                    ),
-                                    child: Text(
-                                      day['short']!,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w900,
-                                        color: isActive ? const Color(0xFF42A5F5) : Colors.white,
-                                        fontStyle: FontStyle.italic,
-                                        letterSpacing: 1,
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                      ),
-                    ).animate().slideY(begin: -0.2, duration: 500.ms),
+                          if (viewMode == 'day') ...[
+                            const SizedBox(height: 24),
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              child: Row(
+                                children: daysMap.map((day) {
+                                  final bool isActive =
+                                      activeDay == day['full'];
+                                  final bool isToday = day['full'] == todayName;
+                                  final int cnt =
+                                      _getSortedPeriodsForDay(day['full']!)
+                                          .length;
 
-                    // --- MAIN SCHEDULE AREA ---
-                    Padding(
-                      padding: const EdgeInsets.only(top: 24, left: 24, right: 24, bottom: 50),
-                      child: periods.isNotEmpty 
-                        ? Column(
-                            children: periods.map((item) {
-                              String targetDate = _getWeekDate(activeDay);
-                              String diaryKey = "${item['grade']}-${item['subject']}-$targetDate";
-                              bool hasActiveDiary = submittedDiaries.contains(diaryKey);
-
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 24),
-                                padding: const EdgeInsets.all(24),
-                                decoration: BoxDecoration(
-                                  color: cardColor,
-                                  borderRadius: BorderRadius.circular(40),
-                                  border: Border.all(color: cardBorder),
-                                  boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 15, offset: Offset(0, 5))],
-                                ),
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    // Class Badge
-                                    Positioned(
-                                      top: -24, right: 10,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                                        decoration: BoxDecoration(
-                                          color: isDarkMode ? const Color(0xFF1E3A8A).withOpacity(0.3) : Colors.blue.shade50,
-                                          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
-                                          border: Border.all(color: isDarkMode ? const Color(0xFF1E3A8A) : Colors.blue.shade100),
+                                  return GestureDetector(
+                                    onTap: () => setState(
+                                        () => activeDay = day['full']!),
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 250),
+                                      margin: const EdgeInsets.only(right: 10),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 15, vertical: 10),
+                                      decoration: BoxDecoration(
+                                        color: isActive
+                                            ? Colors.white
+                                            : Colors.white.withOpacity(0.18),
+                                        borderRadius: BorderRadius.circular(18),
+                                        border: Border.all(
+                                          color: isActive
+                                              ? Colors.white
+                                              : Colors.white.withOpacity(0.3),
                                         ),
-                                        child: Text("CLASS: ${item['grade']}", style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Color(0xFF42A5F5), letterSpacing: 1.5, fontStyle: FontStyle.italic)),
                                       ),
-                                    ),
-
-                                    Row(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        // Left Time Slot
-                                        Container(
-                                          width: 80,
-                                          padding: const EdgeInsets.only(right: 16),
-                                          decoration: BoxDecoration(border: Border(right: BorderSide(color: cardBorder))),
-                                          child: Column(
+                                      child: Column(
+                                        children: [
+                                          Row(
                                             children: [
-                                              const Icon(Icons.access_time, color: Color(0xFF42A5F5), size: 24).animate(onPlay: (c) => c.repeat(reverse: true)).scale(begin: const Offset(1,1), end: const Offset(1.1,1.1)),
-                                              const SizedBox(height: 12),
-                                              Text(item['startTime'] ?? '', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: textColorSecondary, fontStyle: FontStyle.italic), textAlign: TextAlign.center),
-                                              const Text("TO", style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Colors.grey, fontStyle: FontStyle.italic, height: 2)),
-                                              Text(item['endTime'] ?? '', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: textColorSecondary, fontStyle: FontStyle.italic), textAlign: TextAlign.center),
+                                              Text(
+                                                day['short']!.toUpperCase(),
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: isActive
+                                                      ? const Color(0xFF42A5F5)
+                                                      : Colors.white,
+                                                  fontStyle: FontStyle.italic,
+                                                ),
+                                              ),
+                                              if (isToday) ...[
+                                                const SizedBox(width: 4),
+                                                Container(
+                                                  width: 5,
+                                                  height: 5,
+                                                  decoration: BoxDecoration(
+                                                    color: isActive
+                                                        ? const Color(
+                                                            0xFF10B981)
+                                                        : const Color(
+                                                            0xFF6EE7B7),
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                ),
+                                              ],
                                             ],
                                           ),
-                                        ),
-                                        const SizedBox(width: 20),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            "$cnt",
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                              color: isActive
+                                                  ? const Color(0xFF42A5F5)
+                                                      .withOpacity(0.8)
+                                                  : Colors.white70,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 6),
+                        ],
+                      ),
+                    ).animate().slideY(begin: -0.15, duration: 400.ms),
 
-                                        // Right Info
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
+                    // ==================== MAIN AREA ====================
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 20, 18, 50),
+                      child: viewMode == 'week'
+                          ? _buildWeekMatrix(
+                              isDarkMode,
+                              cardColor,
+                              cardBorder,
+                              textColorPrimary,
+                              textColorSecondary,
+                            )
+                          : Column(
+                              children: [
+                                // Daily Diary Progress Strip
+                                Container(
+                                  width: double.infinity,
+                                  margin: const EdgeInsets.only(bottom: 16),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 16, vertical: 14),
+                                  decoration: BoxDecoration(
+                                    color: cardColor,
+                                    borderRadius: BorderRadius.circular(22),
+                                    border: Border.all(color: cardBorder),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        "$activeDay • ${DateFormat('dd MMM').format(DateTime.parse(targetDate))}"
+                                            .toUpperCase(),
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w900,
+                                          color: textColorPrimary,
+                                          letterSpacing: 0.8,
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 5),
+                                        decoration: BoxDecoration(
+                                          color: (periods.isNotEmpty &&
+                                                      doneCount ==
+                                                          periods.length
+                                                  ? const Color(0xFF10B981)
+                                                  : const Color(0xFF42A5F5))
+                                              .withOpacity(0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                        child: Text(
+                                          "DIARIES: $doneCount / ${periods.length}",
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w900,
+                                            color: periods.isNotEmpty &&
+                                                    doneCount == periods.length
+                                                ? const Color(0xFF10B981)
+                                                : const Color(0xFF42A5F5),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+
+                                if (periods.isNotEmpty)
+                                  ...periods.map((item) {
+                                    final diaryKey =
+                                        "${item['grade']}-${item['subject']}-$targetDate";
+                                    final bool hasActiveDiary =
+                                        submittedDiaries.contains(diaryKey);
+                                    final s = _parseTimeToMinutes(
+                                        item['startTime']?.toString());
+                                    final e = _parseTimeToMinutes(
+                                        item['endTime']?.toString());
+                                    final bool isLive = activeDay == todayName &&
+                                        s > 0 &&
+                                        e > 0 &&
+                                        nowMins >= s &&
+                                        nowMins < e;
+
+                                    return Container(
+                                      margin: const EdgeInsets.only(bottom: 16),
+                                      padding: const EdgeInsets.all(18),
+                                      decoration: BoxDecoration(
+                                        color: cardColor,
+                                        borderRadius: BorderRadius.circular(28),
+                                        border: Border.all(
+                                          color: isLive
+                                              ? const Color(0xFF10B981)
+                                              : cardBorder,
+                                          width: isLive ? 1.8 : 1,
+                                        ),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                              color: Colors.black12,
+                                              blurRadius: 12,
+                                              offset: Offset(0, 5))
+                                        ],
+                                      ),
+                                      child: Column(
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
                                             children: [
-                                              const SizedBox(height: 12),
-                                              Text("💠 ${item['subject']}".toUpperCase(), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: textColorPrimary, fontStyle: FontStyle.italic)),
-                                              const SizedBox(height: 12),
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                                decoration: BoxDecoration(color: isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC), borderRadius: BorderRadius.circular(20), border: Border.all(color: cardBorder)),
-                                                child: Row(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    const Icon(Icons.room, size: 14, color: Color(0xFF42A5F5)),
+                                              Row(
+                                                children: [
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 4),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                              0xFF42A5F5)
+                                                          .withOpacity(0.14),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              10),
+                                                    ),
+                                                    child: Text(
+                                                      "CLASS ${item['grade']}",
+                                                      style: const TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color:
+                                                            Color(0xFF42A5F5),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  if (isLive) ...[
                                                     const SizedBox(width: 6),
-                                                    Text("ROOM NO: ${item['room']}", style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900, color: textColorSecondary, fontStyle: FontStyle.italic, letterSpacing: 1)),
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 4),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                            0xFF10B981),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(10),
+                                                      ),
+                                                      child: const Text(
+                                                        "LIVE NOW",
+                                                        style: TextStyle(
+                                                          fontSize: 9,
+                                                          fontWeight:
+                                                              FontWeight.w900,
+                                                          color: Colors.white,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
+                                              ),
+                                              Text(
+                                                "ROOM ${item['room'] ?? 'N/A'}",
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: textColorSecondary,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 14),
+                                          Row(
+                                            children: [
+                                              Container(
+                                                width: 84,
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        vertical: 9,
+                                                        horizontal: 6),
+                                                decoration: BoxDecoration(
+                                                  color: isDarkMode
+                                                      ? const Color(0xFF0F172A)
+                                                      : const Color(0xFFF8FAFC),
+                                                  borderRadius:
+                                                      BorderRadius.circular(16),
+                                                  border: Border.all(
+                                                      color: cardBorder),
+                                                ),
+                                                child: Column(
+                                                  children: [
+                                                    Text(
+                                                      (item['startTime'] ?? '')
+                                                          .toString(),
+                                                      style: const TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color:
+                                                            Color(0xFF42A5F5),
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      "TO",
+                                                      style: TextStyle(
+                                                        fontSize: 8,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color:
+                                                            textColorSecondary,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      (item['endTime'] ?? '')
+                                                          .toString(),
+                                                      style: const TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color:
+                                                            Color(0xFF42A5F5),
+                                                      ),
+                                                    ),
                                                   ],
                                                 ),
                                               ),
-                                              const SizedBox(height: 24),
-                                              
-                                              // Homework Action Button
-                                              GestureDetector(
-                                                onTap: () => _openDiaryModal(item, isDarkMode, cardColor, cardBorder, textColorPrimary),
-                                                child: Container(
-                                                  width: double.infinity,
-                                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                                  decoration: BoxDecoration(
-                                                    color: hasActiveDiary ? const Color(0xFF10B981) : const Color(0xFF42A5F5),
-                                                    borderRadius: BorderRadius.circular(20),
-                                                    boxShadow: [BoxShadow(color: (hasActiveDiary ? const Color(0xFF10B981) : const Color(0xFF42A5F5)).withOpacity(0.3), blurRadius: 10, offset: const Offset(0, 4))],
-                                                  ),
-                                                  child: Row(
-                                                    mainAxisAlignment: MainAxisAlignment.center,
-                                                    children: [
-                                                      Icon(hasActiveDiary ? Icons.check_circle : Icons.book, color: Colors.white, size: 16),
-                                                      const SizedBox(width: 8),
-                                                      Text(hasActiveDiary ? "UPDATE DIARY (DONE)" : "HOMEWORK", style: const TextStyle(fontSize: 8, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1.5, fontStyle: FontStyle.italic)),
-                                                    ],
+                                              const SizedBox(width: 14),
+                                              Expanded(
+                                                child: Text(
+                                                  (item['subject'] ?? '')
+                                                      .toString()
+                                                      .toUpperCase(),
+                                                  style: TextStyle(
+                                                    fontSize: 16,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: textColorPrimary,
                                                   ),
                                                 ),
-                                              )
+                                              ),
                                             ],
                                           ),
-                                        )
+                                          const SizedBox(height: 14),
+                                          SizedBox(
+                                            width: double.infinity,
+                                            child: ElevatedButton.icon(
+                                              onPressed: () => _openDiaryModal(
+                                                  item, activeDay, isDarkMode),
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: hasActiveDiary
+                                                    ? const Color(0xFF10B981)
+                                                    : const Color(0xFF42A5F5),
+                                                foregroundColor: Colors.white,
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        vertical: 13),
+                                                elevation: 2,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(16),
+                                                ),
+                                              ),
+                                              icon: Icon(
+                                                hasActiveDiary
+                                                    ? Icons.check_circle
+                                                    : Icons.menu_book_rounded,
+                                                size: 16,
+                                              ),
+                                              label: Text(
+                                                hasActiveDiary
+                                                    ? "UPDATE DIARY (DONE)"
+                                                    : "ASSIGN HOMEWORK DIARY",
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w900,
+                                                  letterSpacing: 1,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ).animate().fadeIn().slideY(begin: 0.06);
+                                  })
+                                else
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 56),
+                                    width: double.infinity,
+                                    decoration: BoxDecoration(
+                                      color: cardColor,
+                                      borderRadius: BorderRadius.circular(36),
+                                      border: Border.all(
+                                          color: cardBorder, width: 1.5),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        Icon(Icons.coffee_rounded,
+                                            size: 54,
+                                            color: textColorSecondary
+                                                .withOpacity(0.4)),
+                                        const SizedBox(height: 14),
+                                        Text(
+                                          "FREE FROM $activeDay CLASSES!"
+                                              .toUpperCase(),
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w900,
+                                            color: textColorSecondary,
+                                            fontStyle: FontStyle.italic,
+                                            letterSpacing: 1.2,
+                                          ),
+                                        ),
                                       ],
                                     ),
-                                  ],
-                                ),
-                              ).animate().fadeIn().slideY(begin: 0.1);
-                            }).toList(),
-                          )
-                        : Container(
-                            padding: const EdgeInsets.symmetric(vertical: 60),
-                            width: double.infinity,
-                            decoration: BoxDecoration(color: cardColor, borderRadius: BorderRadius.circular(50), border: Border.all(color: cardBorder, width: 2)),
-                            child: Column(
-                              children: [
-                                const Icon(Icons.menu_book, size: 60, color: Colors.grey).animate(onPlay: (c) => c.repeat(reverse: true)).slideY(begin: -0.1, end: 0.1, duration: 1.seconds),
-                                const SizedBox(height: 24),
-                                const Text("FREE FROM TODAY CLASSES! ⚡", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.grey, fontStyle: FontStyle.italic, letterSpacing: 2)),
+                                  ),
                               ],
                             ),
-                          ).animate().fadeIn(),
                     ),
                   ],
                 ),
               )
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWeekMatrix(
+    bool isDarkMode,
+    Color cardColor,
+    Color cardBorder,
+    Color textPrimary,
+    Color textSecondary,
+  ) {
+    int maxSlots = 1;
+    for (final d in daysMap) {
+      final len = _getSortedPeriodsForDay(d['full']!).length;
+      if (len > maxSlots) maxSlots = len;
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            "WEEKLY MATRIX • TAP ANY CELL FOR DIARY",
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w900,
+              color: textSecondary,
+              letterSpacing: 1,
+            ),
+          ),
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Table(
+              defaultColumnWidth: const FixedColumnWidth(124),
+              columnWidths: const {0: FixedColumnWidth(68)},
+              border: TableBorder.all(
+                  color: cardBorder.withOpacity(0.7), width: 1),
+              children: [
+                TableRow(
+                  decoration: BoxDecoration(
+                    color: isDarkMode
+                        ? const Color(0xFF0F172A)
+                        : const Color(0xFFF1F5F9),
+                  ),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text("DAY",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: textSecondary)),
+                    ),
+                    ...List.generate(
+                      maxSlots,
+                      (i) => Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text("P${i + 1}",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: textSecondary)),
+                      ),
+                    ),
+                  ],
+                ),
+                ...daysMap.map((d) {
+                  final list = _getSortedPeriodsForDay(d['full']!);
+                  final dDate = _getWeekDate(d['full']!);
+                  return TableRow(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        child: Text(
+                          d['short']!.toUpperCase(),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900,
+                            color: d['full'] == todayName
+                                ? const Color(0xFF42A5F5)
+                                : textPrimary,
+                          ),
+                        ),
+                      ),
+                      ...List.generate(maxSlots, (idx) {
+                        if (idx >= list.length) {
+                          return Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Text("—",
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: textSecondary)),
+                          );
+                        }
+                        final p = list[idx];
+                        final done = submittedDiaries
+                            .contains("${p['grade']}-${p['subject']}-$dDate");
+                        return GestureDetector(
+                          onTap: () =>
+                              _openDiaryModal(p, d['full']!, isDarkMode),
+                          child: Container(
+                            color: done
+                                ? const Color(0xFF10B981).withOpacity(0.12)
+                                : Colors.transparent,
+                            padding: const EdgeInsets.all(8),
+                            child: Column(
+                              children: [
+                                Text(
+                                  "${p['startTime']}",
+                                  style: const TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFF42A5F5),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  "${p['subject']}".toUpperCase(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                    color: textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  "Class ${p['grade']}",
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w700,
+                                    color: done
+                                        ? const Color(0xFF10B981)
+                                        : textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  );
+                }),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ==================== LEAK-FREE, KEYBOARD-SAFE DIARY BOTTOM SHEET ====================
+class _DiaryEditorSheet extends StatefulWidget {
+  final Map<String, dynamic> period;
+  final String initialDate;
+  final bool isDarkMode;
+  final ValueChanged<String> onSaved;
+  final ValueChanged<String> onDeleted;
+
+  const _DiaryEditorSheet({
+    required this.period,
+    required this.initialDate,
+    required this.isDarkMode,
+    required this.onSaved,
+    required this.onDeleted,
+  });
+
+  @override
+  State<_DiaryEditorSheet> createState() => _DiaryEditorSheetState();
+}
+
+class _DiaryEditorSheetState extends State<_DiaryEditorSheet> {
+  final TextEditingController _contentCtrl = TextEditingController();
+  late String selectedDate;
+  String? existingId;
+  bool isChecking = true;
+  bool isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    selectedDate = widget.initialDate;
+    _checkDiaryForDate(selectedDate);
+  }
+
+  @override
+  void dispose() {
+    _contentCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _checkDiaryForDate(String dateStr) async {
+    setState(() {
+      isChecking = true;
+      existingId = null;
+    });
+    try {
+      final res = await ApiClient.dio.get(
+        '/homework/check?className=${Uri.encodeComponent(widget.period['grade'].toString())}&subject=${Uri.encodeComponent(widget.period['subject'].toString())}&date=$dateStr',
+      );
+      if (mounted) {
+        if (res.data is Map && res.data['content'] != null) {
+          _contentCtrl.text = res.data['content'].toString();
+          existingId = res.data['_id']?.toString();
+        } else {
+          _contentCtrl.clear();
+          existingId = null;
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        _contentCtrl.clear();
+        existingId = null;
+      }
+    } finally {
+      if (mounted) setState(() => isChecking = false);
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final DateTime initial = DateTime.tryParse(selectedDate) ?? DateTime.now();
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2024),
+      lastDate: DateTime(2030),
+    );
+    if (picked != null) {
+      final formatted = DateFormat('yyyy-MM-dd').format(picked);
+      if (formatted != selectedDate) {
+        setState(() => selectedDate = formatted);
+        await _checkDiaryForDate(formatted);
+      }
+    }
+  }
+
+  Future<void> _handleSave() async {
+    if (_contentCtrl.text.trim().isEmpty) return;
+    setState(() => isSaving = true);
+    try {
+      await ApiClient.dio.post('/homework/assign', data: {
+        'className': widget.period['grade'],
+        'subject': widget.period['subject'],
+        'date': selectedDate,
+        'content': _contentCtrl.text.trim(),
+      });
+      if (mounted) {
+        Navigator.pop(context);
+        widget.onSaved(selectedDate);
+      }
+    } catch (_) {
+      if (mounted) setState(() => isSaving = false);
+    }
+  }
+
+  Future<void> _handleDelete() async {
+    if (existingId == null) return;
+    setState(() => isSaving = true);
+    try {
+      await ApiClient.dio.delete('/homework/$existingId');
+      if (mounted) {
+        Navigator.pop(context);
+        widget.onDeleted(selectedDate);
+      }
+    } catch (_) {
+      if (mounted) setState(() => isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Color sheetBg =
+        widget.isDarkMode ? const Color(0xFF1E293B) : Colors.white;
+    final Color inputBg =
+        widget.isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+    final Color border = widget.isDarkMode
+        ? const Color(0xFF334155)
+        : const Color(0xFFE2E8F0);
+    final Color textPrimary =
+        widget.isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
+    final Color textSecondary =
+        widget.isDarkMode ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+
+    return Padding(
+      padding:
+          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
+        decoration: BoxDecoration(
+          color: sheetBg,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+          border: Border(top: BorderSide(color: border)),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: border,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          existingId != null
+                              ? "Update Class Diary"
+                              : "Assign Class Diary",
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            color: textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          "${widget.period['subject']} • Class ${widget.period['grade']}"
+                              .toUpperCase(),
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF42A5F5),
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: Icon(Icons.close, color: textSecondary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // Date Picker Field
+              Text(
+                "DIARY DATE (TAP TO CHANGE)",
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w900,
+                  color: textSecondary,
+                  letterSpacing: 1.2,
+                ),
+              ),
+              const SizedBox(height: 6),
+              GestureDetector(
+                onTap: _pickDate,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: inputBg,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: border),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        DateFormat('EEE, dd MMM yyyy')
+                            .format(DateTime.parse(selectedDate)),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: textPrimary,
+                        ),
+                      ),
+                      const Icon(Icons.calendar_month,
+                          size: 18, color: Color(0xFF42A5F5)),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Content Input
+              Text(
+                "HOMEWORK / CLASSWORK *",
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w900,
+                  color: textSecondary,
+                  letterSpacing: 1.2,
+                ),
+              ),
+              const SizedBox(height: 6),
+              isChecking
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 28),
+                      child: Center(
+                        child: CircularProgressIndicator(
+                            color: Color(0xFF42A5F5)),
+                      ),
+                    )
+                  : Container(
+                      decoration: BoxDecoration(
+                        color: inputBg,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: border),
+                      ),
+                      child: TextField(
+                        controller: _contentCtrl,
+                        maxLines: 4,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: textPrimary,
+                        ),
+                        decoration: InputDecoration(
+                          hintText:
+                              "e.g. Complete Exercise 4.2 in fair notebook...",
+                          hintStyle: TextStyle(
+                              color: textSecondary.withOpacity(0.7),
+                              fontSize: 13),
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.all(14),
+                        ),
+                      ),
+                    ),
+              const SizedBox(height: 20),
+
+              // Action Buttons
+              Row(
+                children: [
+                  if (existingId != null) ...[
+                    IconButton.filledTonal(
+                      onPressed: isSaving ? null : _handleDelete,
+                      style: IconButton.styleFrom(
+                        backgroundColor:
+                            const Color(0xFFF43F5E).withOpacity(0.14),
+                        foregroundColor: const Color(0xFFF43F5E),
+                        padding: const EdgeInsets.all(14),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16)),
+                      ),
+                      icon: const Icon(Icons.delete_outline_rounded),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: (isSaving || isChecking) ? null : _handleSave,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF42A5F5),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16)),
+                      ),
+                      icon: isSaving
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                  color: Colors.white, strokeWidth: 2.5),
+                            )
+                          : const Icon(Icons.send_rounded, size: 17),
+                      label: Text(
+                        isSaving
+                            ? "SAVING..."
+                            : (existingId != null
+                                ? "UPDATE DIARY"
+                                : "PUBLISH DIARY"),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
