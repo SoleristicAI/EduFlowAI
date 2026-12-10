@@ -165,6 +165,7 @@ app.use('/api/academic-calendar', academicCalendarRoutes);
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/leads', leadRoutes);
 app.use('/api/transport', transportRoutes);
+app.use('/api/public', require('./routes/publicLandingRoutes'));
 
 app.get('/', (req, res) => {
   res.send('EduFlowAI API is running...');
