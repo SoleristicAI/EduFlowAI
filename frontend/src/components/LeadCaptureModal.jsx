@@ -92,9 +92,11 @@ export default function LeadCaptureModal({ isOpen, onClose, planType }) {
   useEffect(() => {
     if (isOpen) {
       document.body.style.overflow = "hidden";
+      document.documentElement.style.overflow = "hidden";
     }
     return () => {
-      document.body.style.overflow = "unset";
+      document.body.style.overflow = "";
+      document.documentElement.style.overflow = "";
     };
   }, [isOpen]);
 
@@ -112,13 +114,13 @@ export default function LeadCaptureModal({ isOpen, onClose, planType }) {
     // 🔥 THE MASTER VALIDATION LOCK 🔥
     // ==========================================
     if (planType !== "Enterprise") {
-      if (!formData.role) {
-        setErrorMsg("⚠️ Please select your Role from the dropdown.");
-        return; // Ye form ko aage submit hone se rok dega!
+      if (!formData.role.trim()) {
+        setErrorMsg("⚠️ Please enter or select your Role.");
+        return;
       }
-      if (planType === "General" && !formData.studentCount) {
-        setErrorMsg("⚠️ Please select the Total Students count.");
-        return; // Ye form ko aage submit hone se rok dega!
+      if (planType === "General" && !formData.studentCount.trim()) {
+        setErrorMsg("⚠️ Please enter or select Total Students.");
+        return;
       }
     }
     // ==========================================
@@ -155,7 +157,11 @@ export default function LeadCaptureModal({ isOpen, onClose, planType }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[99999] flex items-center justify-center px-4 py-6 md:p-6">
+    <div
+      data-lenis-prevent
+      onWheel={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[99999] flex items-center justify-center px-4 py-4 md:p-6 overflow-hidden overscroll-none"
+    >
       
       {/* Blurred Backdrop */}
       <motion.div
@@ -196,7 +202,10 @@ export default function LeadCaptureModal({ isOpen, onClose, planType }) {
         </div>
 
         {/* Scrollable Form / Success Area */}
-        <div className="p-6 md:p-8 overflow-y-auto custom-scrollbar bg-white relative min-h-[400px]">
+        <div
+          data-lenis-prevent
+          className="p-6 md:p-8 overflow-y-auto overscroll-contain custom-scrollbar bg-white relative flex-1 min-h-0"
+        >
           <AnimatePresence mode="wait">
             {!showSuccess ? (
               <motion.form 
@@ -265,27 +274,105 @@ export default function LeadCaptureModal({ isOpen, onClose, planType }) {
 
                 {/* CONDITIONAL FIELDS BASED ON PLAN */}
 
-                {/* General, Starter, Professional get standard Role dropdown */}
+                {/* General, Starter, Professional: Quick Chips + Custom Typing */}
                 {planType !== "Enterprise" && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    <div className="space-y-1.5 z-20">
+                    {/* YOUR ROLE */}
+                    <div className="space-y-2">
                       <label className="text-[13px] font-bold text-slate-500 ml-1">Your Role *</label>
-                      <CustomDropdown icon={User} placeholder="Select Role" options={roles} value={formData.role} onChange={(val) => setFormData({...formData, role: val})} />
+                      <div className="relative flex items-center">
+                        <User size={18} className="absolute left-4 text-slate-400" />
+                        <input
+                          type="text"
+                          required
+                          value={formData.role}
+                          onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                          className="w-full pl-11 pr-4 py-3.5 rounded-2xl bg-slate-50/50 border border-blue-100 focus:border-[#4A90E2] focus:bg-white focus:ring-4 focus:ring-blue-50 outline-none transition-all font-medium text-[15px] text-slate-800"
+                          placeholder="Type role or pick below..."
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {roles.map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => setFormData({ ...formData, role: r })}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all ${
+                              formData.role === r
+                                ? "bg-[#4A90E2] text-white border-[#4A90E2]"
+                                : "bg-slate-50 text-slate-600 border-blue-100 hover:border-[#4A90E2]"
+                            }`}
+                          >
+                            {r}
+                          </button>
+                        ))}
+                      </div>
                     </div>
 
-                    {/* Only General asks for Student Count */}
-                    {planType === "General" && (
-                      <div className="space-y-1.5 z-10">
+                    {/* TOTAL STUDENTS (General + Starter dono par ya jahan chahiye) */}
+                    {planType !== "Professional" && (
+                      <div className="space-y-2">
                         <label className="text-[13px] font-bold text-slate-500 ml-1">Total Students *</label>
-                        <CustomDropdown icon={Users} placeholder="Select Size" options={studentCounts} value={formData.studentCount} onChange={(val) => setFormData({...formData, studentCount: val})} />
+                        <div className="relative flex items-center">
+                          <Users size={18} className="absolute left-4 text-slate-400" />
+                          <input
+                            type="text"
+                            required={planType === "General"}
+                            value={formData.studentCount}
+                            onChange={(e) => setFormData({ ...formData, studentCount: e.target.value })}
+                            className="w-full pl-11 pr-4 py-3.5 rounded-2xl bg-slate-50/50 border border-blue-100 focus:border-[#4A90E2] focus:bg-white focus:ring-4 focus:ring-blue-50 outline-none transition-all font-medium text-[15px] text-slate-800"
+                            placeholder="e.g. 650 or pick below..."
+                          />
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {studentCounts.map((cnt) => (
+                            <button
+                              key={cnt}
+                              type="button"
+                              onClick={() => setFormData({ ...formData, studentCount: cnt })}
+                              className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all ${
+                                formData.studentCount === cnt
+                                  ? "bg-[#4A90E2] text-white border-[#4A90E2]"
+                                  : "bg-slate-50 text-slate-600 border-blue-100 hover:border-[#4A90E2]"
+                              }`}
+                            >
+                              {cnt}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     )}
 
-                    {/* Professional asks for Challenge */}
+                    {/* BIGGEST CHALLENGE (Professional) */}
                     {planType === "Professional" && (
-                      <div className="space-y-1.5 z-10">
+                      <div className="space-y-2">
                         <label className="text-[13px] font-bold text-slate-500 ml-1">Biggest Challenge?</label>
-                        <CustomDropdown icon={Target} placeholder="Select Challenge" options={challenges} value={formData.biggestChallenge} onChange={(val) => setFormData({...formData, biggestChallenge: val})} />
+                        <div className="relative flex items-center">
+                          <Target size={18} className="absolute left-4 text-slate-400" />
+                          <input
+                            type="text"
+                            value={formData.biggestChallenge}
+                            onChange={(e) => setFormData({ ...formData, biggestChallenge: e.target.value })}
+                            className="w-full pl-11 pr-4 py-3.5 rounded-2xl bg-slate-50/50 border border-blue-100 focus:border-[#4A90E2] focus:bg-white focus:ring-4 focus:ring-blue-50 outline-none transition-all font-medium text-[15px] text-slate-800"
+                            placeholder="Type challenge or pick below..."
+                          />
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {challenges.map((ch) => (
+                            <button
+                              key={ch}
+                              type="button"
+                              onClick={() => setFormData({ ...formData, biggestChallenge: ch })}
+                              className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all ${
+                                formData.biggestChallenge === ch
+                                  ? "bg-[#4A90E2] text-white border-[#4A90E2]"
+                                  : "bg-slate-50 text-slate-600 border-blue-100 hover:border-[#4A90E2]"
+                              }`}
+                            >
+                              {ch}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>

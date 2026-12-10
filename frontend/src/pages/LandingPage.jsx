@@ -20,6 +20,56 @@ import {
   Database, KeyRound, Layers, Cpu, Bell
 } from "lucide-react";
 
+// 👇 APNE PLAY STORE AUR APP STORE KE ASLI LINKS BAS YAHAN PASTE KAR DENA 👇
+const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=YOUR_PACKAGE_NAME";
+const APP_STORE_URL = "https://apps.apple.com/in/app/eduflowai/idYOUR_APPLE_ID";
+
+function StoreDownloadButtons({ dark = false }) {
+  const btnStyle = dark
+    ? "bg-slate-950/90 hover:bg-slate-900 text-white border-white/25"
+    : "bg-slate-900 hover:bg-slate-800 text-white border-slate-700/80";
+
+  return (
+    <div className="flex flex-wrap justify-center items-center gap-3">
+      {/* Google Play Store Button */}
+      <a
+        href={PLAY_STORE_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`inline-flex items-center gap-3 px-5 py-2.5 rounded-2xl border shadow-lg hover:-translate-y-0.5 active:scale-95 transition-all ${btnStyle}`}
+      >
+        <svg viewBox="0 0 24 24" className="w-6 h-6 shrink-0 text-emerald-400" fill="currentColor">
+          <path d="M3.609 1.814L13.792 12 3.61 22.186a.996.996 0 0 1-.61-.92V2.734a1 1 0 0 1 .609-.92zm10.89 10.893l2.302 2.302-10.937 6.333 8.635-8.635zm3.199-3.198l2.807 1.626a1 1 0 0 1 0 1.73l-2.808 1.626L15.206 12l2.492-2.491zM5.864 2.658L16.8 8.99l-2.302 2.302-8.634-8.634z" />
+        </svg>
+        <div className="text-left leading-tight">
+          <span className="block text-[9px] font-bold uppercase tracking-widest text-slate-300">
+            Get it on
+          </span>
+          <span className="block text-sm font-black tracking-tight">Google Play</span>
+        </div>
+      </a>
+
+      {/* Apple App Store Button */}
+      <a
+        href={APP_STORE_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`inline-flex items-center gap-3 px-5 py-2.5 rounded-2xl border shadow-lg hover:-translate-y-0.5 active:scale-95 transition-all ${btnStyle}`}
+      >
+        <svg viewBox="0 0 24 24" className="w-6 h-6 shrink-0 text-white" fill="currentColor">
+          <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.09-.52 2.72-1.3z" />
+        </svg>
+        <div className="text-left leading-tight">
+          <span className="block text-[9px] font-bold uppercase tracking-widest text-slate-300">
+            Download on the
+          </span>
+          <span className="block text-sm font-black tracking-tight">App Store</span>
+        </div>
+      </a>
+    </div>
+  );
+}
+
 const ALL_MODULES = [
   { title: "Holiday-Aware AI Datesheet", desc: "Auto-skips Sundays & calendar holidays with random/custom gaps and editable A4 PDFs.", cat: "exams", icon: Calendar, tag: "AI Powered" },
   { title: "Admit Card & Fee-Hold Engine", desc: "Auto-hold fee defaulters, ignore specific students, or print 4-per-page horizontal cut strips offline.", cat: "exams", icon: ClipboardCheck, tag: "New" },
@@ -96,6 +146,20 @@ export default function LandingPage() {
   const [scrolled, setScrolled] = useState(false);
 
   const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
+  // Modal khula ho toh peeche ka page bilkul scroll nahi hoga
+  useEffect(() => {
+    if (isLeadModalOpen) {
+      document.body.style.overflow = "hidden";
+      document.documentElement.style.overflow = "hidden";
+    } else {
+      document.body.style.overflow = "";
+      document.documentElement.style.overflow = "";
+    }
+    return () => {
+      document.body.style.overflow = "";
+      document.documentElement.style.overflow = "";
+    };
+  }, [isLeadModalOpen]);
   const [selectedPlanType, setSelectedPlanType] = useState("General");
 
   const [moduleTab, setModuleTab] = useState("all");
@@ -264,11 +328,10 @@ export default function LandingPage() {
         {/* ==================== FLOATING GLASS NAVBAR ==================== */}
         <header className="fixed top-0 left-0 right-0 z-50 px-4 sm:px-6 pt-3 transition-all duration-300">
           <nav
-            className={`max-w-7xl mx-auto rounded-2xl transition-all duration-300 px-4 sm:px-6 py-3 flex justify-between items-center ${
-              scrolled
+            className={`max-w-7xl mx-auto rounded-2xl transition-all duration-300 px-4 sm:px-6 py-3 flex justify-between items-center ${scrolled
                 ? "bg-white/88 backdrop-blur-xl shadow-[0_14px_40px_rgba(15,23,42,0.08)] border border-white/70"
                 : "bg-white/65 backdrop-blur-md border border-white/40"
-            }`}
+              }`}
           >
             <button
               type="button"
@@ -298,11 +361,10 @@ export default function LandingPage() {
                     key={link.id}
                     type="button"
                     onClick={() => scrollToSection(link.id)}
-                    className={`px-3.5 py-2 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all duration-200 ${
-                      isActive
+                    className={`px-3.5 py-2 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all duration-200 ${isActive
                         ? "bg-white text-[#1E6FD9] shadow-sm"
                         : "text-slate-600 hover:text-[#1E6FD9]"
-                    }`}
+                      }`}
                   >
                     {link.label}
                   </button>
@@ -353,9 +415,8 @@ export default function LandingPage() {
                       scrollToSection(link.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full text-left px-4 py-3 rounded-xl text-sm font-black ${
-                      activeSection === link.id ? "bg-blue-50 text-[#1E6FD9]" : "text-slate-700"
-                    }`}
+                    className={`w-full text-left px-4 py-3 rounded-xl text-sm font-black ${activeSection === link.id ? "bg-blue-50 text-[#1E6FD9]" : "text-slate-700"
+                      }`}
                   >
                     {link.label}
                   </button>
@@ -463,6 +524,10 @@ export default function LandingPage() {
               <span className="flex items-center gap-1.5"><CheckCircle2 size={14} className="text-emerald-500" /> Offline 4-Strip Admit Cards</span>
               <span className="flex items-center gap-1.5"><CheckCircle2 size={14} className="text-emerald-500" /> Dedicated Onboarding</span>
             </motion.div>
+
+            <div className="mt-7">
+              <StoreDownloadButtons />
+            </div>
 
             {/* 3D Scroll-Tilting Executive Command Stage */}
             <div className="mt-14 relative max-w-6xl mx-auto" style={{ perspective: "1400px" }}>
@@ -902,11 +967,10 @@ export default function LandingPage() {
                     key={tab.id}
                     type="button"
                     onClick={() => setModuleTab(tab.id)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
-                      moduleTab === tab.id
+                    className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${moduleTab === tab.id
                         ? "bg-white text-[#1E6FD9] shadow-sm"
                         : "text-slate-500 hover:text-slate-800"
-                    }`}
+                      }`}
                   >
                     {tab.label}
                   </button>
@@ -1172,9 +1236,8 @@ export default function LandingPage() {
             {/* 3 Pricing Cards */}
             <div className="grid lg:grid-cols-3 gap-7 items-stretch">
               {/* Starter */}
-              <div className={`rounded-[2rem] border bg-white p-8 flex flex-col justify-between transition-all duration-300 hover:-translate-y-2 hover:shadow-xl ${
-                pricingCalc.recommended === "Starter" ? "border-[#42A5F5] ring-2 ring-[#42A5F5]/25 shadow-xl" : "border-slate-200"
-              }`}>
+              <div className={`rounded-[2rem] border bg-white p-8 flex flex-col justify-between transition-all duration-300 hover:-translate-y-2 hover:shadow-xl ${pricingCalc.recommended === "Starter" ? "border-[#42A5F5] ring-2 ring-[#42A5F5]/25 shadow-xl" : "border-slate-200"
+                }`}>
                 <div>
                   <div className="flex items-center justify-between">
                     <h3 className="text-2xl font-black text-slate-900">Starter</h3>
@@ -1220,11 +1283,10 @@ export default function LandingPage() {
               </div>
 
               {/* Professional */}
-              <div className={`rounded-[2rem] border-2 bg-white p-8 flex flex-col justify-between relative transition-all duration-300 hover:-translate-y-2 ${
-                pricingCalc.recommended === "Professional"
+              <div className={`rounded-[2rem] border-2 bg-white p-8 flex flex-col justify-between relative transition-all duration-300 hover:-translate-y-2 ${pricingCalc.recommended === "Professional"
                   ? "border-[#42A5F5] shadow-[0_25px_70px_rgba(37,99,235,0.22)] lg:-translate-y-2"
                   : "border-[#42A5F5]/60 shadow-xl"
-              }`}>
+                }`}>
                 <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-gradient-to-r from-[#42A5F5] to-[#2563EB] text-white text-[10px] font-black uppercase tracking-widest shadow-md">
                   Most Popular
                 </div>
@@ -1276,9 +1338,8 @@ export default function LandingPage() {
               </div>
 
               {/* Enterprise */}
-              <div className={`rounded-[2rem] border bg-white p-8 flex flex-col justify-between transition-all duration-300 hover:-translate-y-2 hover:shadow-xl ${
-                pricingCalc.recommended === "Enterprise" ? "border-[#42A5F5] ring-2 ring-[#42A5F5]/25 shadow-xl" : "border-slate-200"
-              }`}>
+              <div className={`rounded-[2rem] border bg-white p-8 flex flex-col justify-between transition-all duration-300 hover:-translate-y-2 hover:shadow-xl ${pricingCalc.recommended === "Enterprise" ? "border-[#42A5F5] ring-2 ring-[#42A5F5]/25 shadow-xl" : "border-slate-200"
+                }`}>
                 <div>
                   <div className="flex items-center justify-between">
                     <h3 className="text-2xl font-black text-slate-900">Enterprise</h3>
@@ -1346,11 +1407,10 @@ export default function LandingPage() {
                 return (
                   <div
                     key={i}
-                    className={`rounded-3xl border bg-white transition-all duration-300 overflow-hidden ${
-                      isOpen
+                    className={`rounded-3xl border bg-white transition-all duration-300 overflow-hidden ${isOpen
                         ? "border-[#42A5F5] shadow-[0_14px_38px_rgba(66,165,245,0.14)]"
                         : "border-slate-200/80 hover:border-[#42A5F5]/50"
-                    }`}
+                      }`}
                   >
                     <button
                       type="button"
@@ -1360,9 +1420,8 @@ export default function LandingPage() {
                       <span>{item.q}</span>
                       <ChevronDown
                         size={20}
-                        className={`shrink-0 transition-transform duration-300 ${
-                          isOpen ? "rotate-180 text-[#42A5F5]" : "text-slate-400"
-                        }`}
+                        className={`shrink-0 transition-transform duration-300 ${isOpen ? "rotate-180 text-[#42A5F5]" : "text-slate-400"
+                          }`}
                       />
                     </button>
                     <AnimatePresence initial={false}>
@@ -1428,6 +1487,11 @@ export default function LandingPage() {
                 >
                   Existing School Login
                 </button>
+
+                <div className="mt-6">
+                  <StoreDownloadButtons dark />
+                </div>
+
               </div>
               <p className="mt-5 text-xs font-bold text-blue-100/90">
                 ✓ Free data migration support &nbsp; • &nbsp; ✓ Live staff training included &nbsp; • &nbsp; ✓ Zero hidden charges
