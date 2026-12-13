@@ -4,7 +4,7 @@ import {
     ClipboardList, Database, UserCheck, Calendar, ClipboardCheck,
     MessageSquare, Zap, Bus, Search, Bell, Plus, School,
     LayoutDashboard, CheckCircle, User, Settings, LogOut,
-    BookOpen, X, Edit3, Trophy, Menu, Percent, Wallet, Receipt, Moon, Sun, GraduationCap
+    BookOpen, X, Edit3, Trophy, Menu, Percent, Wallet, Receipt, Moon, Sun, GraduationCap, ShieldCheck
 } from 'lucide-react';
 import { getAdminDarkMode, setAdminDarkMode, applyAdminThemeToDom } from '../utils/adminTheme';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -160,6 +160,7 @@ const AdminShell = ({ onSupportClick, children }) => {
             category: 'Finance & Fees',
             items: [
                 { id: 'admin-fees', title: 'Fees Details', route: '/admin/fees', icon: <Wallet size={18} /> },
+                { id: 'admin-gateway', title: 'Payment Gateway', route: '/admin/gateway', icon: <ShieldCheck size={18} /> },
                 { id: 'admin-concessions', title: 'Discounts & Scholarships', route: '/admin/concessions', icon: <Percent size={18} /> },
                 { id: 'admin-extra-charges', title: 'Extra Charges & Fines', route: '/admin/extra-charges', icon: <Receipt size={18} /> },
                 { id: 'admin-alumni-dues', title: 'Alumni Dues & TC', route: '/admin/alumni-dues', icon: <GraduationCap size={18} /> },

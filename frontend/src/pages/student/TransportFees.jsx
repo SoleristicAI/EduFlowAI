@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { CreditCard, Calendar, Clock, CheckCircle, AlertCircle, MapPin, Bus, ArrowLeft, Download, X, Zap, ChevronRight, History, ChevronDown } from 'lucide-react';
 import API from '../../api';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -11,6 +11,10 @@ const TransportFees = () => {
     const [summary, setSummary] = useState(null);
     const [showPendingModal, setShowPendingModal] = useState(false);
     const navigate = useNavigate();
+    const location = useLocation();
+    const urlParams = new URLSearchParams(location.search);
+    const paymentStatus = urlParams.get('payment');
+    const paidFeeId = urlParams.get('feeId');
 
     const [activeSession, setActiveSession] = useState(null);
     const [availableSessions, setAvailableSessions] = useState([]);
@@ -174,6 +178,27 @@ const TransportFees = () => {
             </div>
 
             <div className="px-5 -mt-16 relative z-20 space-y-6">
+
+                {paymentStatus === 'success' && paidFeeId && (
+                    <div className="bg-emerald-500 text-white p-6 rounded-[2.5rem] shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="flex items-center gap-3">
+                            <CheckCircle size={32} className="shrink-0" />
+                            <div>
+                                <p className="text-lg font-black">Transport Payment Auto-Verified! ✅</p>
+                                <p className="text-xs font-bold text-emerald-100 not-italic">
+                                    Your transport ledger has been updated instantly via Eazypay.
+                                </p>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => downloadReceipt(paidFeeId)}
+                            className="px-5 py-3 rounded-2xl bg-white text-emerald-600 font-black text-xs uppercase tracking-wider shadow-md flex items-center gap-2 self-start sm:self-auto not-italic"
+                        >
+                            <Download size={15} /> Download Slip
+                        </button>
+                    </div>
+                )}
 
                 {/* 🔥 ACTIVE TRANSPORT CONCESSION / SCHOLARSHIP BANNER 🔥 */}
                 {summary?.concessionInfo && (

@@ -260,7 +260,7 @@ router.get('/audit/pending-verifications', protect, financeOnly, async (req, res
     }
 });
 // --- DAY 182: VERIFY PAYMENT SIGNAL ---
-router.post('/audit/verify-payment', protect, financeOnly, async (req, res) => {
+router.post('/audit/verify-payment', protect, financeOrAdmin, async (req, res) => {
     try {
         const { feeId } = req.body;
         const feeRecord = await Fee.findById(feeId);
@@ -278,7 +278,7 @@ router.post('/audit/verify-payment', protect, financeOnly, async (req, res) => {
 });
 
 // --- DAY 131: REJECT ONLINE SIGNAL ---
-router.post('/audit/reject-payment', protect, financeOnly, async (req, res) => {
+router.post('/audit/reject-payment', protect, financeOrAdmin, async (req, res) => {
     try {
         const { feeId } = req.body;
         // Status Rejected karo - Ye entry database mein rahegi par balance calculation se bahar ho jayegi
@@ -544,7 +544,7 @@ router.get('/student-summary', protect, async (req, res) => {
         let remainingExtra = Math.max(0, extraChargesTotal - surplusAfterMonthly);
         let finalAdvance = Math.max(0, surplusAfterMonthly - extraChargesTotal);
 
-        const pendingPayment = await Fee.findOne({ student: studentId, status: 'Pending', ...sessionFilter }).sort({ createdAt: -1 });
+        const pendingPayment = await Fee.findOne({ student: studentId, status: 'Pending', feeType: { $ne: 'Transport' }, gateway: { $ne: 'Eazypay' }, ...sessionFilter }).sort({ createdAt: -1 });
 
         const groupedHistory = verifiedPayments.reduce((acc, pay) => {
             const key = `${pay.month} ${pay.year}`;
@@ -1803,7 +1803,7 @@ router.get('/transport-summary', protect, async (req, res) => {
             remainingMonthly = Math.max(0, carryForwardDues - totalPaidCurrentSession); // Agar koi purana udhaar bacha hai toh hi dikhao
         }
 
-        const pendingPayment = await Fee.findOne({ student: studentId, status: 'Pending', feeType: 'Transport', ...sessionFilter }).sort({ createdAt: -1 });
+        const pendingPayment = await Fee.findOne({ student: studentId, status: 'Pending', gateway: { $ne: 'Eazypay' }, feeType: 'Transport', ...sessionFilter }).sort({ createdAt: -1 });
 
         const groupedHistory = verifiedPayments.reduce((acc, pay) => {
             const key = `${pay.month} ${pay.year}`;

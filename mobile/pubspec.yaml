@@ -40,11 +40,12 @@ dependencies:
   qr_flutter: ^4.1.0
   image_picker: ^1.2.3
   visibility_detector: ^0.4.0+2
-  url_launcher: ^6.3.2
+  url_launcher: ^6.3.3
   file_selector: ^1.1.0
   http_parser: ^4.1.2
   confetti: ^0.8.0
   change_app_package_name: ^1.5.0
+  webview_flutter: ^4.14.1
 
 dev_dependencies:
   flutter_test:

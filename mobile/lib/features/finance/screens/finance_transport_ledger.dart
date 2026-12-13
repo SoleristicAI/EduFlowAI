@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../shared/widgets/custom_loader.dart';
@@ -23,6 +24,9 @@ class _FinanceTransportLedgerState
   String? activeSession;
   List<String> availableSessions = [];
   bool _isDropdownOpen = false;
+  String modeFilter = 'ALL';
+
+  final NumberFormat _inr = NumberFormat('#,##,##0');
 
   @override
   void initState() {
@@ -31,24 +35,30 @@ class _FinanceTransportLedgerState
   }
 
   Future<void> _fetchAudit({bool hideLoader = false, String? session}) async {
-    if (!hideLoader) setState(() => isInitialLoading = true);
+    if (!hideLoader && mounted) setState(() => isInitialLoading = true);
 
     try {
       if (activeSession == null) {
         final sessionRes =
             await ApiClient.dio.get('/users/general/session-info');
         activeSession = sessionRes.data['activeSession'];
-        availableSessions =
-            List<String>.from(sessionRes.data['allAvailableSessions'] ?? []);
+        availableSessions = List<String>.from(
+            sessionRes.data['allAvailableSessions'] ?? [activeSession]);
       }
 
-      final query = session ?? activeSession;
-      final res = await ApiClient.dio
-          .get('/fees/audit-transport/${widget.studentId}?session=$query');
+      final query = session ?? activeSession ?? '';
+      final res = await ApiClient.dio.get(
+        '/fees/audit-transport/${widget.studentId}?session=${Uri.encodeComponent(query)}',
+      );
 
-      if (mounted) setState(() => audit = res.data);
-    } catch (e) {
-      _showToast("Transport ledger decryption error ❌", isError: true);
+      if (mounted) {
+        setState(() {
+          audit = Map<String, dynamic>.from(res.data ?? {});
+          modeFilter = 'ALL';
+        });
+      }
+    } catch (_) {
+      _showToast("Transport ledger load error ❌", isError: true);
     } finally {
       if (mounted) setState(() => isInitialLoading = false);
     }
@@ -59,26 +69,28 @@ class _FinanceTransportLedgerState
   }
 
   void _showToast(String message, {bool isError = false}) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
             Icon(isError ? Icons.error : Icons.check_circle,
-                color: Colors.white, size: 20),
+                color: Colors.white, size: 18),
             const SizedBox(width: 10),
             Expanded(
-                child: Text(message,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontStyle: FontStyle.italic,
-                        fontSize: 12))),
+              child: Text(message,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontStyle: FontStyle.italic,
+                      fontSize: 12)),
+            ),
           ],
         ),
         backgroundColor:
             isError ? const Color(0xFFF43F5E) : const Color(0xFF10B981),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        margin: const EdgeInsets.all(20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        margin: const EdgeInsets.all(16),
         duration: const Duration(seconds: 3),
       ),
     );
@@ -91,7 +103,7 @@ class _FinanceTransportLedgerState
 
     return PopupMenuButton<String>(
       initialValue: activeSession,
-      color: isDarkMode ? const Color(0xFF1E3A8A) : const Color(0xFF42A5F5),
+      color: isDarkMode ? const Color(0xFF92400E) : const Color(0xFFF59E0B),
       elevation: 8,
       onOpened: () => setState(() => _isDropdownOpen = true),
       onCanceled: () => setState(() => _isDropdownOpen = false),
@@ -102,46 +114,46 @@ class _FinanceTransportLedgerState
         });
         _fetchAudit(session: newValue);
       },
-      itemBuilder: (BuildContext context) {
-        return availableSessions.map((String session) {
-          return PopupMenuItem<String>(
-            value: session,
-            child: Text(session,
-                style: TextStyle(
-                  fontWeight: FontWeight.w900,
-                  fontStyle: FontStyle.italic,
-                  color:
-                      activeSession == session ? Colors.white : Colors.white70,
-                )),
-          );
-        }).toList();
-      },
-      offset: const Offset(0, 50),
+      itemBuilder: (_) => availableSessions
+          .map((session) => PopupMenuItem<String>(
+                value: session,
+                child: Text(
+                  session,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontStyle: FontStyle.italic,
+                    color: activeSession == session
+                        ? Colors.white
+                        : Colors.white70,
+                  ),
+                ),
+              ))
+          .toList(),
+      offset: const Offset(0, 45),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.2),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.history, color: Colors.white, size: 16),
-            const SizedBox(width: 8),
+            const Icon(Icons.history, color: Colors.white, size: 13),
+            const SizedBox(width: 6),
             Text(activeSession!,
                 style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w900,
-                    fontSize: 12,
-                    letterSpacing: 1.5)),
-            const SizedBox(width: 4),
+                    fontSize: 11,
+                    letterSpacing: 1)),
             AnimatedRotation(
               turns: _isDropdownOpen ? 0.5 : 0.0,
-              duration: const Duration(milliseconds: 300),
+              duration: const Duration(milliseconds: 250),
               child: const Icon(Icons.arrow_drop_down,
-                  color: Colors.white, size: 20),
+                  color: Colors.white, size: 18),
             ),
           ],
         ),
@@ -153,48 +165,76 @@ class _FinanceTransportLedgerState
   Widget build(BuildContext context) {
     if (isInitialLoading) return const CustomLoader();
     if (audit == null) {
-      return const Scaffold(
-          body: Center(child: Text("Transport Ledger not found.")));
+      return Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text("Transport Ledger not found."),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                  onPressed: () => context.pop(), child: const Text("Go Back")),
+            ],
+          ),
+        ),
+      );
     }
 
-    final themeMode = ref.watch(themeProvider);
-    final bool isDarkMode = themeMode == ThemeMode.dark;
-
-    final Color bgColor =
-        isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-    final Color cardColor = isDarkMode ? const Color(0xFF1E293B) : Colors.white;
-    final Color cardBorder =
+    final isDarkMode = ref.watch(themeProvider) == ThemeMode.dark;
+    final bgColor =
+        isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9);
+    final cardColor = isDarkMode ? const Color(0xFF1E293B) : Colors.white;
+    final cardBorder =
         isDarkMode ? const Color(0xFF334155) : const Color(0xFFDDE3EA);
-    final Color textColorPrimary =
+    final textPrimary =
         isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
-    final Color textColorSecondary =
+    final textSecondary =
         isDarkMode ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final inputBg =
+        isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
 
-    final num grandTotal = audit?['grandTotal'] ?? 0;
-    final num advanceBalance = audit?['advanceBalance'] ?? 0;
+    final student = audit?['student'] ?? {};
+    final num grandTotal = (audit?['grandTotal'] ?? 0) as num;
+    final num advanceBalance = (audit?['advanceBalance'] ?? 0) as num;
     final bool isFeesDone = grandTotal <= 0;
-    final String statusText = isFeesDone ? "Clear" : "Dues Pending";
 
-    final String routeName = audit?['routeName'] ?? 'Not Assigned';
-    final String stopName = audit?['stopName'] ?? 'Not Assigned';
-
-    final num monthlyRate = audit?['monthlyRate'] ?? 0;
-    final num baseMonthlyRate = audit?['baseMonthlyRate'] ?? monthlyRate;
-    final Map<String, dynamic>? concessionInfo = audit?['concessionInfo'] != null
-        ? Map<String, dynamic>.from(audit!['concessionInfo'])
-        : null;
+    final String routeName = (audit?['routeName'] ?? 'Not Assigned').toString();
+    final String stopName = (audit?['stopName'] ?? 'N/A').toString();
+    final num monthlyRate = (audit?['monthlyRate'] ?? 0) as num;
+    final num baseMonthlyRate = (audit?['baseMonthlyRate'] ?? monthlyRate) as num;
+    final Map<String, dynamic>? concessionInfo =
+        audit?['concessionInfo'] != null
+            ? Map<String, dynamic>.from(audit!['concessionInfo'])
+            : null;
 
     final Map<String, dynamic> historyMap =
         Map<String, dynamic>.from(audit?['paymentHistory'] ?? {});
 
-    final student = audit?['student'] ?? {};
+    num totalSessionPaid = 0;
+    int totalTxnCount = 0;
+    final Set<String> modeSet = {};
+    historyMap.forEach((_, recs) {
+      for (final r in (recs as List)) {
+        totalSessionPaid += (r['amount'] ?? 0) as num;
+        totalTxnCount += 1;
+        if ((r['mode'] ?? '').toString().isNotEmpty) {
+          modeSet.add(r['mode'].toString());
+        }
+      }
+    });
+    final availableModes = ['ALL', ...modeSet];
 
-    final Color statusBg = isFeesDone
-        ? (isDarkMode ? const Color(0xFF064E3B) : const Color(0xFFECFDF5))
-        : (isDarkMode ? const Color(0xFF4C0519) : const Color(0xFFFFF1F2));
-    final Color statusBorder = isFeesDone
-        ? (isDarkMode ? const Color(0xFF047857) : const Color(0xFFD1FAE5))
-        : (isDarkMode ? const Color(0xFF881337) : const Color(0xFFFFE4E6));
+    final filteredHistoryEntries = historyMap.entries
+        .map((e) {
+          final recs = List<dynamic>.from(e.value ?? []).where((r) {
+            if (modeFilter == 'ALL') return true;
+            return (r['mode'] ?? '').toString().toLowerCase() ==
+                modeFilter.toLowerCase();
+          }).toList();
+          return MapEntry(e.key, recs);
+        })
+        .where((e) => e.value.isNotEmpty)
+        .toList();
 
     return PopScope(
       canPop: false,
@@ -206,647 +246,686 @@ class _FinanceTransportLedgerState
           context.go('/finance/dashboard');
         }
       },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 500),
-        color: bgColor,
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          body: RefreshIndicator(
-            color: const Color(0xFF42A5F5),
-            backgroundColor: cardColor,
-            onRefresh: _handleRefresh,
-            child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(
-                  parent: ClampingScrollPhysics()),
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // --- HEADER WITH AMBER/YELLOW ACCENT (TRANSPORT THEME) ---
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.only(
-                            top: 60, bottom: 80, left: 24, right: 24),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF42A5F5),
-                          gradient: LinearGradient(
-                            colors: isDarkMode
-                                ? [
-                                    const Color(0xFF1E3A8A),
-                                    const Color(0xFF3B82F6)
-                                  ]
-                                : [
-                                    const Color(0xFF64B5F6),
-                                    const Color(0xFF42A5F5)
-                                  ],
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                          ),
-                          borderRadius: const BorderRadius.vertical(
-                              bottom: Radius.circular(55)),
-                          boxShadow: const [
-                            BoxShadow(
-                                color: Colors.black12,
-                                blurRadius: 15,
-                                offset: Offset(0, 10))
-                          ],
+      child: Scaffold(
+        backgroundColor: bgColor,
+        body: RefreshIndicator(
+          color: const Color(0xFFF59E0B),
+          backgroundColor: cardColor,
+          onRefresh: _handleRefresh,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+                parent: ClampingScrollPhysics()),
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // --- CURVED AMBER TRANSPORT HEADER ---
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.only(
+                          top: 56, bottom: 76, left: 20, right: 20),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: isDarkMode
+                              ? [
+                                  const Color(0xFF92400E),
+                                  const Color(0xFFD97706)
+                                ]
+                              : [
+                                  const Color(0xFFF59E0B),
+                                  const Color(0xFFEA580C)
+                                ],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        borderRadius: const BorderRadius.vertical(
+                            bottom: Radius.circular(48)),
+                        boxShadow: const [
+                          BoxShadow(
+                              color: Colors.black12,
+                              blurRadius: 14,
+                              offset: Offset(0, 8))
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          GestureDetector(
+                            onTap: () {
+                              if (context.canPop()) {
+                                context.pop();
+                              } else {
+                                context.go('/finance/dashboard');
+                              }
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(15),
+                                border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.3)),
+                              ),
+                              child: const Icon(Icons.arrow_back,
+                                  color: Colors.white, size: 22),
+                            ),
+                          ),
+                          Expanded(
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 10),
+                              child: Column(
+                                children: [
+                                  Text(
+                                    (student['name'] ?? 'Transport Ledger')
+                                        .toString(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 21,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white,
+                                      fontStyle: FontStyle.italic,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    "BUS LEDGER • CLASS ${student['grade'] ?? 'N/A'}"
+                                        .toUpperCase(),
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white.withValues(alpha: 0.9),
+                                      letterSpacing: 1.2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _buildSessionDropdown(isDarkMode),
+                                ],
+                              ),
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: _handleRefresh,
+                            child: Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(15),
+                                border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.3)),
+                              ),
+                              child: const Icon(Icons.refresh_rounded,
+                                  color: Colors.white, size: 22),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ).animate().slideY(begin: -0.15, duration: 400.ms),
+
+                    // --- BODY ---
+                    Transform.translate(
+                      offset: const Offset(0, -38),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            GestureDetector(
-                              onTap: () {
-                                if (context.canPop())
-                                  context.pop();
-                                else
-                                  context.go('/finance/dashboard');
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withOpacity(0.2),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                      color: Colors.white.withOpacity(0.3)),
-                                ),
-                                child: const Icon(Icons.arrow_back,
-                                    color: Colors.white, size: 24),
-                              ),
-                            ),
-                            Column(
-                              children: [
-                                const Text("Transport Ledger",
-                                    style: TextStyle(
-                                        fontSize: 26,
-                                        fontWeight: FontWeight.w900,
-                                        color: Colors.white,
-                                        fontStyle: FontStyle.italic,
-                                        letterSpacing: -1)),
-                                const SizedBox(height: 8),
-                                _buildSessionDropdown(isDarkMode),
-                              ],
-                            ),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.2),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                    color: Colors.white.withOpacity(0.3)),
-                              ),
-                              child: const Icon(Icons.directions_bus,
-                                  color: Colors.white, size: 24),
-                            ),
-                          ],
-                        ),
-                      ).animate().slideY(begin: -0.2, duration: 500.ms),
-
-                      // --- BODY CONTENT OVERLAPPING HEADER ---
-                      Transform.translate(
-                        offset: const Offset(0, -40),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // 1. TOP STATUS BAR
+                            if (audit?['isActiveSession'] == false) ...[
                               Container(
                                 width: double.infinity,
-                                padding: const EdgeInsets.all(24),
+                                padding: const EdgeInsets.all(13),
+                                margin: const EdgeInsets.only(bottom: 12),
                                 decoration: BoxDecoration(
-                                    color: statusBg,
-                                    borderRadius: BorderRadius.circular(35),
-                                    border: Border.all(color: statusBorder),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                          color: Colors.black12,
-                                          blurRadius: 10,
-                                          offset: Offset(0, 4))
-                                    ]),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                  student['name']
-                                                          ?.toString()
-                                                          .toUpperCase() ??
-                                                      'UNKNOWN',
-                                                  style: TextStyle(
-                                                      fontSize: 18,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: textColorPrimary,
-                                                      fontStyle:
-                                                          FontStyle.italic,
-                                                      letterSpacing: -0.5)),
-                                              const SizedBox(height: 6),
-                                              Text(
-                                                  "ADM NO: ${student['admissionNo'] ?? 'N/A'} • CLASS: ${student['grade'] ?? 'N/A'}",
-                                                  style: TextStyle(
-                                                      fontSize: 9,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: textColorSecondary,
-                                                      letterSpacing: 1.5)),
-                                            ],
-                                          ),
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 12, vertical: 8),
-                                          decoration: BoxDecoration(
-                                              color: isFeesDone
-                                                  ? const Color(0xFF10B981)
-                                                  : const Color(0xFFF43F5E),
-                                              borderRadius:
-                                                  BorderRadius.circular(20)),
-                                          child: Row(
-                                            children: [
-                                              Icon(
-                                                  isFeesDone
-                                                      ? Icons.check_circle
-                                                      : Icons
-                                                          .warning_amber_rounded,
-                                                  color: Colors.white,
-                                                  size: 12),
-                                              const SizedBox(width: 4),
-                                              Text(statusText,
-                                                  style: const TextStyle(
-                                                      fontSize: 8,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: Colors.white,
-                                                      letterSpacing: 1)),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 16),
+                                  color: Colors.amber.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                      color:
+                                          Colors.amber.withValues(alpha: 0.5)),
+                                ),
+                                child: Text(
+                                  "Archived transport session ${audit?['targetSession'] ?? ''} (Read-Only)",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: isDarkMode
+                                        ? Colors.amberAccent
+                                        : Colors.amber.shade900,
+                                  ),
+                                ),
+                              ),
+                            ],
+
+                            // 1. 4-CARD TRANSPORT KPI STRIP (2x2)
+                            GridView.count(
+                              crossAxisCount: 2,
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              crossAxisSpacing: 10,
+                              mainAxisSpacing: 10,
+                              childAspectRatio: 1.55,
+                              children: [
+                                _kpiCard(
+                                  isFeesDone
+                                      ? (advanceBalance > 0
+                                          ? "CLEAR • ADVANCE"
+                                          : "BUS STATUS")
+                                      : "PENDING BUS DUES",
+                                  isFeesDone
+                                      ? (advanceBalance > 0
+                                          ? "+₹${_inr.format(advanceBalance)}"
+                                          : "₹0")
+                                      : "₹${_inr.format(grandTotal)}",
+                                  isFeesDone
+                                      ? "Transport Clear ✅"
+                                      : "Dues Pending",
+                                  isFeesDone
+                                      ? const Color(0xFF10B981)
+                                      : const Color(0xFFF43F5E),
+                                  cardColor,
+                                  cardBorder,
+                                  textSecondary,
+                                  highlightSolid: isFeesDone,
+                                ),
+                                _kpiCard(
+                                  "MONTHLY TARIFF",
+                                  "₹${_inr.format(monthlyRate)}/mo",
+                                  concessionInfo != null
+                                      ? "Std: ₹${_inr.format(baseMonthlyRate)}/mo"
+                                      : "Includes exempt rules",
+                                  Colors.amber.shade700,
+                                  cardColor,
+                                  cardBorder,
+                                  textSecondary,
+                                ),
+                                _kpiCard(
+                                  "ASSIGNED ROUTE",
+                                  routeName,
+                                  "Stop: $stopName",
+                                  textPrimary,
+                                  cardColor,
+                                  cardBorder,
+                                  textSecondary,
+                                ),
+                                _kpiCard(
+                                  "COLLECTED",
+                                  "₹${_inr.format(totalSessionPaid)}",
+                                  "$totalTxnCount Bus Receipt(s)",
+                                  const Color(0xFF10B981),
+                                  cardColor,
+                                  cardBorder,
+                                  textSecondary,
+                                ),
+                              ],
+                            ),
+
+                            const SizedBox(height: 14),
+
+                            // 2. BUS PASS PROFILE + CONCESSION BADGE
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: cardColor,
+                                borderRadius: BorderRadius.circular(24),
+                                border: Border.all(color: cardBorder),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                          child: _profileCell(
+                                              "ENROLLMENT NO",
+                                              (student['enrollmentNo'] ?? 'N/A')
+                                                  .toString(),
+                                              textPrimary,
+                                              textSecondary)),
+                                      Expanded(
+                                          child: _profileCell(
+                                              "CONTACT",
+                                              (student['phone'] ?? 'N/A')
+                                                  .toString(),
+                                              textPrimary,
+                                              textSecondary)),
+                                    ],
+                                  ),
+                                  if (concessionInfo != null) ...[
+                                    const SizedBox(height: 12),
                                     Container(
-                                      padding: const EdgeInsets.all(12),
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.all(11),
                                       decoration: BoxDecoration(
-                                        color: Colors.white.withValues(
-                                            alpha: isDarkMode ? 0.05 : 0.6),
-                                        borderRadius: BorderRadius.circular(20),
-                                        border: Border.all(color: cardBorder),
+                                        color: const Color(0xFF10B981)
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                            color: const Color(0xFF10B981)
+                                                .withValues(alpha: 0.4)),
                                       ),
                                       child: Row(
                                         children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(10),
-                                            decoration: BoxDecoration(
-                                                color: const Color(0xFF42A5F5),
-                                                borderRadius:
-                                                    BorderRadius.circular(14)),
-                                            child: const Icon(
-                                                Icons.directions_bus,
-                                                color: Colors.white,
-                                                size: 18),
-                                          ),
-                                          const SizedBox(width: 12),
+                                          const Icon(Icons.verified_rounded,
+                                              color: Color(0xFF10B981),
+                                              size: 16),
+                                          const SizedBox(width: 8),
                                           Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text("ASSIGNED ROUTE",
-                                                    style: TextStyle(
-                                                        fontSize: 8,
-                                                        fontWeight:
-                                                            FontWeight.w900,
-                                                        color:
-                                                            textColorSecondary,
-                                                        letterSpacing: 1)),
-                                                const SizedBox(height: 2),
-                                                Text("$routeName • $stopName",
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                        fontSize: 12,
-                                                        fontWeight:
-                                                            FontWeight.w900,
-                                                        color:
-                                                            textColorPrimary)),
-                                              ],
+                                            child: Text(
+                                              "${concessionInfo['category']} Active: ₹${_inr.format(baseMonthlyRate)} → ₹${_inr.format(monthlyRate)}/mo",
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w900,
+                                                color: isDarkMode
+                                                    ? const Color(0xFF6EE7B7)
+                                                    : const Color(0xFF047857),
+                                              ),
                                             ),
                                           ),
                                         ],
                                       ),
                                     ),
-                                    // 🔥 ACTIVE TRANSPORT CONCESSION BADGE 🔥
-                                    if (concessionInfo != null) ...[
-                                      const SizedBox(height: 12),
-                                      GestureDetector(
-                                        onTap: () async {
-                                          await context.push('/finance/concessions?studentId=${widget.studentId}');
-                                          if (mounted) {
-                                            _fetchAudit(hideLoader: true, session: activeSession);
-                                          }
-                                        },
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF10B981),
-                                            borderRadius: BorderRadius.circular(18),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(Icons.verified_rounded, color: Colors.white, size: 15),
-                                              const SizedBox(width: 8),
-                                              Flexible(
-                                                child: Text(
-                                                  "${(concessionInfo['category'] ?? 'Discount').toString().toUpperCase()}: ₹${NumberFormat('#,##0').format(baseMonthlyRate)} → ₹${NumberFormat('#,##0').format(monthlyRate)}/mo",
-                                                  style: const TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: Colors.white,
-                                                    letterSpacing: 0.5,
-                                                  ),
+                                  ],
+                                ],
+                              ),
+                            ),
+
+                            const SizedBox(height: 14),
+
+                            // 3. QUICK ACTIONS
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _actionBtn(
+                                    "Collect Bus",
+                                    Icons.add_circle_outline_rounded,
+                                    Colors.amber.shade700,
+                                    true,
+                                    cardColor,
+                                    cardBorder,
+                                    textPrimary,
+                                    () async {
+                                      await context
+                                          .push('/finance/add-payment');
+                                      if (mounted) _handleRefresh();
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _actionBtn(
+                                    "Bus Discount",
+                                    Icons.percent_rounded,
+                                    const Color(0xFF10B981),
+                                    false,
+                                    cardColor,
+                                    cardBorder,
+                                    textPrimary,
+                                    () async {
+                                      await context.push(
+                                          '/finance/concessions?studentId=${widget.studentId}');
+                                      if (mounted) _handleRefresh();
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _actionBtn(
+                                    "Academic",
+                                    Icons.menu_book_rounded,
+                                    const Color(0xFF42A5F5),
+                                    false,
+                                    cardColor,
+                                    cardBorder,
+                                    textPrimary,
+                                    () => context.push(
+                                        '/finance/student-ledger/${widget.studentId}'),
+                                  ),
+                                ),
+                              ],
+                            ),
+
+                            const SizedBox(height: 16),
+
+                            // 4. VERIFIED TRANSPORT STATEMENT + MODE FILTER + 1-TAP SLIP
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(18),
+                              decoration: BoxDecoration(
+                                color: cardColor,
+                                borderRadius: BorderRadius.circular(28),
+                                border: Border.all(color: cardBorder),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text("VERIFIED TRANSPORT STATEMENT",
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w900,
+                                          color: textPrimary,
+                                          letterSpacing: 1.2)),
+                                  if (availableModes.length > 2) ...[
+                                    const SizedBox(height: 10),
+                                    SingleChildScrollView(
+                                      scrollDirection: Axis.horizontal,
+                                      child: Row(
+                                        children: availableModes.map((m) {
+                                          final active = modeFilter == m;
+                                          return GestureDetector(
+                                            onTap: () =>
+                                                setState(() => modeFilter = m),
+                                            child: Container(
+                                              margin: const EdgeInsets.only(
+                                                  right: 6),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 11,
+                                                      vertical: 6),
+                                              decoration: BoxDecoration(
+                                                color: active
+                                                    ? Colors.amber.shade700
+                                                    : inputBg,
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                border: Border.all(
+                                                  color: active
+                                                      ? Colors.amber.shade700
+                                                      : cardBorder,
                                                 ),
                                               ),
-                                            ],
-                                          ),
+                                              child: Text(
+                                                m.toUpperCase(),
+                                                style: TextStyle(
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: active
+                                                        ? Colors.white
+                                                        : textSecondary),
+                                              ),
+                                            ),
+                                          );
+                                        }).toList(),
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 14),
+                                  if (filteredHistoryEntries.isEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 28),
+                                      child: Center(
+                                        child: Text(
+                                          "No transport payments logged yet",
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800,
+                                              color: textSecondary),
                                         ),
                                       ),
-                                    ],
-                                  ],
-                                ),
-                              ).animate().fadeIn().slideY(begin: 0.1),
+                                    )
+                                  else
+                                    ...filteredHistoryEntries.map((entry) {
+                                      final monthYear = entry.key;
+                                      final records = entry.value;
+                                      final num mSubtotal = records.fold<num>(
+                                          0,
+                                          (sum, r) =>
+                                              sum + ((r['amount'] ?? 0) as num));
 
-                              const SizedBox(height: 20),
-
-                              // 2. LEDGER STATUS SECTION (Pending Dues / Surplus)
-                              Container(
-                                padding: const EdgeInsets.all(24),
-                                decoration: BoxDecoration(
-                                    color: cardColor,
-                                    borderRadius: BorderRadius.circular(35),
-                                    border: Border.all(color: cardBorder),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                          color: Colors.black12,
-                                          blurRadius: 10,
-                                          offset: Offset(0, 4))
-                                    ]),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text("PENDING TRANSPORT DUES",
-                                                style: TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: textColorSecondary,
-                                                    letterSpacing: 2,
-                                                    fontStyle:
-                                                        FontStyle.italic)),
-                                            const SizedBox(height: 8),
-                                            Text(
-                                                "₹${NumberFormat('#,##,###').format(grandTotal)}",
-                                                style: TextStyle(
-                                                    fontSize: 32,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: grandTotal > 0
-                                                        ? const Color(
-                                                            0xFFF43F5E)
-                                                        : const Color(
-                                                            0xFF10B981),
-                                                    letterSpacing: -1,
-                                                    fontStyle:
-                                                        FontStyle.italic)),
-                                          ],
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.all(16),
-                                          decoration: BoxDecoration(
-                                              color: grandTotal > 0
-                                                  ? (isDarkMode
-                                                      ? const Color(0xFF4C0519)
-                                                      : const Color(0xFFFFF1F2))
-                                                  : (isDarkMode
-                                                      ? const Color(0xFF064E3B)
-                                                      : const Color(
-                                                          0xFFECFDF5)),
-                                              borderRadius:
-                                                  BorderRadius.circular(20)),
-                                          child: Icon(Icons.calendar_today,
-                                              size: 24,
-                                              color: grandTotal > 0
-                                                  ? const Color(0xFFF43F5E)
-                                                  : const Color(0xFF10B981)),
-                                        )
-                                      ],
-                                    ),
-                                    const SizedBox(height: 12),
-                                    Text(
-                                        grandTotal > 0
-                                            ? "Includes current month + unpaid backlog + exemptions logic."
-                                            : "Transport fees are fully up to date.",
-                                        style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                            color: textColorSecondary,
-                                            fontStyle: FontStyle.italic)),
-                                  ],
-                                ),
-                              ).animate().fadeIn().slideY(begin: 0.1),
-
-                              // Surplus Credit Box
-                              if (advanceBalance > 0) ...[
-                                const SizedBox(height: 16),
-                                Container(
-                                  padding: const EdgeInsets.all(24),
-                                  decoration: BoxDecoration(
-                                      color: const Color(0xFF10B981),
-                                      borderRadius: BorderRadius.circular(35),
-                                      boxShadow: [
-                                        BoxShadow(
-                                            color: const Color(0xFF10B981)
-                                                .withOpacity(0.4),
-                                            blurRadius: 15,
-                                            offset: const Offset(0, 5))
-                                      ]),
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Column(
+                                      return Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Text("SURPLUS CREDIT",
-                                              style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: Colors.white
-                                                      .withOpacity(0.8),
-                                                  letterSpacing: 2)),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                              "₹${NumberFormat('#,##,###').format(advanceBalance)}",
-                                              style: const TextStyle(
-                                                  fontSize: 24,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: Colors.white,
-                                                  fontStyle: FontStyle.italic)),
-                                        ],
-                                      ),
-                                      Icon(Icons.check_circle,
-                                          size: 36,
-                                          color: Colors.white.withOpacity(0.5)),
-                                    ],
-                                  ),
-                                ).animate().fadeIn().slideY(begin: 0.1),
-                              ],
-
-                              const SizedBox(height: 32),
-
-                              // 3. LEDGER ENTRIES (HISTORY)
-                              Row(
-                                children: [
-                                  Icon(Icons.history,
-                                      size: 16, color: Colors.amber.shade600),
-                                  const SizedBox(width: 8),
-                                  Text("VERIFIED TRANSACTIONS",
-                                      style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w900,
-                                          color: textColorSecondary,
-                                          letterSpacing: 2,
-                                          fontStyle: FontStyle.italic)),
-                                ],
-                              ),
-                              const SizedBox(height: 20),
-
-                              if (historyMap.isEmpty)
-                                Container(
-                                  width: double.infinity,
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 40),
-                                  decoration: BoxDecoration(
-                                      color: cardColor,
-                                      borderRadius: BorderRadius.circular(35),
-                                      border: Border.all(color: cardBorder)),
-                                  child: Column(
-                                    children: [
-                                      Icon(Icons.warning_amber_rounded,
-                                          size: 36,
-                                          color: textColorSecondary
-                                              .withOpacity(0.5)),
-                                      const SizedBox(height: 12),
-                                      Text("No transactional data logged",
-                                          style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w900,
-                                              color: textColorSecondary,
-                                              letterSpacing: 1.5,
-                                              fontStyle: FontStyle.italic)),
-                                    ],
-                                  ),
-                                )
-                              else
-                                ...historyMap.entries.map((entry) {
-                                  String monthYear = entry.key;
-                                  List<dynamic> records =
-                                      List<dynamic>.from(entry.value ?? []);
-
-                                  return Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                              child: Container(
-                                                  height: 1,
-                                                  color: cardBorder)),
-                                          Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 12),
-                                            child: Text(monthYear.toUpperCase(),
-                                                style: const TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: Color(0xFF42A5F5),
-                                                    letterSpacing: 2)),
-                                          ),
-                                          Expanded(
-                                              child: Container(
-                                                  height: 1,
-                                                  color: cardBorder)),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 16),
-                                      ...records.map((h) {
-                                        DateTime date = DateTime.tryParse(
-                                                h['date']?.toString() ?? '') ??
-                                            DateTime.now();
-                                        String fDate = DateFormat('dd/MM/yyyy')
-                                            .format(date);
-                                        String category = h['category']
-                                                ?.toString()
-                                                .toUpperCase() ??
-                                            'TRANSPORT FEE';
-                                        String mode = h['mode']
-                                                ?.toString()
-                                                .toUpperCase() ??
-                                            'UNKNOWN';
-
-                                        return Container(
-                                          margin:
-                                              const EdgeInsets.only(bottom: 12),
-                                          padding: const EdgeInsets.all(20),
-                                          decoration: BoxDecoration(
-                                              color: cardColor,
-                                              borderRadius:
-                                                  BorderRadius.circular(30),
-                                              border:
-                                                  Border.all(color: cardBorder),
-                                              boxShadow: const [
-                                                BoxShadow(
-                                                    color: Colors.black12,
-                                                    blurRadius: 6,
-                                                    offset: Offset(0, 3))
-                                              ]),
-                                          child: Row(
+                                          Row(
                                             mainAxisAlignment:
                                                 MainAxisAlignment.spaceBetween,
                                             children: [
-                                              Row(
-                                                children: [
-                                                  Container(
-                                                    padding:
-                                                        const EdgeInsets.all(
-                                                            12),
-                                                    decoration: BoxDecoration(
-                                                        color: isDarkMode
-                                                            ? const Color(
-                                                                0xFF0F172A)
-                                                            : const Color(
-                                                                0xFFF1F5F9),
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(16)),
-                                                    child: const Icon(
-                                                        Icons.directions_bus,
-                                                        size: 16,
-                                                        color:
-                                                            Color(0xFF42A5F5)),
-                                                  ),
-                                                  const SizedBox(width: 16),
-                                                  Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
-                                                    children: [
-                                                      Text(category,
-                                                          style: TextStyle(
-                                                              fontSize: 12,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w900,
-                                                              color:
-                                                                  textColorPrimary,
-                                                              fontStyle:
-                                                                  FontStyle
-                                                                      .italic)),
-                                                      const SizedBox(height: 4),
-                                                      Text("$fDate • $mode",
-                                                          style: TextStyle(
-                                                              fontSize: 9,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .bold,
-                                                              color:
-                                                                  textColorSecondary)),
-                                                    ],
-                                                  ),
-                                                ],
+                                              Text(
+                                                monthYear.toUpperCase(),
+                                                style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: Colors.amber.shade700,
+                                                    letterSpacing: 1.2),
                                               ),
-                                              Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.end,
-                                                children: [
-                                                  Text(
-                                                      "+ ₹${NumberFormat('#,##,###').format(h['amount'] ?? 0)}",
-                                                      style: const TextStyle(
-                                                          fontSize: 14,
-                                                          fontWeight:
-                                                              FontWeight.w900,
-                                                          color:
-                                                              Color(0xFF10B981),
-                                                          fontStyle: FontStyle
-                                                              .italic)),
-                                                  const SizedBox(height: 4),
-                                                  Row(
-                                                    children: [
-                                                      Container(
-                                                          width: 4,
-                                                          height: 4,
-                                                          decoration:
-                                                              const BoxDecoration(
-                                                                  color: Color(
-                                                                      0xFF10B981),
-                                                                  shape: BoxShape
-                                                                      .circle)),
-                                                      const SizedBox(width: 4),
-                                                      const Text("CAPTURED",
-                                                          style: TextStyle(
-                                                              fontSize: 8,
+                                              Text(
+                                                "Subtotal: ₹${_inr.format(mSubtotal)}",
+                                                style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: textSecondary),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 8),
+                                          ...records.map((h) {
+                                            final dt = DateTime.tryParse(
+                                                    (h['date'] ?? '')
+                                                        .toString()) ??
+                                                DateTime.now();
+                                            final recId =
+                                                (h['id'] ?? h['_id'] ?? '')
+                                                    .toString();
+                                            return GestureDetector(
+                                              onTap: recId.isEmpty
+                                                  ? null
+                                                  : () => context.push(
+                                                      '/finance/receipt/$recId'),
+                                              child: Container(
+                                                margin: const EdgeInsets.only(
+                                                    bottom: 10),
+                                                padding:
+                                                    const EdgeInsets.all(14),
+                                                decoration: BoxDecoration(
+                                                  color: inputBg,
+                                                  borderRadius:
+                                                      BorderRadius.circular(18),
+                                                  border: Border.all(
+                                                      color: cardBorder),
+                                                ),
+                                                child: Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Column(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .start,
+                                                        children: [
+                                                          Text(
+                                                            (h['category'] ??
+                                                                    'Transport Fee')
+                                                                .toString()
+                                                                .toUpperCase(),
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: TextStyle(
+                                                                fontSize: 11.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w900,
+                                                                color:
+                                                                    textPrimary),
+                                                          ),
+                                                          const SizedBox(
+                                                              height: 3),
+                                                          Text(
+                                                            "${DateFormat('dd MMM yy').format(dt)} • ${(h['mode'] ?? 'Cash').toString().toUpperCase()}",
+                                                            style: TextStyle(
+                                                                fontSize: 9.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                                color:
+                                                                    textSecondary),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .end,
+                                                      children: [
+                                                        Text(
+                                                          "+₹${_inr.format(h['amount'] ?? 0)}",
+                                                          style: const TextStyle(
+                                                              fontSize: 14,
                                                               fontWeight:
                                                                   FontWeight
                                                                       .w900,
                                                               color: Color(
-                                                                  0xFF94A3B8),
-                                                              letterSpacing: 1,
-                                                              fontStyle:
-                                                                  FontStyle
-                                                                      .italic)),
-                                                    ],
-                                                  )
-                                                ],
-                                              )
-                                            ],
-                                          ),
-                                        );
-                                      })
-                                    ],
-                                  ).animate().fadeIn().slideY(begin: 0.1);
-                                }),
-                            ],
-                          ),
+                                                                  0xFF10B981)),
+                                                        ),
+                                                        if (recId.isNotEmpty)
+                                                          Text(
+                                                            "VIEW SLIP →",
+                                                            style: TextStyle(
+                                                                fontSize: 8.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w900,
+                                                                color: Colors
+                                                                    .amber
+                                                                    .shade700),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            );
+                                          }),
+                                          const SizedBox(height: 8),
+                                        ],
+                                      );
+                                    }),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 50),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 50),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _kpiCard(
+    String title,
+    String value,
+    String sub,
+    Color accent,
+    Color cardColor,
+    Color border,
+    Color textSecondary, {
+    bool highlightSolid = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: highlightSolid ? const Color(0xFF10B981) : cardColor,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+            color: highlightSolid ? const Color(0xFF10B981) : border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 8.5,
+                  fontWeight: FontWeight.w900,
+                  color: highlightSolid ? Colors.white70 : textSecondary,
+                  letterSpacing: 1)),
+          Text(value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  color: highlightSolid ? Colors.white : accent)),
+          Text(sub,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w700,
+                  color: highlightSolid ? Colors.white70 : textSecondary)),
+        ],
+      ),
+    );
+  }
+
+  Widget _profileCell(
+      String label, String val, Color textPrimary, Color textSecondary) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label,
+            style: TextStyle(
+                fontSize: 8.5,
+                fontWeight: FontWeight.w900,
+                color: textSecondary)),
+        const SizedBox(height: 2),
+        Text(val,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w900, color: textPrimary)),
+      ],
+    );
+  }
+
+  Widget _actionBtn(
+    String label,
+    IconData icon,
+    Color accent,
+    bool filled,
+    Color cardColor,
+    Color border,
+    Color textPrimary,
+    VoidCallback onTap,
+  ) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+        decoration: BoxDecoration(
+          color: filled ? accent : cardColor,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: filled ? accent : border),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, size: 16, color: filled ? Colors.white : accent),
+            const SizedBox(height: 4),
+            Text(
+              label.toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 8.5,
+                fontWeight: FontWeight.w900,
+                color: filled ? Colors.white : textPrimary,
+              ),
+            ),
+          ],
         ),
       ),
     );

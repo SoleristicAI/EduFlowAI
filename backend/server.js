@@ -87,6 +87,9 @@ const allowedOrigins = [
   "https://www.eduflowai.uk",
 
   "https://eduflowai-iota.vercel.app",
+
+  "https://eazypay.icicibank.com",
+  "https://eazypayuat.icicibank.com",
 ];
 
 app.use(cors({
@@ -143,6 +146,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/timetable', timetableRoutes);
+app.use('/api/fees', require('./routes/eazypayRoutes'));
 app.use('/api/fees', feeRoutes);
 app.use('/api/assignments', assignmentRoutes);
 app.use('/api/notices', noticeRoutes);

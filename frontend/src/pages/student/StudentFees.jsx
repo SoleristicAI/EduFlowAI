@@ -1,19 +1,30 @@
 import React, { useState, useEffect } from 'react';
-import { CreditCard, Calendar, Clock, CheckCircle, AlertCircle, TrendingUp, ArrowLeft, Download, ChevronDown, X, Zap, History ,Bus, ArrowRight} from 'lucide-react';
+import { CreditCard, Calendar, Clock, CheckCircle, AlertCircle, TrendingUp, ArrowLeft, Download, ChevronDown, X, Zap, History, Bus, ArrowRight } from 'lucide-react';
 import API from '../../api';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable'; // Direct function import karein
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import Loader from '../../components/Loader';
 
-const BASE_URL = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace('/api', '') : "https://eduflowai-3a47.onrender.com";
+const rawApiUrl = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '';
+const BASE_URL = rawApiUrl
+    ? rawApiUrl.replace('/api', '')
+    : (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+        ? 'http://localhost:5000'
+        : 'https://eduflowai-3a47.onrender.com');
 
 const StudentFees = () => {
     const [summary, setSummary] = useState(null);
     const [showPendingModal, setShowPendingModal] = useState(false); // Modal control ke liye
     const navigate = useNavigate();
     // STATE add karo top pe
+
+    const location = useLocation();
+    const urlParams = new URLSearchParams(location.search);
+    const paymentStatus = urlParams.get('payment');
+    const paidFeeId = urlParams.get('feeId');
+
     const [showAllFees, setShowAllFees] = useState(false);
     const [selectedYear, setSelectedYear] = useState('All');
     const [activeSession, setActiveSession] = useState(null);
@@ -137,14 +148,20 @@ const StudentFees = () => {
                         <motion.div initial={{ scale: 0.9, y: 20 }} animate={{ scale: 1, y: 0 }} className="bg-white w-full max-w-md rounded-[3rem] border border-[#DDE3EA] overflow-hidden shadow-2xl relative">
                             <button onClick={() => setShowPendingModal(false)} className="absolute top-6 right-6 z-10 p-2 bg-slate-100 rounded-full hover:bg-rose-500 hover:text-white transition-all"><X size={18} /></button>
                             <div className="p-8 space-y-6">
-                                <h3 className="text-[18px] font-black text-amber-600 flex items-center gap-2 capitalize"><Clock size={20} /> Verification pending</h3>
-                                <div className="aspect-[3/4] w-full bg-slate-100 rounded-3xl overflow-hidden border border-[#DDE3EA]">
-                                    <img
-                                        src={summary.pendingSignal.screenshot.startsWith('http') ? summary.pendingSignal.screenshot : `${BASE_URL}${summary.pendingSignal.screenshot}`}
-                                        className="w-full h-full object-contain"
-                                        alt="Evidence"
-                                    />
-                                </div>
+                               <h3 className="text-[18px] font-black text-amber-600 flex items-center gap-2 capitalize"><Clock size={20} /> Verification pending</h3>
+                                {summary.pendingSignal.screenshot ? (
+                                    <div className="aspect-[3/4] w-full bg-slate-100 rounded-3xl overflow-hidden border border-[#DDE3EA]">
+                                        <img
+                                            src={summary.pendingSignal.screenshot.startsWith('http') ? summary.pendingSignal.screenshot : `${BASE_URL}${summary.pendingSignal.screenshot}`}
+                                            className="w-full h-full object-contain"
+                                            alt="Evidence"
+                                        />
+                                    </div>
+                                ) : (
+                                    <div className="p-6 bg-amber-50 rounded-3xl border border-amber-200 text-center text-xs font-bold text-amber-700 not-italic">
+                                        UTR / Reference submitted — awaiting Finance Office approval.
+                                    </div>
+                                )}
                                 <div className="bg-slate-50 p-5 rounded-2xl space-y-2 border border-[#DDE3EA]">
                                     <div className="flex justify-between text-[13px] font-bold capitalize"><span className="opacity-50">Amount sent:</span><span className="text-[#42A5F5]">₹{summary.pendingSignal.amount.toLocaleString()}</span></div>
                                     <div className="flex justify-between text-[13px] font-bold capitalize"><span className="opacity-50">Status:</span><span className="text-amber-600">Awaiting approval</span></div>
@@ -179,7 +196,7 @@ const StudentFees = () => {
                         <h1 className="text-5xl font-black italic tracking-tight capitalize">
                             My Fees
                         </h1>
-                        
+
                         {/* 🔥 PREMIUM GLASS DROPDOWN 🔥 */}
                         <div className="relative mt-3">
                             <button
@@ -225,13 +242,29 @@ const StudentFees = () => {
                 </div>
 
             </div>
-
-            <div className="px-5 -mt-16 relative z-20 space-y-6">
+                <div className="px-5 -mt-16 relative z-20 space-y-6">
+                {paymentStatus === 'success' && paidFeeId && (
+                    <div className="bg-emerald-500 text-white p-6 rounded-[2.5rem] shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="flex items-center gap-3">
+                            <CheckCircle size={32} className="shrink-0" />
+                            <div>
+                                <p className="text-lg font-black">Payment Auto-Verified! ✅</p>
+                                <p className="text-xs font-bold text-emerald-100 not-italic">
+                                    Your ledger has been updated instantly via Eazypay.
+                                </p>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => downloadReceipt(paidFeeId)}
+                            className="px-5 py-3 rounded-2xl bg-white text-emerald-600 font-black text-xs uppercase tracking-wider shadow-md flex items-center gap-2 self-start sm:self-auto not-italic"
+                        >
+                            <Download size={15} /> Download Slip
+                        </button>
+                    </div>
+                )}
                 {/* Main Balance Card */}
-                {/* Main Balance Card */}
-                {/* --- UPGRADED BALANCE CARDS (SAFE VERSION) --- */}
                 <div className="space-y-4">
-                    {/* 🔥 ACTIVE SCHOLARSHIP / CONCESSION BADGE 🔥 */}
                     {summary?.concessionInfo && (
                         <div className="bg-gradient-to-r from-emerald-500 to-teal-600 p-6 rounded-[2.5rem] text-white shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div>
@@ -335,11 +368,11 @@ const StudentFees = () => {
                     )}
                 </div>
 
-               {/* 🔥 CONDITIONAL TRANSPORT / BUS FEES BUTTON 🔥 */}
+                {/* 🔥 CONDITIONAL TRANSPORT / BUS FEES BUTTON 🔥 */}
                 {hasTransportAccess && (
                     <div className="mt-4 mb-4">
-                        <button  
-                           onClick={() => navigate('/student/transport-fees')}
+                        <button
+                            onClick={() => navigate('/student/transport-fees')}
                             className="w-full bg-white p-5 rounded-[2.5rem] border border-[#DDE3EA] shadow-sm flex items-center justify-between group hover:border-amber-400 hover:shadow-md transition-all active:scale-[0.98]"
                         >
                             <div className="flex items-center gap-4">
@@ -470,65 +503,64 @@ const StudentFees = () => {
                     </div>
 
                     {/* 🔥 ITEMIZED EXTRA CHARGES & FINES BREAKDOWN (WITH REASONS) 🔥 */}
-                {summary?.extraChargesList && summary.extraChargesList.length > 0 && (
-                    <div className="bg-white p-8 rounded-[2.5rem] border border-indigo-100 shadow-sm mt-6">
-                        <div className="flex items-center justify-between gap-3 mb-6">
-                            <div className="flex items-center gap-3">
-                                <div className="p-3 bg-indigo-50 rounded-2xl text-indigo-600">
-                                    <AlertCircle size={20} />
+                    {summary?.extraChargesList && summary.extraChargesList.length > 0 && (
+                        <div className="bg-white p-8 rounded-[2.5rem] border border-indigo-100 shadow-sm mt-6">
+                            <div className="flex items-center justify-between gap-3 mb-6">
+                                <div className="flex items-center gap-3">
+                                    <div className="p-3 bg-indigo-50 rounded-2xl text-indigo-600">
+                                        <AlertCircle size={20} />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-[19px] font-black text-slate-700 uppercase italic leading-tight">
+                                            Extra Charges & Fines Details
+                                        </h3>
+                                        <p className="text-[12px] font-bold text-slate-400 not-italic">
+                                            Added to your session fee balance
+                                        </p>
+                                    </div>
                                 </div>
-                                <div>
-                                    <h3 className="text-[19px] font-black text-slate-700 uppercase italic leading-tight">
-                                        Extra Charges & Fines Details
-                                    </h3>
-                                    <p className="text-[12px] font-bold text-slate-400 not-italic">
-                                        Added to your session fee balance
-                                    </p>
-                                </div>
+                                <span className="px-4 py-1.5 rounded-full bg-indigo-50 text-indigo-600 text-xs font-black not-italic">
+                                    Total: ₹{(summary.extraChargesTotal || 0).toLocaleString()}
+                                </span>
                             </div>
-                            <span className="px-4 py-1.5 rounded-full bg-indigo-50 text-indigo-600 text-xs font-black not-italic">
-                                Total: ₹{(summary.extraChargesTotal || 0).toLocaleString()}
-                            </span>
-                        </div>
 
-                        <div className="space-y-3">
-                            {summary.extraChargesList.map((item) => (
-                                <div
-                                    key={item._id}
-                                    className="p-5 rounded-3xl bg-slate-50 border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                                >
-                                    <div className="space-y-1">
-                                        <div className="flex items-center gap-2 flex-wrap">
-                                            <span className="text-[16px] font-black text-slate-800 capitalize">
-                                                {item.title}
-                                            </span>
-                                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase not-italic ${
-                                                item.category === 'Fine / Penalty'
+                            <div className="space-y-3">
+                                {summary.extraChargesList.map((item) => (
+                                    <div
+                                        key={item._id}
+                                        className="p-5 rounded-3xl bg-slate-50 border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                    >
+                                        <div className="space-y-1">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <span className="text-[16px] font-black text-slate-800 capitalize">
+                                                    {item.title}
+                                                </span>
+                                                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase not-italic ${item.category === 'Fine / Penalty'
                                                     ? 'bg-rose-100 text-rose-600'
                                                     : 'bg-indigo-100 text-indigo-600'
-                                            }`}>
-                                                {item.category}
-                                            </span>
-                                        </div>
-                                        {item.reason && (
-                                            <p className="text-[13px] font-semibold text-slate-500 not-italic">
-                                                Reason: {item.reason}
+                                                    }`}>
+                                                    {item.category}
+                                                </span>
+                                            </div>
+                                            {item.reason && (
+                                                <p className="text-[13px] font-semibold text-slate-500 not-italic">
+                                                    Reason: {item.reason}
+                                                </p>
+                                            )}
+                                            <p className="text-[11px] font-bold text-slate-400 uppercase not-italic">
+                                                Date: {new Date(item.appliedDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                                             </p>
-                                        )}
-                                        <p className="text-[11px] font-bold text-slate-400 uppercase not-italic">
-                                            Date: {new Date(item.appliedDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
-                                        </p>
+                                        </div>
+                                        <div className="text-left sm:text-right shrink-0">
+                                            <p className="text-[20px] font-black text-indigo-600">
+                                                + ₹{(item.amount || 0).toLocaleString()}
+                                            </p>
+                                        </div>
                                     </div>
-                                    <div className="text-left sm:text-right shrink-0">
-                                        <p className="text-[20px] font-black text-indigo-600">
-                                            + ₹{(item.amount || 0).toLocaleString()}
-                                        </p>
-                                    </div>
-                                </div>
-                            ))}
+                                ))}
+                            </div>
                         </div>
-                    </div>
-                )}
+                    )}
                 </div>
 
                 {/* Spacer for better layout */}

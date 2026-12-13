@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -7,58 +8,90 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:dio/dio.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 import '../../../core/network/api_client.dart';
 import '../../../shared/widgets/custom_loader.dart';
 import '../../../core/theme/theme_provider.dart';
 
 class StudentPaymentMethods extends ConsumerStatefulWidget {
-  final String feeType; // NAYA PARAMETER
-  const StudentPaymentMethods({super.key, this.feeType = 'Academic'});
+  final String feeType;
+  final double payableAmount;
+  final double fullOutstanding;
+  final String paymentNote;
+
+  const StudentPaymentMethods({
+    super.key,
+    this.feeType = 'Academic',
+    this.payableAmount = 0,
+    this.fullOutstanding = 0,
+    this.paymentNote = 'Fee Payment',
+  });
 
   @override
   ConsumerState<StudentPaymentMethods> createState() => _StudentPaymentMethodsState();
 }
 
 class _StudentPaymentMethodsState extends ConsumerState<StudentPaymentMethods> {
-  Map<String, dynamic>? summary;
+  Map<String, dynamic>? options;
   bool loading = true;
   bool isProcessing = false;
 
-  String? paymentMode; 
-  String? selectedApp; 
+  late double amount;
+  late double fullOutstanding;
+  String? selectedChannel; // 'upi' | 'bank'
+  Map<String, dynamic>? sandboxOrder;
 
+  final TextEditingController _utrController = TextEditingController();
   File? screenshot;
 
   @override
   void initState() {
     super.initState();
-    _loadData();
+    amount = widget.payableAmount;
+    fullOutstanding = widget.fullOutstanding;
+    _initData();
   }
 
-  Future<void> _loadData() async {
+  @override
+  void dispose() {
+    _utrController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initData() async {
     try {
-      // 🔥 DYNAMIC ENDPOINT BASED ON FEE TYPE 🔥
-      final endpoint = widget.feeType == 'Transport' 
-          ? '/fees/transport-summary' 
-          : '/fees/student-summary';
-          
-      final response = await ApiClient.dio.get(endpoint);
-      setState(() {
-        summary = response.data;
-        loading = false;
-      });
-    } catch (e) {
-      debugPrint("Payment Data Load Error: $e");
-      setState(() => loading = false);
-    }
-  }
+      final futures = <Future<Response>>[
+        ApiClient.dio.get('/fees/gateway/student-options'),
+      ];
+      if (amount <= 0) {
+        final endpoint = widget.feeType == 'Transport'
+            ? '/fees/transport-summary'
+            : '/fees/student-summary';
+        futures.add(ApiClient.dio.get(endpoint));
+      }
 
-  Future<void> _pickImage() async {
-    final pickedFile = await ImagePicker().pickImage(source: ImageSource.gallery);
-    if (pickedFile != null) {
-      setState(() {
-        screenshot = File(pickedFile.path);
-      });
+      final results = await Future.wait(futures);
+      final optData = Map<String, dynamic>.from(results[0].data);
+
+      if (results.length > 1) {
+        final sumData = Map<String, dynamic>.from(results[1].data);
+        amount = ((sumData['grandTotal'] ?? 0) as num).toDouble();
+        fullOutstanding = amount;
+      }
+
+      if (mounted) {
+        setState(() {
+          options = optData;
+          loading = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("Payment Options Error: $e");
+      if (mounted) {
+        setState(() => loading = false);
+        _showToast("Failed to load payment methods.", isError: true);
+      }
     }
   }
 
@@ -68,130 +101,658 @@ class _StudentPaymentMethodsState extends ConsumerState<StudentPaymentMethods> {
       SnackBar(
         content: Row(
           children: [
-            Icon(isError ? Icons.warning_amber_rounded : Icons.check_circle_outline, color: Colors.white, size: 20),
+            Icon(isError ? Icons.warning_amber_rounded : Icons.check_circle_outline, color: Colors.white, size: 18),
             const SizedBox(width: 10),
-            Expanded(child: Text(message, style: const TextStyle(fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, fontSize: 13))),
+            Expanded(child: Text(message, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12))),
           ],
         ),
-        backgroundColor: isError ? Colors.redAccent : const Color(0xFF10B981),
+        backgroundColor: isError ? const Color(0xFFF43F5E) : const Color(0xFF10B981),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        margin: const EdgeInsets.only(bottom: 20, left: 20, right: 20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        margin: const EdgeInsets.all(18),
       ),
     );
   }
 
-  Future<void> _handleFinalSubmit() async {
-    if (screenshot == null) {
-      _showToast("Upload payment screenshot! 🛡️", isError: true);
+  void _copyValue(String value, String label) {
+    Clipboard.setData(ClipboardData(text: value));
+    _showToast("$label copied!");
+  }
+
+  Future<void> _pickImage() async {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked != null && mounted) {
+      setState(() => screenshot = File(picked.path));
+    }
+  }
+
+  // 1. LAUNCH ICICI EAZYPAY (IN-APP WEBVIEW OR SANDBOX)
+  Future<void> _handleLaunchEazypay() async {
+    setState(() => isProcessing = true);
+    try {
+      final res = await ApiClient.dio.post('/fees/eazypay/initiate', data: {
+        'amount': amount.round(),
+        'feeType': widget.feeType,
+        'fullOutstanding': fullOutstanding.round(),
+        'paymentNote': widget.paymentNote,
+      });
+
+      final data = Map<String, dynamic>.from(res.data);
+
+      if (data['mode'] == 'SANDBOX') {
+        if (mounted) {
+          setState(() {
+            sandboxOrder = data;
+            isProcessing = false;
+          });
+        }
+        return;
+      }
+
+      final String paymentUrl = (data['paymentUrl'] ?? '').toString();
+      if (paymentUrl.isEmpty) {
+        throw Exception("Payment URL missing");
+      }
+
+      if (!mounted) return;
+      setState(() => isProcessing = false);
+
+      // Open ICICI Eazypay INSIDE the Flutter app via WebView
+      final result = await Navigator.of(context).push(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => _EazypayInAppWebView(
+            paymentUrl: paymentUrl,
+            amount: amount.round(),
+          ),
+        ),
+      );
+
+      if (!mounted) return;
+
+      if (result != null && result['payment'] == 'success') {
+        _showToast("Payment Auto-Verified! Receipt Ready.");
+        if (context.canPop()) {
+          context.pop(result);
+        } else {
+          context.go(widget.feeType == 'Transport' ? '/student/transport-fees' : '/student/fees');
+        }
+      } else if (result != null && result['payment'] == 'failed') {
+        _showToast("Payment cancelled or failed. Try again.", isError: true);
+      }
+    } catch (e) {
+      String msg = "Unable to launch Eazypay.";
+      if (e is DioException && e.response?.data is Map) {
+        msg = e.response?.data['message']?.toString() ?? msg;
+      }
+      _showToast(msg, isError: true);
+      if (mounted) setState(() => isProcessing = false);
+    }
+  }
+
+  Future<void> _handleSandboxComplete(bool simulateSuccess) async {
+    if (sandboxOrder == null) return;
+    setState(() => isProcessing = true);
+    try {
+      final res = await ApiClient.dio.post('/fees/eazypay/sandbox-complete', data: {
+        'orderRef': sandboxOrder!['orderRef'],
+        'simulateSuccess': simulateSuccess,
+      });
+
+      final data = Map<String, dynamic>.from(res.data);
+      if (!mounted) return;
+
+      if (data['success'] == true) {
+        _showToast("Sandbox Payment Auto-Verified!");
+        final payload = {'payment': 'success', 'feeId': data['feeId'], 'txn': data['txnId']};
+        if (context.canPop()) {
+          context.pop(payload);
+        } else {
+          context.go(widget.feeType == 'Transport' ? '/student/transport-fees' : '/student/fees');
+        }
+      } else {
+        setState(() {
+          sandboxOrder = null;
+          isProcessing = false;
+        });
+        _showToast("Test payment cancelled.", isError: true);
+      }
+    } catch (_) {
+      if (mounted) setState(() => isProcessing = false);
+      _showToast("Sandbox verification error.", isError: true);
+    }
+  }
+
+  // 2. LAUNCH UPI APP ON SAME PHONE
+  Future<void> _launchUpiApp(String upiDeepLink) async {
+    final uri = Uri.parse(upiDeepLink);
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched) {
+        _showToast("No UPI app found. Copy UPI ID or scan QR.", isError: true);
+      }
+    } catch (_) {
+      _showToast("Could not open UPI app. Copy UPI ID instead.", isError: true);
+    }
+  }
+
+  // 3. SUBMIT DIRECT UPI / BANK PROOF (UTR + OPTIONAL SCREENSHOT)
+  Future<void> _handleManualSubmit() async {
+    final cleanUtr = _utrController.text.trim();
+    if (screenshot == null && cleanUtr.isEmpty) {
+      _showToast("Enter 12-digit UTR / Ref No. or upload screenshot!", isError: true);
       return;
     }
 
     setState(() => isProcessing = true);
-
     try {
-      FormData formData = FormData.fromMap({
-        'screenshot': await MultipartFile.fromFile(screenshot!.path),
-        'amount': summary!['grandTotal'],
-        'method': selectedApp,
-        'feeType': widget.feeType, // 🔥 PASSING FEETYPE TO BACKEND 🔥
-      });
+      final Map<String, dynamic> fields = {
+        'amount': amount.round(),
+        'method': selectedChannel == 'bank' ? 'Bank Transfer' : 'UPI',
+        'feeType': widget.feeType,
+        'utrNumber': cleanUtr,
+        'paymentNote': widget.paymentNote,
+      };
+      if (screenshot != null) {
+        fields['screenshot'] = await MultipartFile.fromFile(screenshot!.path);
+      }
 
-      await ApiClient.dio.post('/fees/capture-with-screenshot', data: formData);
-      
-      _showToast("Payment Submitted Successfully! 📡");
-      
-      Future.delayed(const Duration(seconds: 2), () {
-        if (mounted) {
-           // 🔥 DYNAMIC REDIRECTION 🔥
-           if(widget.feeType == 'Transport') {
-              context.go('/student/transport-fees'); 
-           } else {
-              context.go('/student/fees');
-           }
-        }
-      });
+      await ApiClient.dio.post('/fees/gateway/manual-submit', data: FormData.fromMap(fields));
+      _showToast("Payment proof submitted for quick approval!");
+
+      await Future.delayed(const Duration(milliseconds: 1200));
+      if (!mounted) return;
+      if (context.canPop()) {
+        context.pop({'payment': 'pending'});
+      } else {
+        context.go(widget.feeType == 'Transport' ? '/student/transport-fees' : '/student/fees');
+      }
     } catch (e) {
-      _showToast("Upload Failed. Check network.", isError: true);
-      setState(() => isProcessing = false);
+      String msg = "Submission failed. Check network.";
+      if (e is DioException && e.response?.data is Map) {
+        msg = e.response?.data['message']?.toString() ?? msg;
+      }
+      _showToast(msg, isError: true);
+      if (mounted) setState(() => isProcessing = false);
     }
   }
 
   void _handleBack() {
-    if (selectedApp != null) {
-      setState(() => selectedApp = null);
-    } else if (paymentMode != null) {
-      setState(() => paymentMode = null);
+    if (sandboxOrder != null) {
+      setState(() => sandboxOrder = null);
+    } else if (selectedChannel != null) {
+      setState(() {
+        selectedChannel = null;
+        screenshot = null;
+        _utrController.clear();
+      });
     } else {
-      if (context.canPop()) {
-        context.pop();
-      } else {
-        // Safe fallback with extra
-        context.go('/student/checkout', extra: {'feeType': widget.feeType});
-      }
+      if (context.canPop()) context.pop();
+      else context.go('/student/fees');
     }
   }
 
   @override
   Widget build(BuildContext context) {
     if (loading) return const CustomLoader();
-    if (summary == null) return const Scaffold(body: Center(child: Text("Error loading details.")));
-
-    final grandTotal = summary!['grandTotal'] ?? 0;
-    final schoolPhone = summary!['schoolPhone'] ?? '';
-    final schoolName = summary!['schoolName'] ?? 'EduFlowAI';
-    final String upiLink = "upi://pay?pa=$schoolPhone&pn=$schoolName&am=$grandTotal&cu=INR";
+    if (options == null) return const Scaffold(body: Center(child: Text("Failed to load payment options.")));
 
     final themeMode = ref.watch(themeProvider);
     final bool isDarkMode = themeMode == ThemeMode.dark;
-    final Color scaffoldBg = isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+
+    final Color bgColor = isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF4F7FB);
+    final Color cardBg = isDarkMode ? const Color(0xFF1E293B) : Colors.white;
+    final Color borderColor = isDarkMode ? const Color(0xFF334155) : const Color(0xFFDDE3EA);
+    final Color textPrimary = isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
+    final Color textSecondary = isDarkMode ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final Color inputBg = isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+
+    final bool eazyEnabled = options!['eazypayEnabled'] == true;
+    final bool upiEnabled = options!['upiEnabled'] == true;
+    final bool bankEnabled = options!['bankEnabled'] == true && options!['bankDetails'] != null;
+    final bool hasAny = eazyEnabled || upiEnabled || bankEnabled;
+
+    final String upiId = (options!['upiId'] ?? '').toString();
+    final String merchantName = (options!['merchantName'] ?? options!['schoolName'] ?? 'School').toString();
+    final String upiDeepLink = upiId.isNotEmpty
+        ? "upi://pay?pa=${Uri.encodeComponent(upiId)}&pn=${Uri.encodeComponent(merchantName)}&am=${amount.round()}&cu=INR&tn=${Uri.encodeComponent('${widget.feeType} Fee')}"
+        : '';
 
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-        _handleBack(); 
+        _handleBack();
       },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 500),
-        color: scaffoldBg,
+        duration: const Duration(milliseconds: 400),
+        color: bgColor,
         child: Scaffold(
-          backgroundColor: Colors.transparent, 
+          backgroundColor: Colors.transparent,
           body: SafeArea(
-            child: Stack(
-              children: [
-                SingleChildScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  padding: const EdgeInsets.only(top: 40, bottom: 120, left: 24, right: 24),
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 400),
-                    switchInCurve: Curves.easeOutBack,
-                    switchOutCurve: Curves.easeIn,
-                    transitionBuilder: (child, animation) {
-                      return FadeTransition(
-                        opacity: animation,
-                        child: SlideTransition(
-                          position: Tween<Offset>(begin: const Offset(0, 0.05), end: Offset.zero).animate(animation),
-                          child: child,
+            child: SingleChildScrollView(
+              physics: const ClampingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 50),
+              child: Column(
+                children: [
+                  // TOP AMOUNT HEADER BAR
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: cardBg,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: borderColor),
+                      boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 3))],
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        GestureDetector(
+                          onTap: _handleBack,
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(color: inputBg, borderRadius: BorderRadius.circular(14), border: Border.all(color: borderColor)),
+                            child: const Icon(Icons.arrow_back, color: Color(0xFF42A5F5), size: 20),
+                          ),
                         ),
-                      );
-                    },
-                    child: _buildCurrentState(upiLink, isDarkMode), 
+                        Column(
+                          children: [
+                            Text(
+                              "PAYING ${widget.feeType.toUpperCase()} FEES",
+                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: textSecondary, letterSpacing: 1.5),
+                            ),
+                            Text(
+                              "₹${NumberFormat('#,##0').format(amount)}",
+                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF42A5F5)),
+                            ),
+                          ],
+                        ),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Icon(Icons.verified_user, color: Color(0xFF10B981), size: 20),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
 
-                Positioned(
-                  bottom: 30, left: 0, right: 0,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.security, size: 14, color: isDarkMode ? Colors.white38 : Colors.black38),
-                      const SizedBox(width: 8),
-                      Text("NEURAL ENCRYPTED GATEWAY", style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: isDarkMode ? Colors.white38 : Colors.black38, letterSpacing: 3)),
-                    ],
-                  ),
-                ),
-              ],
+                  const SizedBox(height: 22),
+
+                  // SANDBOX SIMULATOR CARD
+                  if (sandboxOrder != null)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(26),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0F172A),
+                        borderRadius: BorderRadius.circular(32),
+                        border: Border.all(color: const Color(0xFF334155)),
+                        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 20)],
+                      ),
+                      child: Column(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text(
+                              "ICICI EAZYPAY SANDBOX SIMULATOR",
+                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFFFCD34D), letterSpacing: 1),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            "₹${NumberFormat('#,##0').format(sandboxOrder!['amount'] ?? 0)}",
+                            style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: Colors.white),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            "Ref: ${sandboxOrder!['orderRef']} • ${sandboxOrder!['schoolName'] ?? ''}",
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF94A3B8)),
+                          ),
+                          const SizedBox(height: 24),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: isProcessing ? null : () => _handleSandboxComplete(false),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(vertical: 15),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF43F5E).withValues(alpha: 0.18),
+                                      borderRadius: BorderRadius.circular(18),
+                                      border: Border.all(color: const Color(0xFFF43F5E).withValues(alpha: 0.4)),
+                                    ),
+                                    child: const Text("FAIL", textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFFFDA4AF))),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                flex: 2,
+                                child: GestureDetector(
+                                  onTap: isProcessing ? null : () => _handleSandboxComplete(true),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(vertical: 15),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF10B981),
+                                      borderRadius: BorderRadius.circular(18),
+                                    ),
+                                    child: Text(
+                                      isProcessing ? "VERIFYING..." : "PAY & AUTO-VERIFY ⚡",
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.white),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ).animate().scale(duration: 280.ms)
+
+                  // STEP 1: CHOOSE PAYMENT CHANNEL
+                  else if (selectedChannel == null)
+                    Column(
+                      children: [
+                        if (!hasAny)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(34),
+                            decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(32), border: Border.all(color: borderColor)),
+                            child: Column(
+                              children: [
+                                Icon(Icons.shield_outlined, size: 46, color: textSecondary.withValues(alpha: 0.4)),
+                                const SizedBox(height: 12),
+                                Text("ONLINE PAYMENT NOT CONFIGURED", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: textPrimary)),
+                                const SizedBox(height: 6),
+                                Text(
+                                  "Please contact your school's Finance Office to enable Eazypay or UPI.",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textSecondary),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                        // 1. ICICI EAZYPAY (RECOMMENDED)
+                        if (eazyEnabled) ...[
+                          GestureDetector(
+                            onTap: isProcessing ? null : _handleLaunchEazypay,
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(22),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(colors: [Color(0xFF42A5F5), Color(0xFF1E6FD9)]),
+                                borderRadius: BorderRadius.circular(30),
+                                boxShadow: [BoxShadow(color: const Color(0xFF42A5F5).withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 8))],
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(14),
+                                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(18)),
+                                    child: isProcessing
+                                        ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
+                                        : const Icon(Icons.bolt_rounded, color: Colors.white, size: 26),
+                                  ),
+                                  const SizedBox(width: 16),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(8)),
+                                          child: const Text(
+                                            "INSTANT RECEIPT • NO SCREENSHOT",
+                                            style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 0.8),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        const Text("Pay via ICICI Eazypay", style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Colors.white)),
+                                        const SizedBox(height: 2),
+                                        const Text(
+                                          "UPI, Cards & NetBanking inside app",
+                                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white70),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Icon(Icons.arrow_forward_ios, color: Colors.white70, size: 16),
+                                ],
+                              ),
+                            ),
+                          ).animate().fadeIn().slideY(begin: 0.1),
+                          const SizedBox(height: 14),
+                        ],
+
+                        // 2. DIRECT UPI (SAME-PHONE + QR + UTR)
+                        if (upiEnabled) ...[
+                          GestureDetector(
+                            onTap: () => setState(() => selectedChannel = 'upi'),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(22),
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                borderRadius: BorderRadius.circular(30),
+                                border: Border.all(color: borderColor),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(14),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(18),
+                                    ),
+                                    child: const Icon(Icons.smartphone_rounded, color: Color(0xFF10B981), size: 24),
+                                  ),
+                                  const SizedBox(width: 16),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text("Direct UPI App / QR", style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: textPrimary)),
+                                        const SizedBox(height: 3),
+                                        Text("1-Tap GPay, PhonePe, Paytm + UTR", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textSecondary)),
+                                      ],
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(color: const Color(0xFF10B981).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                                    child: const Text("ZERO FEE", style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Color(0xFF10B981))),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ).animate().fadeIn(delay: 80.ms).slideY(begin: 0.1),
+                          const SizedBox(height: 14),
+                        ],
+
+                        // 3. BANK TRANSFER (NEFT / IMPS)
+                        if (bankEnabled)
+                          GestureDetector(
+                            onTap: () => setState(() => selectedChannel = 'bank'),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(22),
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                borderRadius: BorderRadius.circular(30),
+                                border: Border.all(color: borderColor),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(14),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(18),
+                                    ),
+                                    child: const Icon(Icons.account_balance_rounded, color: Color(0xFF6366F1), size: 24),
+                                  ),
+                                  const SizedBox(width: 16),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text("Bank Transfer (NEFT / IMPS)", style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: textPrimary)),
+                                        const SizedBox(height: 3),
+                                        Text("Copy School Account / IFSC & enter UTR", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textSecondary)),
+                                      ],
+                                    ),
+                                  ),
+                                  Icon(Icons.arrow_forward_ios, color: textSecondary, size: 16),
+                                ],
+                              ),
+                            ),
+                          ).animate().fadeIn(delay: 140.ms).slideY(begin: 0.1),
+                      ],
+                    )
+
+                  // STEP 2A: DIRECT UPI SCREEN
+                  else if (selectedChannel == 'upi')
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: cardBg,
+                        borderRadius: BorderRadius.circular(34),
+                        border: Border.all(color: borderColor),
+                      ),
+                      child: Column(
+                        children: [
+                          Text("Direct UPI Payment", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: textPrimary)),
+                          const SizedBox(height: 4),
+                          Text(
+                            "Tap below to launch your UPI app directly with exact amount!",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textSecondary),
+                          ),
+                          const SizedBox(height: 18),
+
+                          // 1-TAP SAME PHONE UPI LAUNCH
+                          GestureDetector(
+                            onTap: () => _launchUpiApp(upiDeepLink),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(colors: [Color(0xFF10B981), Color(0xFF0D9488)]),
+                                borderRadius: BorderRadius.circular(20),
+                                boxShadow: [BoxShadow(color: const Color(0xFF10B981).withValues(alpha: 0.3), blurRadius: 12, offset: const Offset(0, 5))],
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(Icons.open_in_new_rounded, color: Colors.white, size: 18),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    "OPEN UPI APP & PAY ₹${NumberFormat('#,##0').format(amount)}",
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 0.8),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(height: 20),
+
+                          // QR + COPY UPI ID
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: borderColor),
+                            ),
+                            child: Column(
+                              children: [
+                                QrImageView(data: upiDeepLink, version: QrVersions.auto, size: 155),
+                                const SizedBox(height: 8),
+                                GestureDetector(
+                                  onTap: () => _copyValue(upiId, "UPI ID"),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(upiId, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF1E293B))),
+                                      const SizedBox(width: 6),
+                                      const Icon(Icons.copy, size: 14, color: Color(0xFF42A5F5)),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          const SizedBox(height: 22),
+                          Divider(color: borderColor),
+                          const SizedBox(height: 16),
+
+                          _buildProofForm(isDarkMode, inputBg, borderColor, textPrimary, textSecondary, "Submit Payment Proof"),
+                        ],
+                      ),
+                    )
+
+                  // STEP 2B: BANK TRANSFER SCREEN
+                  else if (selectedChannel == 'bank' && options!['bankDetails'] != null)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: cardBg,
+                        borderRadius: BorderRadius.circular(34),
+                        border: Border.all(color: borderColor),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text("School Bank Account", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: textPrimary)),
+                          const SizedBox(height: 14),
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(color: inputBg, borderRadius: BorderRadius.circular(20), border: Border.all(color: borderColor)),
+                            child: Column(
+                              children: [
+                                _bankRow("Account Holder", options!['bankDetails']['accountHolder'] ?? '-', textSecondary, textPrimary),
+                                const SizedBox(height: 10),
+                                _bankRow("Bank Name", options!['bankDetails']['bankName'] ?? '-', textSecondary, textPrimary),
+                                const SizedBox(height: 10),
+                                _bankRow(
+                                  "Account No.",
+                                  options!['bankDetails']['accountNumber'] ?? '-',
+                                  textSecondary,
+                                  const Color(0xFF42A5F5),
+                                  onCopy: () => _copyValue(options!['bankDetails']['accountNumber'] ?? '', "Account Number"),
+                                ),
+                                const SizedBox(height: 10),
+                                _bankRow(
+                                  "IFSC Code",
+                                  options!['bankDetails']['ifscCode'] ?? '-',
+                                  textSecondary,
+                                  const Color(0xFF42A5F5),
+                                  onCopy: () => _copyValue(options!['bankDetails']['ifscCode'] ?? '', "IFSC Code"),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          _buildProofForm(isDarkMode, inputBg, borderColor, textPrimary, textSecondary, "Submit Bank Transfer UTR"),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -199,305 +760,220 @@ class _StudentPaymentMethodsState extends ConsumerState<StudentPaymentMethods> {
     );
   }
 
-  Widget _buildCurrentState(String upiLink, bool isDarkMode) {
-    final Color cardBg = isDarkMode ? const Color(0xFF1E293B) : Colors.white;
-    final Color textColorPrimary = isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
-    final Color textColorSecondary = isDarkMode ? const Color(0xFF94A3B8) : const Color(0xFF94A3B8);
-    final Color borderColor = isDarkMode ? const Color(0xFF334155) : const Color(0xFFDDE3EA);
-    final Color iconBgLight = isDarkMode ? const Color(0xFF0F172A) : Colors.blue.shade50;
-    final Color subtleBg = isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-
-    if (paymentMode == null) {
-      return Column(
-        key: const ValueKey('step1_mode'),
-        children: [
-          Row(
+  Widget _bankRow(String label, String val, Color labelCol, Color valCol, {VoidCallback? onCopy}) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: labelCol)),
+        GestureDetector(
+          onTap: onCopy,
+          child: Row(
             children: [
-              GestureDetector(
-                onTap: _handleBack,
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(16), border: Border.all(color: borderColor), boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 5, offset: Offset(0, 2))]),
-                  child: const Icon(Icons.arrow_back, color: Color(0xFF42A5F5), size: 20),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Text("Select gateway", style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: textColorPrimary, letterSpacing: -0.5)),
+              Text(val, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: valCol)),
+              if (onCopy != null) ...[
+                const SizedBox(width: 5),
+                const Icon(Icons.copy, size: 13, color: Color(0xFF42A5F5)),
+              ],
             ],
           ),
-          const SizedBox(height: 30),
+        ),
+      ],
+    );
+  }
 
-          GestureDetector(
-            onTap: () => setState(() => paymentMode = 'upi'),
-            child: Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(40), border: Border.all(color: borderColor), boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 5))]),
-              child: Row(
-                children: [
-                  Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: iconBgLight, borderRadius: BorderRadius.circular(20)), child: const Icon(Icons.bolt, color: Color(0xFF42A5F5), size: 28)),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text("UPI portal", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: textColorPrimary)),
-                        const SizedBox(height: 4),
-                        Text("GPay, PhonePe, Paytm QR", style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: textColorSecondary)),
-                      ],
-                    ),
-                  ),
-                  Icon(Icons.arrow_forward_ios, color: textColorSecondary, size: 18),
-                ],
-              ),
+  Widget _buildProofForm(bool isDarkMode, Color inputBg, Color borderColor, Color textPrimary, Color textSecondary, String submitLabel) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text("ENTER 12-DIGIT UTR / REF NO.", style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: textSecondary, letterSpacing: 1)),
+        const SizedBox(height: 8),
+        Container(
+          decoration: BoxDecoration(color: inputBg, borderRadius: BorderRadius.circular(18), border: Border.all(color: borderColor)),
+          child: TextField(
+            controller: _utrController,
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: textPrimary),
+            decoration: InputDecoration(
+              hintText: "e.g. 434512890321",
+              hintStyle: TextStyle(color: textSecondary.withValues(alpha: 0.5)),
+              border: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             ),
           ),
-          const SizedBox(height: 20),
+        ),
+        const SizedBox(height: 14),
 
+        if (screenshot == null)
           GestureDetector(
-            onTap: () => setState(() => paymentMode = 'netbanking'),
-            child: Opacity(
-              opacity: 0.6,
-              child: Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(40), border: Border.all(color: borderColor), boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 5))]),
-                child: Row(
-                  children: [
-                    Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: subtleBg, borderRadius: BorderRadius.circular(20)), child: Icon(Icons.account_balance, color: isDarkMode ? Colors.white38 : const Color(0xFFCBD5E1), size: 28)),
-                    const SizedBox(width: 20),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text("Net banking", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: textColorSecondary)),
-                          const SizedBox(height: 4),
-                          Text("Coming soon", style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isDarkMode ? Colors.white24 : const Color(0xFFCBD5E1))),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    if (paymentMode == 'netbanking') {
-      return Column(
-        key: const ValueKey('step2_netbank'),
-        children: [
-          GestureDetector(
-            onTap: _handleBack,
+            onTap: _pickImage,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20), border: Border.all(color: borderColor), boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 5))]),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF42A5F5).withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFF42A5F5).withValues(alpha: 0.35)),
+              ),
               child: const Row(
-                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.arrow_back, color: Color(0xFF42A5F5), size: 18),
+                  Icon(Icons.cloud_upload_outlined, color: Color(0xFF42A5F5), size: 18),
                   SizedBox(width: 8),
-                  Text("RETURN TO MODES", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF42A5F5))),
+                  Text("Upload Screenshot (Optional if UTR entered)", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Color(0xFF42A5F5))),
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 40),
-          Container(
-            padding: const EdgeInsets.all(40),
-            decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(55), border: Border.all(color: borderColor, width: 2, style: BorderStyle.solid)),
-            child: const Icon(Icons.engineering, color: Color(0xFF42A5F5), size: 80).animate(onPlay: (c) => c.repeat(reverse: true)).slideY(begin: -0.1, end: 0.1, duration: 1.seconds),
-          ),
-          const SizedBox(height: 30),
-          Text("Module under construction", style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: textColorPrimary), textAlign: TextAlign.center),
-          const SizedBox(height: 10),
-          Text("Secure system protocol 130 is active", style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: textColorSecondary)),
-        ],
-      );
-    }
-
-    if (paymentMode == 'upi' && selectedApp == null) {
-      return Column(
-        key: const ValueKey('step2_upiapps'),
-        children: [
-          Row(
-            children: [
-              GestureDetector(
-                onTap: _handleBack,
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(16), border: Border.all(color: borderColor), boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 5, offset: Offset(0, 2))]),
-                  child: const Icon(Icons.arrow_back, color: Color(0xFF42A5F5), size: 20),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Text("Select method", style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: textColorPrimary, letterSpacing: -0.5)),
-            ],
-          ),
-          const SizedBox(height: 30),
-          
-          ...['PhonePe', 'Google Pay', 'Paytm', 'Manual QR'].map((app) => GestureDetector(
-            onTap: () => setState(() => selectedApp = app),
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 16),
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(35), border: Border.all(color: borderColor), boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 5))]),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(app, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: textColorPrimary)),
-                  Container(
-                    width: 12, height: 12, 
-                    decoration: BoxDecoration(color: const Color(0xFF42A5F5), shape: BoxShape.circle, boxShadow: [BoxShadow(color: const Color(0xFF42A5F5).withValues(alpha: 0.4), blurRadius: 10, spreadRadius: 2)]),
-                  ).animate(onPlay: (c) => c.repeat(reverse: true)).fade(begin: 0.5, end: 1),
-                ],
-              ),
-            ),
-          )),
-        ],
-      );
-    }
-
-    return Container(
-      key: const ValueKey('step3_qr'),
-      width: double.infinity,
-      padding: const EdgeInsets.all(32),
-      decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(55), border: Border.all(color: borderColor), boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 20, offset: Offset(0, 10))]),
-      child: isProcessing 
-        ? Column(
-            children: [
-              const SizedBox(height: 40),
-              const SizedBox(width: 60, height: 60, child: CircularProgressIndicator(color: Color(0xFF42A5F5), strokeWidth: 5)),
-              const SizedBox(height: 30),
-              Text("Finalizing uplink", style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: textColorPrimary)),
-              const SizedBox(height: 10),
-              Text("Uploading evidence to secure node...", style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: textColorSecondary)),
-              const SizedBox(height: 40),
-            ],
           )
-        : Column(
+        else
+          Stack(
+            clipBehavior: Clip.none,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  GestureDetector(
-                    onTap: _handleBack,
-                    child: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: subtleBg, borderRadius: BorderRadius.circular(12), border: Border.all(color: borderColor)), child: Icon(Icons.arrow_back, size: 18, color: textColorSecondary)),
-                  ),
-                  const Row(
-                    children: [
-                      Icon(Icons.verified_user, size: 16, color: Color(0xFF42A5F5)),
-                      SizedBox(width: 6),
-                      Text("SECURE CHECKOUT", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF42A5F5), letterSpacing: 2)),
-                    ],
-                  ),
-                  const SizedBox(width: 32),
-                ],
-              ),
-              const SizedBox(height: 30),
-
               Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white, 
-                  borderRadius: BorderRadius.circular(40),
-                  border: Border.all(color: isDarkMode ? const Color(0xFF334155) : const Color(0xFFDDE3EA), width: 2),
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft, end: Alignment.bottomRight,
-                    colors: [Color(0xFFE2E8F0), Colors.white],
+                width: double.infinity,
+                height: 140,
+                decoration: BoxDecoration(color: inputBg, borderRadius: BorderRadius.circular(18), border: Border.all(color: borderColor)),
+                child: ClipRRect(borderRadius: BorderRadius.circular(16), child: Image.file(screenshot!, fit: BoxFit.contain)),
+              ),
+              Positioned(
+                top: -8,
+                right: -8,
+                child: GestureDetector(
+                  onTap: () => setState(() => screenshot = null),
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: const BoxDecoration(color: Color(0xFFF43F5E), shape: BoxShape.circle),
+                    child: const Icon(Icons.close, size: 14, color: Colors.white),
                   ),
                 ),
-                child: summary!['schoolPhone'] != null && summary!['schoolPhone'].toString().isNotEmpty
-                    ? QrImageView(data: upiLink, version: QrVersions.auto, size: 180, foregroundColor: const Color(0xFF1E293B))
-                    : Column(
-                        children: [
-                          const Icon(Icons.qr_code_scanner, size: 50, color: Color(0xFFCBD5E1)),
-                          const SizedBox(height: 10),
-                          Text("No QR available right now\nYou can try again later", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: isDarkMode ? Colors.black54 : const Color(0xFF94A3B8), letterSpacing: 1), textAlign: TextAlign.center),
-                        ],
-                      ),
               ),
-              const SizedBox(height: 24),
-
-              Text("₹${NumberFormat('#,##0').format(summary!['grandTotal'] ?? 0)}", style: const TextStyle(fontSize: 36, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: Color(0xFF42A5F5), letterSpacing: -1)),
-              if (summary!['schoolPhone'] != null && summary!['schoolPhone'].toString().isNotEmpty)
-                Text("UPI ID: ${summary!['schoolPhone']}", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textColorSecondary, letterSpacing: 2))
-              else
-                const Text("GATEWAY NOT CONFIGURED", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, fontStyle: FontStyle.italic, color: Colors.redAccent, letterSpacing: 2)),
-              
-              const SizedBox(height: 30),
-
-              if (summary!['schoolPhone'] != null && summary!['schoolPhone'].toString().isNotEmpty) ...[
-                if (screenshot == null)
-                  GestureDetector(
-                    onTap: _pickImage,
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(30),
-                      decoration: BoxDecoration(color: isDarkMode ? const Color(0xFF1E3A8A).withValues(alpha: 0.3) : Colors.blue.withValues(alpha: 0.05), borderRadius: BorderRadius.circular(35), border: Border.all(color: isDarkMode ? const Color(0xFF1E3A8A) : Colors.blue.shade100, width: 2)),
-                      child: Column(
-                        children: [
-                          const Icon(Icons.cloud_upload, color: Color(0xFF42A5F5), size: 36).animate(onPlay: (c) => c.repeat(reverse: true)).slideY(begin: -0.1, end: 0.1),
-                          const SizedBox(height: 12),
-                          const Text("Upload payment screenshot", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: Color(0xFF42A5F5))),
-                        ],
-                      ),
-                    ),
-                  )
-                else
-                  Column(
-                    children: [
-                      Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Container(
-                            width: double.infinity,
-                            height: 180,
-                            decoration: BoxDecoration(color: subtleBg, borderRadius: BorderRadius.circular(24), border: Border.all(color: const Color(0xFF42A5F5).withValues(alpha: 0.3), width: 2)),
-                            child: ClipRRect(borderRadius: BorderRadius.circular(22), child: Image.file(screenshot!, fit: BoxFit.contain)),
-                          ),
-                          Positioned(
-                            top: -10, right: -10,
-                            child: GestureDetector(
-                              onTap: () => setState(() => screenshot = null),
-                              child: Container(padding: const EdgeInsets.all(8), decoration: const BoxDecoration(color: Colors.redAccent, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 5)]), child: const Icon(Icons.close, size: 16, color: Colors.white)),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.check_circle, size: 18, color: Color(0xFF10B981)),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              "Screenshot captured successfully", 
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: Color(0xFF10B981)),
-                              maxLines: 2,
-                              overflow: TextOverflow.visible,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                
-                if (screenshot != null)
-                  GestureDetector(
-                    onTap: _handleFinalSubmit,
-                    child: Container(
-                      margin: const EdgeInsets.only(top: 24),
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 20),
-                      decoration: BoxDecoration(color: const Color(0xFF42A5F5), borderRadius: BorderRadius.circular(35), boxShadow: [BoxShadow(color: const Color(0xFF42A5F5).withValues(alpha: 0.3), blurRadius: 15, offset: const Offset(0, 5))]),
-                      child: const Text("PAYMENT COMPLETED", textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1)),
-                    ),
-                  ).animate().fadeIn().slideY(begin: 0.2),
-              ]
             ],
           ),
+
+        const SizedBox(height: 18),
+        GestureDetector(
+          onTap: isProcessing ? null : _handleManualSubmit,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 17),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [Color(0xFF42A5F5), Color(0xFF1E6FD9)]),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Center(
+              child: isProcessing
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                  : Text(submitLabel.toUpperCase(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1)),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// =========================================================================
+// IN-APP ICICI EAZYPAY WEBVIEW (OPENS INSIDE FLUTTER APP + UPI INTERCEPT)
+// =========================================================================
+class _EazypayInAppWebView extends StatefulWidget {
+  final String paymentUrl;
+  final int amount;
+
+  const _EazypayInAppWebView({required this.paymentUrl, required this.amount});
+
+  @override
+  State<_EazypayInAppWebView> createState() => _EazypayInAppWebViewState();
+}
+
+class _EazypayInAppWebViewState extends State<_EazypayInAppWebView> {
+  late final WebViewController _controller;
+  bool isPageLoading = true;
+  bool hasCompleted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageStarted: (_) {
+            if (mounted) setState(() => isPageLoading = true);
+          },
+          onPageFinished: (_) {
+            if (mounted) setState(() => isPageLoading = false);
+          },
+          onNavigationRequest: (NavigationRequest req) async {
+            final url = req.url;
+
+            // 1. Intercept UPI deep links so phone's GPay/PhonePe/Paytm opens directly
+            if (url.startsWith('upi://') ||
+                url.startsWith('tez://') ||
+                url.startsWith('phonepe://') ||
+                url.startsWith('paytmmp://') ||
+                url.startsWith('gpay://')) {
+              try {
+                await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+              } catch (_) {}
+              return NavigationDecision.prevent;
+            }
+
+            // 2. Intercept backend callback redirect back to EduFlowAI
+            if (!hasCompleted && url.contains('payment=success')) {
+              hasCompleted = true;
+              final uri = Uri.tryParse(url);
+              if (mounted) {
+                Navigator.of(context).pop({
+                  'payment': 'success',
+                  'feeId': uri?.queryParameters['feeId'],
+                  'txn': uri?.queryParameters['txn'],
+                });
+              }
+              return NavigationDecision.prevent;
+            }
+
+            if (!hasCompleted && url.contains('payment=failed')) {
+              hasCompleted = true;
+              if (mounted) {
+                Navigator.of(context).pop({'payment': 'failed'});
+              }
+              return NavigationDecision.prevent;
+            }
+
+            return NavigationDecision.navigate;
+          },
+        ),
+      )
+      ..loadRequest(Uri.parse(widget.paymentUrl));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF0F172A),
+        foregroundColor: Colors.white,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text("ICICI Eazypay Secure Checkout", style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+            Text("Amount: ₹${NumberFormat('#,##0').format(widget.amount)}", style: const TextStyle(fontSize: 11, color: Colors.white70)),
+          ],
+        ),
+        leading: IconButton(
+          icon: const Icon(Icons.close),
+          onPressed: () => Navigator.of(context).pop({'payment': 'failed'}),
+        ),
+      ),
+      body: Stack(
+        children: [
+          WebViewWidget(controller: _controller),
+          if (isPageLoading)
+            const LinearProgressIndicator(
+              color: Color(0xFF42A5F5),
+              backgroundColor: Colors.transparent,
+              minHeight: 3,
+            ),
+        ],
+      ),
     );
   }
 }

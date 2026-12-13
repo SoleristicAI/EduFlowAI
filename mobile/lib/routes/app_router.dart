@@ -30,7 +30,7 @@ import '../features/student/screens/student_datesheet.dart';
 import '../features/student/screens/student_exam_result.dart';
 import '../features/student/screens/student_admit_card.dart';
 import '../shared/widgets/technical_support_modal.dart';
-import '../shared/widgets//my_account.dart';
+import '../shared/widgets/my_account.dart';
 import '../features/student/screens/student_support.dart';
 import '../features/teacher/screens/teacher_home.dart';
 import '../features/teacher/screens/teacher_attendance.dart';
@@ -147,20 +147,23 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/student/checkout',
       builder: (context, state) {
-        // Extra data safely nikal rahe hain
-        final extra = state.extra as Map<String, dynamic>?;
-        final feeType = extra?['feeType'] ?? 'Academic';
-        return StudentCheckout(feeType: feeType);
+        final extra = (state.extra as Map<String, dynamic>?) ?? {};
+        return StudentCheckout(
+          feeType: extra['feeType'] ?? 'Academic',
+        );
       },
     ),
 
     GoRoute(
       path: '/student/payment-methods',
       builder: (context, state) {
-        // Extra data safely nikal rahe hain
-        final extra = state.extra as Map<String, dynamic>?;
-        final feeType = extra?['feeType'] ?? 'Academic';
-        return StudentPaymentMethods(feeType: feeType);
+        final extra = (state.extra as Map<String, dynamic>?) ?? {};
+        return StudentPaymentMethods(
+          feeType: extra['feeType'] ?? 'Academic',
+          payableAmount: (extra['payableAmount'] as num?)?.toDouble() ?? 0,
+          fullOutstanding: (extra['fullOutstanding'] as num?)?.toDouble() ?? 0,
+          paymentNote: extra['paymentNote'] ?? 'Fee Payment',
+        );
       },
     ),
 

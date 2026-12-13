@@ -18,6 +18,7 @@ class FinanceDashboard extends ConsumerStatefulWidget {
 
 class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
   bool isLoading = true;
+  bool isRefreshing = false;
   Timer? _pollingTimer;
   DateTime? _lastPressedAt;
 
@@ -44,6 +45,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
   };
 
   bool showAllSlips = false;
+  String slipFilter = 'ALL'; // ALL | Academic | Transport
   Map<String, dynamic>? newPaymentAlert;
 
   // Session States
@@ -88,15 +90,20 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
     String? sessionParam,
   }) async {
     if (!isRefresh && !isPolling && mounted) setState(() => isLoading = true);
+    if (isRefresh && mounted) setState(() => isRefreshing = true);
 
     try {
+      final String sessionQuery = sessionParam != null
+          ? '?session=${Uri.encodeComponent(sessionParam)}'
+          : '';
+
       final statsRes = await ApiClient.dio.get('/users/finance/stats');
-      final summaryRes = await ApiClient.dio.get(
-        '/fees/reports/summary${sessionParam != null ? "?session=$sessionParam" : ""}',
-      );
+      final summaryRes =
+          await ApiClient.dio.get('/fees/reports/summary$sessionQuery');
 
       if (mounted) {
-        Map<String, dynamic> data = Map<String, dynamic>.from(statsRes.data ?? {});
+        Map<String, dynamic> data =
+            Map<String, dynamic>.from(statsRes.data ?? {});
         List<dynamic> history = summaryRes.data['history'] ?? [];
 
         List<dynamic> sessionRecentPayments = history.map((p) {
@@ -118,6 +125,15 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
 
         data['recentPayments'] = sessionRecentPayments;
 
+        // Exact pending approvals count (including UTR-only proofs from gateway feed)
+        try {
+          final feedRes = await ApiClient.dio
+              .get('/fees/gateway/activity-feed$sessionQuery');
+          if (feedRes.data?['pending'] is List) {
+            data['pendingCount'] = (feedRes.data['pending'] as List).length;
+          }
+        } catch (_) {}
+
         List<dynamic> oldPayments = stats['recentPayments'] ?? [];
         List<dynamic> newPayments = data['recentPayments'] ?? [];
 
@@ -133,12 +149,11 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
           }
         }
 
-        // Fetch live Concessions summary safely without blocking main stats
+        // Fetch live Concessions summary safely
         Map<String, dynamic> nextConcessionSummary = concessionSummary;
         try {
-          final concRes = await ApiClient.dio.get(
-            '/fees/concessions/list${sessionParam != null ? "?session=$sessionParam" : ""}',
-          );
+          final concRes =
+              await ApiClient.dio.get('/fees/concessions/list$sessionQuery');
           if (concRes.data?['stats'] != null) {
             nextConcessionSummary = {
               'totalStudents': concRes.data['stats']['totalStudents'] ?? 0,
@@ -151,9 +166,8 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
         // Fetch live Extra Charges & Fines summary safely
         Map<String, dynamic> nextExtraSummary = extraChargesSummary;
         try {
-          final extraRes = await ApiClient.dio.get(
-            '/fees/extra-charges/list${sessionParam != null ? "?session=$sessionParam" : ""}',
-          );
+          final extraRes =
+              await ApiClient.dio.get('/fees/extra-charges/list$sessionQuery');
           if (extraRes.data?['stats'] != null) {
             nextExtraSummary = {
               'totalAmountBilled':
@@ -184,12 +198,18 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
             extraChargesSummary = nextExtraSummary;
             alumniSummary = nextAlumniSummary;
             isLoading = false;
+            isRefreshing = false;
           });
         }
       }
     } catch (e) {
       debugPrint("Finance Stats Error: $e");
-      if (mounted && !isPolling) setState(() => isLoading = false);
+      if (mounted) {
+        setState(() {
+          if (!isPolling) isLoading = false;
+          isRefreshing = false;
+        });
+      }
     }
   }
 
@@ -238,16 +258,14 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
     final String query = (widget.searchQuery ?? '').toLowerCase().trim();
 
     final bool showConcessionBanner = query.isEmpty ||
-        'discounts & scholarships concessions custom fee'
-            .contains(query);
+        'discounts & scholarships concessions custom fee'.contains(query);
     final num totalExtraBilled =
         (extraChargesSummary['totalAmountBilled'] ?? 0) as num;
     final int extraAffectedStudents =
         ((extraChargesSummary['affectedStudents'] ?? 0) as num).toInt();
 
     final bool showExtraChargesBanner = query.isEmpty ||
-        'extra charges & fines id card penalty ad-hoc fine'
-            .contains(query);
+        'extra charges & fines id card penalty ad-hoc fine'.contains(query);
 
     final int alumniPendingCount =
         ((alumniSummary['pendingCount'] ?? 0) as num).toInt();
@@ -259,7 +277,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
 
     final List<Map<String, dynamic>> statCards = [
       {
-        'label': "Collect Fee",
+        'label': "Walk-In Fee POS",
         'subtitle': "Today: ₹${NumberFormat('#,##0').format(collectedToday)}",
         'icon': Icons.account_balance_wallet_rounded,
         'color': const Color(0xFF42A5F5),
@@ -274,23 +292,23 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
       },
       {
         'label': "Students Fees",
-        'subtitle': "Track ledgers & dues",
+        'subtitle': "Class ledgers & dues",
         'icon': Icons.people_alt_rounded,
         'color': const Color(0xFFF97316),
         'path': '/finance/fees-tracker',
       },
       {
         'label': "Fee Structure",
-        'subtitle': "Class-wise setup",
+        'subtitle': "Custom fields & clone",
         'icon': Icons.layers_rounded,
         'color': const Color(0xFF3B82F6),
         'path': '/finance/fee-setup',
       },
       {
-        'label': "UPI & Approvals",
+        'label': "Eazypay & UPI",
         'subtitle': pendingCount > 0
             ? "$pendingCount pending verify"
-            : "Configure UPI / QR",
+            : "Gateway, UPI & Bank",
         'icon': Icons.verified_user_rounded,
         'color': const Color(0xFF14B8A6),
         'path': '/finance/gateway',
@@ -298,7 +316,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
       },
       {
         'label': "Fees Notice Hub",
-        'subtitle': "Broadcast alerts",
+        'subtitle': "Templates & defaulters",
         'icon': Icons.campaign_rounded,
         'color': const Color(0xFFF43F5E),
         'path': '/finance/fees-notice',
@@ -311,7 +329,12 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
           card['subtitle'].toString().toLowerCase().contains(query);
     }).toList();
 
-    List<dynamic> recentPayments = stats['recentPayments'] ?? [];
+    final List<dynamic> allRecent = stats['recentPayments'] ?? [];
+    final List<dynamic> filteredRecent = allRecent.where((p) {
+      if (slipFilter == 'ALL') return true;
+      final isBus = p['feeType'] == 'Transport';
+      return slipFilter == 'Transport' ? isBus : !isBus;
+    }).toList();
 
     return PopScope(
       canPop: false,
@@ -379,7 +402,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // ======================================================
-                      // 1. EXECUTIVE FINANCE HERO CARD (LIVE KPI + QUICK ACTIONS)
+                      // 1. EXECUTIVE FINANCE HERO CARD
                       // ======================================================
                       Container(
                         width: double.infinity,
@@ -414,7 +437,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // Top Row: Desk Tag + Session Dropdown
+                            // Top Row: Live Sync Badge + Session Switcher + Manual Refresh
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
@@ -427,96 +450,143 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                                     color: Colors.white.withValues(alpha: 0.12),
                                     borderRadius: BorderRadius.circular(14),
                                   ),
-                                  child: const Row(
+                                  child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(
-                                        Icons.auto_awesome,
-                                        color: Color(0xFF42A5F5),
-                                        size: 12,
+                                      Container(
+                                        width: 7,
+                                        height: 7,
+                                        decoration: const BoxDecoration(
+                                          color: Color(0xFF34D399),
+                                          shape: BoxShape.circle,
+                                        ),
                                       ),
-                                      SizedBox(width: 5),
-                                      Text(
-                                        "FINANCE DESK",
+                                      const SizedBox(width: 6),
+                                      const Text(
+                                        "FINANCE DESK • LIVE",
                                         style: TextStyle(
                                           fontSize: 9,
                                           fontWeight: FontWeight.w900,
                                           color: Colors.white,
-                                          letterSpacing: 1.5,
+                                          letterSpacing: 1.3,
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
-                                PopupMenuButton<String>(
-                                  initialValue: activeSession,
-                                  position: PopupMenuPosition.under,
-                                  color: cardColor,
-                                  elevation: 8,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  onSelected: (String newValue) {
-                                    setState(() => activeSession = newValue);
-                                    _fetchStats(sessionParam: newValue);
-                                  },
-                                  itemBuilder: (BuildContext context) {
-                                    return availableSessions.map((session) {
-                                      return PopupMenuItem<String>(
-                                        value: session,
-                                        child: Text(
-                                          session,
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w900,
-                                            fontStyle: FontStyle.italic,
-                                            color: activeSession == session
-                                                ? const Color(0xFF42A5F5)
-                                                : textColorPrimary,
+                                Row(
+                                  children: [
+                                    PopupMenuButton<String>(
+                                      initialValue: activeSession,
+                                      position: PopupMenuPosition.under,
+                                      color: cardColor,
+                                      elevation: 8,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      onSelected: (String newValue) {
+                                        setState(
+                                            () => activeSession = newValue);
+                                        _fetchStats(
+                                            isRefresh: true,
+                                            sessionParam: newValue);
+                                      },
+                                      itemBuilder: (BuildContext context) {
+                                        return availableSessions.map((session) {
+                                          return PopupMenuItem<String>(
+                                            value: session,
+                                            child: Text(
+                                              session,
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                fontStyle: FontStyle.italic,
+                                                color: activeSession == session
+                                                    ? const Color(0xFF42A5F5)
+                                                    : textColorPrimary,
+                                              ),
+                                            ),
+                                          );
+                                        }).toList();
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 11,
+                                          vertical: 6,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.2),
                                           ),
                                         ),
-                                      );
-                                    }).toList();
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color: Colors.white
-                                            .withValues(alpha: 0.2),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(
+                                              Icons.history,
+                                              color: Color(0xFF42A5F5),
+                                              size: 13,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              activeSession ?? '...',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 10,
+                                                letterSpacing: 0.8,
+                                              ),
+                                            ),
+                                            const Icon(
+                                              Icons.arrow_drop_down,
+                                              color: Colors.white70,
+                                              size: 16,
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.history,
-                                          color: Color(0xFF42A5F5),
-                                          size: 13,
-                                        ),
-                                        const SizedBox(width: 5),
-                                        Text(
-                                          activeSession ?? '...',
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w900,
-                                            fontSize: 10,
-                                            letterSpacing: 1,
+                                    const SizedBox(width: 6),
+                                    GestureDetector(
+                                      onTap: isRefreshing
+                                          ? null
+                                          : () => _fetchStats(
+                                              isRefresh: true,
+                                              sessionParam: activeSession),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(7),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          border: Border.all(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.2),
                                           ),
                                         ),
-                                        const Icon(
-                                          Icons.arrow_drop_down,
-                                          color: Colors.white70,
-                                          size: 16,
-                                        ),
-                                      ],
+                                        child: isRefreshing
+                                            ? const SizedBox(
+                                                width: 14,
+                                                height: 14,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  color: Colors.white,
+                                                ),
+                                              )
+                                            : const Icon(
+                                                Icons.refresh_rounded,
+                                                color: Colors.white,
+                                                size: 15,
+                                              ),
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -602,8 +672,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                                         '/finance/add-payment'),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                        vertical: 12,
-                                      ),
+                                          vertical: 12),
                                       decoration: BoxDecoration(
                                         color: const Color(0xFF42A5F5),
                                         borderRadius: BorderRadius.circular(18),
@@ -636,8 +705,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                                         '/finance/concessions'),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                        vertical: 12,
-                                      ),
+                                          vertical: 12),
                                       decoration: BoxDecoration(
                                         color: const Color(0xFF10B981),
                                         borderRadius: BorderRadius.circular(18),
@@ -721,23 +789,17 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Row(
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              "DISCOUNTS & SCHOLARSHIPS",
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w900,
-                                                color: isDarkMode
-                                                    ? Colors.white
-                                                    : const Color(0xFF065F46),
-                                                fontStyle: FontStyle.italic,
-                                                letterSpacing: 0.6,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
+                                      Text(
+                                        "DISCOUNTS & SCHOLARSHIPS",
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w900,
+                                          color: isDarkMode
+                                              ? Colors.white
+                                              : const Color(0xFF065F46),
+                                          fontStyle: FontStyle.italic,
+                                          letterSpacing: 0.6,
+                                        ),
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
@@ -1102,7 +1164,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                       const SizedBox(height: 22),
 
                       // ======================================================
-                      // 4. RECENT TRANSACTIONS FEED
+                      // 4. RECENT TRANSACTIONS FEED (WITH ALL / ACADEMIC / BUS FILTER)
                       // ======================================================
                       Container(
                         width: double.infinity,
@@ -1146,7 +1208,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          "RECENT TRANSACTIONS",
+                                          "RECENT RECEIPTS",
                                           style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w900,
@@ -1182,8 +1244,60 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 18),
-                            if (recentPayments.isEmpty)
+
+                            const SizedBox(height: 14),
+
+                            // Filter Pills: All / Academic / Bus
+                            Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: subCardBg,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: cardBorder),
+                              ),
+                              child: Row(
+                                children: [
+                                  {'id': 'ALL', 'label': 'ALL'},
+                                  {'id': 'Academic', 'label': 'ACADEMIC'},
+                                  {'id': 'Transport', 'label': 'BUS'},
+                                ].map((tab) {
+                                  final active = slipFilter == tab['id'];
+                                  return Expanded(
+                                    child: GestureDetector(
+                                      onTap: () => setState(
+                                          () => slipFilter = tab['id']!),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 8),
+                                        decoration: BoxDecoration(
+                                          color: active
+                                              ? const Color(0xFF42A5F5)
+                                              : Colors.transparent,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: Text(
+                                          tab['label']!,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: active
+                                                ? Colors.white
+                                                : textColorSecondary,
+                                            letterSpacing: 0.8,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+
+                            const SizedBox(height: 16),
+
+                            if (filteredRecent.isEmpty)
                               Center(
                                 child: Padding(
                                   padding:
@@ -1198,7 +1312,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                                       ),
                                       const SizedBox(height: 10),
                                       Text(
-                                        "NO RECENT INFLOW",
+                                        "NO RECEIPTS FOUND",
                                         style: TextStyle(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w900,
@@ -1212,8 +1326,8 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                               )
                             else ...[
                               ...(showAllSlips
-                                      ? recentPayments
-                                      : recentPayments.take(4))
+                                      ? filteredRecent
+                                      : filteredRecent.take(5))
                                   .map((p) {
                                 final bool isTransport =
                                     p['feeType'] == 'Transport';
@@ -1343,7 +1457,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                                             ),
                                             const SizedBox(height: 2),
                                             Text(
-                                              "RECEIPT →",
+                                              "SLIP →",
                                               style: TextStyle(
                                                 fontSize: 8,
                                                 fontWeight: FontWeight.w900,
@@ -1358,7 +1472,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                                   ),
                                 );
                               }),
-                              if (recentPayments.length > 4)
+                              if (filteredRecent.length > 5)
                                 GestureDetector(
                                   onTap: () => setState(
                                       () => showAllSlips = !showAllSlips),
@@ -1379,7 +1493,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                                         Text(
                                           showAllSlips
                                               ? "SHOW LESS"
-                                              : "SHOW ALL (${recentPayments.length})",
+                                              : "SHOW ALL (${filteredRecent.length})",
                                           style: const TextStyle(
                                             fontSize: 10,
                                             fontWeight: FontWeight.w900,

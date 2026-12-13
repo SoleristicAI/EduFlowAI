@@ -1,11 +1,11 @@
 import 'dart:convert';
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../shared/widgets/custom_loader.dart';
@@ -21,28 +21,99 @@ class _FinanceFeesNoticeState extends ConsumerState<FinanceFeesNotice> {
   bool isInitialLoading = true;
   bool isSubmitting = false;
 
-  String noticeType = '';
+  String schoolName = 'School Administration';
+  String noticeType = 'fee_alert'; // fee_alert | others
+  String activeTemplateId = '';
   String? editingNoticeId;
+
   final TextEditingController _contentController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
 
   List<dynamic> pendingData = [];
   List<dynamic> publishedNotices = [];
-  String? expandedClass;
+
+  String activeTab = 'defaulters'; // defaulters | history
+  final Set<String> expandedClasses = {};
+  String defaulterSearch = '';
+  String historyFilter = 'ALL'; // ALL | fee_alert | others
+
+  final NumberFormat _inr = NumberFormat('#,##,##0');
 
   @override
   void initState() {
     super.initState();
+    _loadSchoolName();
     _fetchData();
   }
 
   @override
   void dispose() {
     _contentController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
+  Future<void> _loadSchoolName() async {
+    final prefs = await SharedPreferences.getInstance();
+    final userStr = prefs.getString('user');
+    if (userStr != null && mounted) {
+      try {
+        final u = jsonDecode(userStr);
+        setState(() {
+          schoolName =
+              u['schoolData']?['schoolName'] ?? 'School Administration';
+        });
+      } catch (_) {}
+    }
+  }
+
+  List<Map<String, dynamic>> _getQuickTemplates() => [
+        {
+          'id': 'polite_alert',
+          'label': 'Fee Reminder',
+          'badge': 'Fee Alert',
+          'type': 'fee_alert',
+          'body':
+              'Dear Parent,\n\nWe hope you are doing well. Our records show that your child\'s school fee is currently pending. Please make the payment at your earliest convenience via the EduFlowAI app or at the school counter.\n\nIf payment has already been made, kindly disregard this reminder.\n\nThank you for your support.\n\nRegards,\n$schoolName',
+        },
+        {
+          'id': 'urgent_deadline',
+          'label': 'Final Deadline',
+          'badge': 'Fee Alert',
+          'type': 'fee_alert',
+          'body':
+              'Dear Parent,\n\nThis is a final reminder regarding your ward\'s pending school fee dues. Kindly clear the outstanding balance within the next 3 working days to avoid late fee charges.\n\nYou can pay instantly online through the Student Portal or visit the Accounts Office.\n\nRegards,\nAccounts Department, $schoolName',
+        },
+        {
+          'id': 'transport_due',
+          'label': 'Bus Fee Due',
+          'badge': 'Fee Alert',
+          'type': 'fee_alert',
+          'body':
+              'Dear Parent,\n\nOur transport ledger indicates pending school bus fee dues for your ward. Kindly settle the transport charges at the earliest so bus services continue smoothly.\n\nRegards,\nTransport & Finance Office, $schoolName',
+        },
+        {
+          'id': 'custom_notice',
+          'label': 'Custom Notice',
+          'badge': 'Others',
+          'type': 'others',
+          'body': '',
+        },
+      ];
+
+  int _gradeWeight(String g) {
+    final gl = g.toLowerCase().trim();
+    if (gl.contains('play') || gl.contains('pre')) return -4;
+    if (gl.contains('nur')) return -3;
+    if (gl.contains('lkg') || gl.contains('kg1')) return -2;
+    if (gl.contains('ukg') || gl.contains('kg2')) return -1;
+    final m = RegExp(r'\d+').firstMatch(gl);
+    if (m != null) return int.parse(m.group(0)!);
+    return 999;
+  }
+
   Future<void> _fetchData({bool hideLoader = false}) async {
-    if (!hideLoader) setState(() => isInitialLoading = true);
+    if (!hideLoader && mounted) setState(() => isInitialLoading = true);
 
     try {
       final results = await Future.wait([
@@ -51,252 +122,149 @@ class _FinanceFeesNoticeState extends ConsumerState<FinanceFeesNotice> {
       ]);
 
       if (mounted) {
-        setState(() {
-          List<dynamic> rawPending = results[0].data ?? [];
-          rawPending.sort((a, b) {
-            String g1 = a['className']?.toString() ?? '';
-            String g2 = b['className']?.toString() ?? '';
-            int getWeight(String g) {
-              String gl = g.toLowerCase();
-              if (gl.contains('play') || gl.contains('pre')) return -4;
-              if (gl.contains('nur')) return -3;
-              if (gl.contains('lkg') || gl.contains('kg1')) return -2;
-              if (gl.contains('ukg') || gl.contains('kg2')) return -1;
-              final match = RegExp(r'\d+').firstMatch(gl);
-              if (match != null) return int.parse(match.group(0)!);
-              return 999;
-            }
-            int w1 = getWeight(g1);
-            int w2 = getWeight(g2);
-            if (w1 != w2) return w1.compareTo(w2);
-            return g1.compareTo(g2);
-          });
+        final List<dynamic> rawPending =
+            List<dynamic>.from(results[0].data ?? []);
+        rawPending.sort((a, b) {
+          final g1 = (a['className'] ?? '').toString();
+          final g2 = (b['className'] ?? '').toString();
+          final diff = _gradeWeight(g1) - _gradeWeight(g2);
+          return diff != 0 ? diff : g1.compareTo(g2);
+        });
 
+        setState(() {
           pendingData = rawPending;
-          publishedNotices = results[1].data['notices'] ?? [];
+          publishedNotices = List<dynamic>.from(results[1].data?['notices'] ?? []);
+          if (pendingData.isNotEmpty && expandedClasses.isEmpty) {
+            expandedClasses.add(pendingData.first['className'].toString());
+          }
         });
       }
-    } catch (e) {
-      _showToast("Failed to sync terminal records", isError: true);
+    } catch (_) {
+      _showToast("Failed to sync notice hub records", isError: true);
     } finally {
       if (mounted) setState(() => isInitialLoading = false);
     }
   }
 
-  Future<void> _handleRefresh() async {
-    await _fetchData(hideLoader: true);
-  }
-
-  Future<void> _handleNoticeSelect(String type) async {
-    setState(() {
-      noticeType = type;
-      editingNoticeId = null;
-    });
-
-    if (type == 'fee_alert') {
-      final prefs = await SharedPreferences.getInstance();
-      final userStr = prefs.getString('user');
-      String schoolName = "School Administration";
-      if (userStr != null) {
-        final userData = jsonDecode(userStr);
-        schoolName = userData['schoolData']?['schoolName'] ?? "School Administration";
-      }
-
-      final String currentMonth = DateFormat('MMMM').format(DateTime.now());
-      final String currentYear = DateTime.now().year.toString();
-
-      final List<String> templates = [
-        "Dear Parent,\n\nWe hope this message finds you well. This is a gentle reminder that the school fee for the billing cycle of $currentMonth $currentYear is currently due.\n\nTo ensure uninterrupted access to all school services, kindly clear the dues at your earliest convenience. If the payment has already been processed, please disregard this notice.\n\nThank you for your continued cooperation.\n\nRegards,\n$schoolName",
-        "Dear Parent,\n\nGreetings from $schoolName.\n\nWe are writing to kindly remind you that the fee installment for $currentMonth $currentYear remains pending in our records. We request you to process the payment as soon as possible.\n\nIf you have already made the payment recently, please accept our thanks and ignore this alert.\n\nWarm Regards,\n$schoolName",
-        "Dear Parent,\n\nTrust you are having a great day.\n\nOur financial records indicate an outstanding fee balance for your ward for the month of $currentMonth $currentYear. We kindly request you to settle the dues at your earliest convenience.\n\nFor any discrepancies or if the fee is already paid, kindly ignore this message.\n\nBest Regards,\n$schoolName"
-      ];
-
-      final String selectedTemplate = templates[Random().nextInt(templates.length)];
-      _contentController.text = selectedTemplate;
-    } else {
-      _contentController.clear();
-    }
-  }
-
   Future<void> _handlePublish() async {
-    if (noticeType.isEmpty) return _showToast("Please select notice type first!", isError: true);
-    if (_contentController.text.trim().isEmpty) return _showToast("Notice content cannot be empty.", isError: true);
+    if (_contentController.text.trim().isEmpty) {
+      return _showToast("Notice message cannot be empty!", isError: true);
+    }
 
     setState(() => isSubmitting = true);
     try {
       if (editingNoticeId != null) {
         await ApiClient.dio.put('/fee-notices/update/$editingNoticeId', data: {
           'type': noticeType,
-          'message': _contentController.text.trim()
+          'message': _contentController.text.trim(),
         });
         _showToast("Notice updated successfully ✅");
       } else {
         await ApiClient.dio.post('/fee-notices/publish', data: {
           'type': noticeType,
-          'message': _contentController.text.trim()
+          'message': _contentController.text.trim(),
         });
-        _showToast("ERP Fees Notice sent successfully ✅");
+        _showToast("Fee notice broadcasted successfully 📢");
       }
 
       setState(() {
-        noticeType = '';
         _contentController.clear();
+        activeTemplateId = '';
         editingNoticeId = null;
+        activeTab = 'history';
       });
-      
       await _fetchData(hideLoader: true);
-    } catch (e) {
-      _showToast("Broadcast communication failure ❌", isError: true);
+    } catch (_) {
+      _showToast("Broadcast failed ❌", isError: true);
     } finally {
       if (mounted) setState(() => isSubmitting = false);
     }
   }
 
   Future<void> _handleDelete(String noticeId) async {
-    setState(() => isInitialLoading = true);
     try {
       await ApiClient.dio.delete('/fee-notices/delete/$noticeId');
-      _showToast("Notice Deleted successfully 🗑️");
+      if (editingNoticeId == noticeId) {
+        setState(() {
+          editingNoticeId = null;
+          _contentController.clear();
+        });
+      }
+      _showToast("Notice deleted 🗑️");
       await _fetchData(hideLoader: true);
-    } catch (e) {
-      _showToast("Termination failed ❌", isError: true);
-    } finally {
-      if (mounted) setState(() => isInitialLoading = false);
+    } catch (_) {
+      _showToast("Failed to delete notice ❌", isError: true);
     }
   }
 
-  void _showDeleteConfirmModal(String noticeId) {
-    showGeneralDialog(
+  void _showDeleteConfirm(String noticeId) {
+    final isDark = ref.read(themeProvider) == ThemeMode.dark;
+    showDialog(
       context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Confirm Termination',
-      transitionDuration: const Duration(milliseconds: 300),
-      pageBuilder: (ctx, _, __) {
-        final themeMode = ref.watch(themeProvider);
-        final bool isDark = themeMode == ThemeMode.dark;
-
-        return Scaffold(
-          backgroundColor: Colors.transparent,
-          body: Stack(
-            children: [
-              GestureDetector(onTap: () => Navigator.pop(ctx), child: Container(color: Colors.black.withOpacity(0.6))),
-              Center(
-                child: Container(
-                  width: MediaQuery.of(context).size.width * 0.85,
-                  padding: const EdgeInsets.all(32),
-                  decoration: BoxDecoration(color: isDark ? const Color(0xFF1E293B) : Colors.white, borderRadius: BorderRadius.circular(35)),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(padding: const EdgeInsets.all(20), decoration: const BoxDecoration(color: Color(0xFFFFFBEB), shape: BoxShape.circle), child: const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 40)),
-                      const SizedBox(height: 24),
-                      const Text("CONFIRM TERMINATION?", style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic)),
-                      const SizedBox(height: 12),
-                      const Text("This action cannot be undone.", textAlign: TextAlign.center, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey, height: 1.5)),
-                      const SizedBox(height: 32),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () => Navigator.pop(ctx),
-                              child: Container(padding: const EdgeInsets.symmetric(vertical: 16), decoration: BoxDecoration(color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(20)), child: Text("NO", textAlign: TextAlign.center, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: isDark ? Colors.white : Colors.black, letterSpacing: 1.5))),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () {
-                                Navigator.pop(ctx);
-                                _handleDelete(noticeId);
-                              },
-                              child: Container(padding: const EdgeInsets.symmetric(vertical: 16), decoration: BoxDecoration(color: const Color(0xFFF43F5E), borderRadius: BorderRadius.circular(20)), child: const Text("YES, DELETE", textAlign: TextAlign.center, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1.5))),
-                            ),
-                          ),
-                        ],
-                      )
-                    ],
-                  ),
-                ).animate().scale(curve: Curves.easeOutBack),
-              ),
-            ],
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+        title: Text(
+          "Delete Notice?",
+          style: TextStyle(
+            fontWeight: FontWeight.w900,
+            color: isDark ? Colors.white : const Color(0xFF0F172A),
           ),
-        );
-      },
-    );
-  }
-
-  void _showNoticeTypeSheet(bool isDark) {
-    showModalBottomSheet(
-      context: context, backgroundColor: Colors.transparent, isScrollControlled: true,
-      builder: (context) {
-        return Container(
-          padding: const EdgeInsets.only(top: 12, left: 24, right: 24, bottom: 40),
-          decoration: BoxDecoration(color: isDark ? const Color(0xFF1E293B) : Colors.white, borderRadius: const BorderRadius.vertical(top: Radius.circular(40)), border: Border(top: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFDDE3EA), width: 2))),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(width: 50, height: 5, margin: const EdgeInsets.only(bottom: 24), decoration: BoxDecoration(color: isDark ? const Color(0xFF334155) : Colors.grey.shade300, borderRadius: BorderRadius.circular(10))),
-              const Text("SELECT NOTICE TEMPLATE", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF42A5F5), fontStyle: FontStyle.italic, letterSpacing: 1)),
-              const SizedBox(height: 20),
-              GestureDetector(
-                onTap: () {
-                  _handleNoticeSelect('fee_alert');
-                  Navigator.pop(context);
-                },
-                child: Container(
-                  width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16), margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(color: noticeType == 'fee_alert' ? const Color(0xFF42A5F5).withOpacity(0.1) : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9)), borderRadius: BorderRadius.circular(20), border: Border.all(color: noticeType == 'fee_alert' ? const Color(0xFF42A5F5) : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)))),
-                  child: Text("Fee Alert (Pending Balance Notice)", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: noticeType == 'fee_alert' ? const Color(0xFF42A5F5) : (isDark ? Colors.white : Colors.black87), fontStyle: FontStyle.italic)),
-                ),
-              ),
-              GestureDetector(
-                onTap: () {
-                  _handleNoticeSelect('others');
-                  Navigator.pop(context);
-                },
-                child: Container(
-                  width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16), margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(color: noticeType == 'others' ? const Color(0xFF42A5F5).withOpacity(0.1) : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9)), borderRadius: BorderRadius.circular(20), border: Border.all(color: noticeType == 'others' ? const Color(0xFF42A5F5) : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)))),
-                  child: Text("Others (Custom Manual Input)", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: noticeType == 'others' ? const Color(0xFF42A5F5) : (isDark ? Colors.white : Colors.black87), fontStyle: FontStyle.italic)),
-                ),
-              ),
-              if (noticeType.isNotEmpty)
-                GestureDetector(
-                  onTap: () {
-                    setState(() {
-                      noticeType = '';
-                      _contentController.clear();
-                      editingNoticeId = null;
-                    });
-                    Navigator.pop(context);
-                  },
-                  child: Container(
-                    width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 16),
-                    decoration: BoxDecoration(color: const Color(0xFFF43F5E).withOpacity(0.1), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFF43F5E).withOpacity(0.3))),
-                    child: const Text("❌ CANCEL SELECTION", textAlign: TextAlign.center, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFFF43F5E), letterSpacing: 2)),
-                  ),
-                ),
-            ],
+        ),
+        content: Text(
+          "Permanently remove this notice from history? This cannot be undone.",
+          style: TextStyle(
+              fontSize: 12.5,
+              color: isDark ? Colors.white70 : Colors.black54),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("CANCEL",
+                style: TextStyle(fontWeight: FontWeight.w900)),
           ),
-        );
-      },
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFF43F5E),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+            ),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _handleDelete(noticeId);
+            },
+            child: const Text("DELETE",
+                style: TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w900)),
+          ),
+        ],
+      ),
     );
   }
 
   void _showToast(String message, {bool isError = false}) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            Icon(isError ? Icons.error : Icons.check_circle, color: Colors.white, size: 20),
+            Icon(isError ? Icons.error : Icons.check_circle,
+                color: Colors.white, size: 18),
             const SizedBox(width: 10),
-            Expanded(child: Text(message, style: const TextStyle(fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, fontSize: 12))),
+            Expanded(
+              child: Text(message,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontStyle: FontStyle.italic,
+                      fontSize: 12)),
+            ),
           ],
         ),
-        backgroundColor: isError ? const Color(0xFFF43F5E) : const Color(0xFF10B981),
+        backgroundColor:
+            isError ? const Color(0xFFF43F5E) : const Color(0xFF10B981),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        margin: const EdgeInsets.all(20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        margin: const EdgeInsets.all(16),
         duration: const Duration(seconds: 3),
       ),
     );
@@ -306,385 +274,1147 @@ class _FinanceFeesNoticeState extends ConsumerState<FinanceFeesNotice> {
   Widget build(BuildContext context) {
     if (isInitialLoading) return const CustomLoader();
 
-    final themeMode = ref.watch(themeProvider);
-    final bool isDarkMode = themeMode == ThemeMode.dark;
+    final isDarkMode = ref.watch(themeProvider) == ThemeMode.dark;
+    final bgColor =
+        isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9);
+    final cardColor = isDarkMode ? const Color(0xFF1E293B) : Colors.white;
+    final cardBorder =
+        isDarkMode ? const Color(0xFF334155) : const Color(0xFFDDE3EA);
+    final textPrimary =
+        isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
+    final textSecondary =
+        isDarkMode ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final inputBg =
+        isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
 
-    final Color bgColor = isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-    final Color cardColor = isDarkMode ? const Color(0xFF1E293B) : Colors.white;
-    final Color cardBorder = isDarkMode ? const Color(0xFF334155) : const Color(0xFFDDE3EA);
-    final Color textColorPrimary = isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
-    final Color textColorSecondary = isDarkMode ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final String todayDate = DateFormat('EEE, d MMM yyyy').format(DateTime.now());
+    final templates = _getQuickTemplates();
 
-    final String todayDate = DateFormat('EEEE, d MMMM yyyy').format(DateTime.now());
+    // Compute stats
+    int totalDefaulters = 0;
+    num totalPending = 0;
+    num totalAcademic = 0;
+    num totalTransport = 0;
+    for (final cls in pendingData) {
+      final list = List<dynamic>.from(cls['students'] ?? []);
+      totalDefaulters += list.length;
+      for (final s in list) {
+        totalPending += (s['totalPending'] ?? 0) as num;
+        totalAcademic += (s['academicPending'] ?? 0) as num;
+        totalTransport += (s['transportPending'] ?? 0) as num;
+      }
+    }
+
+    // Filtered defaulters
+    final q = defaulterSearch.trim().toLowerCase();
+    final filteredClasses = pendingData.map((cls) {
+      final clsName = (cls['className'] ?? '').toString();
+      final list = List<dynamic>.from(cls['students'] ?? []);
+      if (q.isEmpty) return {'className': clsName, 'students': list};
+      final clsMatches = clsName.toLowerCase().contains(q);
+      final matched = list
+          .where((s) =>
+              clsMatches ||
+              (s['name'] ?? '').toString().toLowerCase().contains(q))
+          .toList();
+      return {'className': clsName, 'students': matched};
+    }).where((c) => (c['students'] as List).isNotEmpty).toList();
+
+    final bool allExpanded = filteredClasses.isNotEmpty &&
+        filteredClasses.every(
+            (c) => expandedClasses.contains(c['className'].toString()));
+
+    // Filtered notices
+    final filteredNotices = publishedNotices.where((n) {
+      if (historyFilter == 'ALL') return true;
+      return n['noticeType'] == historyFilter;
+    }).toList();
 
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-        if (context.canPop()) context.pop();
-        else context.go('/finance/dashboard');
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/finance/dashboard');
+        }
       },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 500),
-        color: bgColor,
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          body: RefreshIndicator(
-            color: const Color(0xFF42A5F5),
-            backgroundColor: cardColor,
-            onRefresh: _handleRefresh,
-            child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // --- STRICT UNTOUCHED PREMIUM HEADER ---
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.only(top: 60, bottom: 80, left: 24, right: 24),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF42A5F5),
-                          gradient: LinearGradient(
-                            colors: isDarkMode 
-                                ? [const Color(0xFF1E3A8A), const Color(0xFF3B82F6)] 
-                                : [const Color(0xFF64B5F6), const Color(0xFF42A5F5)],
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                          ),
-                          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(55)),
-                          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 15, offset: Offset(0, 10))],
+      child: Scaffold(
+        backgroundColor: bgColor,
+        body: RefreshIndicator(
+          color: const Color(0xFF42A5F5),
+          backgroundColor: cardColor,
+          onRefresh: () => _fetchData(hideLoader: true),
+          child: CustomScrollView(
+            controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(
+                parent: ClampingScrollPhysics()),
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  children: [
+                    // --- HEADER ---
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.only(
+                          top: 56, bottom: 76, left: 20, right: 20),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: isDarkMode
+                              ? [const Color(0xFF1E3A8A), const Color(0xFF3B82F6)]
+                              : [const Color(0xFF64B5F6), const Color(0xFF42A5F5)],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            GestureDetector(
-                              onTap: () {
-                                if (context.canPop()) context.pop();
-                                else context.go('/finance/dashboard');
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withOpacity(0.2),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: Colors.white.withOpacity(0.3)),
-                                ),
-                                child: const Icon(Icons.arrow_back, color: Colors.white, size: 24),
+                        borderRadius: const BorderRadius.vertical(
+                            bottom: Radius.circular(48)),
+                        boxShadow: const [
+                          BoxShadow(
+                              color: Colors.black12,
+                              blurRadius: 14,
+                              offset: Offset(0, 8))
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          GestureDetector(
+                            onTap: () {
+                              if (context.canPop()) {
+                                context.pop();
+                              } else {
+                                context.go('/finance/dashboard');
+                              }
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(15),
+                                border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.3)),
                               ),
+                              child: const Icon(Icons.arrow_back,
+                                  color: Colors.white, size: 22),
                             ),
-                            Column(
+                          ),
+                          Column(
+                            children: [
+                              const Text(
+                                "Fees Notice Hub",
+                                style: TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                todayDate.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white.withValues(alpha: 0.9),
+                                  letterSpacing: 1.4,
+                                ),
+                              ),
+                            ],
+                          ),
+                          GestureDetector(
+                            onTap: () => _fetchData(hideLoader: true),
+                            child: Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(15),
+                                border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.3)),
+                              ),
+                              child: const Icon(Icons.refresh_rounded,
+                                  color: Colors.white, size: 22),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ).animate().slideY(begin: -0.15, duration: 400.ms),
+
+                    // --- BODY ---
+                    Transform.translate(
+                      offset: const Offset(0, -38),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        child: Column(
+                          children: [
+                            // 4-CARD KPI GRID
+                            GridView.count(
+                              crossAxisCount: 2,
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              crossAxisSpacing: 10,
+                              mainAxisSpacing: 10,
+                              childAspectRatio: 1.75,
                               children: [
-                                const Text("Fees Notice Hub",
-                                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Colors.white, fontStyle: FontStyle.italic, letterSpacing: -1)),
-                                const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    const Icon(Icons.calendar_today, size: 10, color: Colors.white),
-                                    const SizedBox(width: 4),
-                                    Text(todayDate.toUpperCase(),
-                                        style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900, color: Colors.white.withOpacity(0.9), letterSpacing: 1.5)),
-                                  ],
+                                _kpiMini(
+                                  "DEFAULTERS",
+                                  "$totalDefaulters",
+                                  "${pendingData.length} Classes",
+                                  const Color(0xFFF43F5E),
+                                  cardColor,
+                                  cardBorder,
+                                  textSecondary,
+                                ),
+                                _kpiMini(
+                                  "PENDING DUES",
+                                  "₹${_inr.format(totalPending)}",
+                                  "Acd: ₹${_inr.format(totalAcademic)} • Bus: ₹${_inr.format(totalTransport)}",
+                                  Colors.amber.shade700,
+                                  cardColor,
+                                  cardBorder,
+                                  textSecondary,
                                 ),
                               ],
                             ),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.2),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: Colors.white.withOpacity(0.3)),
-                              ),
-                              child: const Icon(Icons.campaign, color: Colors.white, size: 24),
-                            ),
-                          ],
-                        ),
-                      ).animate().slideY(begin: -0.2, duration: 500.ms),
 
-                      // --- DYNAMIC BODY CONTENT ---
-                      Transform.translate(
-                        offset: const Offset(0, -40),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              
-                              // 1. NOTIFIER SELECTOR TRIGGER
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(32),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF42A5F5),
-                                  borderRadius: BorderRadius.circular(40),
-                                  boxShadow: [BoxShadow(color: const Color(0xFF42A5F5).withOpacity(0.4), blurRadius: 15, offset: const Offset(0, 5))]
+                            const SizedBox(height: 14),
+
+                            // COMPOSER CARD
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(18),
+                              decoration: BoxDecoration(
+                                color: cardColor,
+                                borderRadius: BorderRadius.circular(28),
+                                border: Border.all(
+                                  color: editingNoticeId != null
+                                      ? Colors.amber
+                                      : cardBorder,
+                                  width: editingNoticeId != null ? 1.5 : 1,
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text("NOTICE TEMPLATE", style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.white.withOpacity(0.8), letterSpacing: 2, fontStyle: FontStyle.italic)),
-                                    const SizedBox(height: 20),
-                                    GestureDetector(
-                                      onTap: () => _showNoticeTypeSheet(isDarkMode),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-                                        child: Row(
-                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                noticeType == 'fee_alert' ? 'Fee Alert' : noticeType == 'others' ? 'Others (Custom Notice)' : 'Choose Notice Template',
-                                                maxLines: 1, overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: noticeType.isEmpty ? const Color(0xFF94A3B8) : const Color(0xFF1E293B), fontStyle: FontStyle.italic)
-                                              ),
+                                boxShadow: const [
+                                  BoxShadow(
+                                      color: Colors.black12,
+                                      blurRadius: 10,
+                                      offset: Offset(0, 4))
+                                ],
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        editingNoticeId != null
+                                            ? "EDITING PUBLISHED NOTICE"
+                                            : "COMPOSE FEE BROADCAST",
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w900,
+                                          color: editingNoticeId != null
+                                              ? Colors.amber.shade700
+                                              : textPrimary,
+                                          letterSpacing: 1,
+                                          fontStyle: FontStyle.italic,
+                                        ),
+                                      ),
+                                      if (editingNoticeId != null)
+                                        GestureDetector(
+                                          onTap: () => setState(() {
+                                            editingNoticeId = null;
+                                            activeTemplateId = '';
+                                            _contentController.clear();
+                                          }),
+                                          child: const Text("CANCEL",
+                                              style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: Color(0xFFF43F5E))),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+
+                                  // Channel Toggle (fee_alert | others)
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: _channelBtn(
+                                          "FEE ALERT",
+                                          Icons.campaign_rounded,
+                                          noticeType == 'fee_alert',
+                                          const Color(0xFFF43F5E),
+                                          inputBg,
+                                          cardBorder,
+                                          textSecondary,
+                                          () => setState(
+                                              () => noticeType = 'fee_alert'),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: _channelBtn(
+                                          "CUSTOM",
+                                          Icons.edit_note_rounded,
+                                          noticeType == 'others',
+                                          const Color(0xFF42A5F5),
+                                          inputBg,
+                                          cardBorder,
+                                          textSecondary,
+                                          () => setState(
+                                              () => noticeType = 'others'),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+
+                                  // 4 One-Tap Templates
+                                  Text("ONE-TAP TEMPLATES",
+                                      style: TextStyle(
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w900,
+                                          color: textSecondary,
+                                          letterSpacing: 1.2)),
+                                  const SizedBox(height: 8),
+                                  GridView.count(
+                                    crossAxisCount: 2,
+                                    shrinkWrap: true,
+                                    physics:
+                                        const NeverScrollableScrollPhysics(),
+                                    crossAxisSpacing: 8,
+                                    mainAxisSpacing: 8,
+                                    childAspectRatio: 2.7,
+                                    children: templates.map((tpl) {
+                                      final active =
+                                          activeTemplateId == tpl['id'];
+                                      return GestureDetector(
+                                        onTap: () {
+                                          setState(() {
+                                            editingNoticeId = null;
+                                            activeTemplateId = tpl['id']!;
+                                            noticeType = tpl['type']!;
+                                            _contentController.text =
+                                                tpl['body']!;
+                                          });
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 10, vertical: 6),
+                                          decoration: BoxDecoration(
+                                            color: active
+                                                ? const Color(0xFF42A5F5)
+                                                    .withValues(alpha: 0.14)
+                                                : inputBg,
+                                            borderRadius:
+                                                BorderRadius.circular(13),
+                                            border: Border.all(
+                                              color: active
+                                                  ? const Color(0xFF42A5F5)
+                                                  : cardBorder,
                                             ),
-                                            const Icon(Icons.keyboard_arrow_down, color: Color(0xFF42A5F5)),
-                                          ],
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Text(
+                                                tpl['label']!,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: active
+                                                        ? const Color(0xFF42A5F5)
+                                                        : textPrimary),
+                                              ),
+                                              Text(
+                                                tpl['badge']!.toUpperCase(),
+                                                style: TextStyle(
+                                                    fontSize: 8,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: textSecondary),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+                                  const SizedBox(height: 12),
+
+                                  // Textarea
+                                  Container(
+                                    padding: const EdgeInsets.all(14),
+                                    decoration: BoxDecoration(
+                                      color: inputBg,
+                                      borderRadius: BorderRadius.circular(18),
+                                      border: Border.all(color: cardBorder),
+                                    ),
+                                    child: TextField(
+                                      controller: _contentController,
+                                      maxLines: 6,
+                                      onChanged: (_) => setState(() {}),
+                                      style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: textPrimary,
+                                          height: 1.45),
+                                      decoration: InputDecoration(
+                                        hintText:
+                                            "Pick a template above or type your fee announcement...",
+                                        hintStyle: TextStyle(
+                                            fontSize: 11.5,
+                                            color: textSecondary),
+                                        border: InputBorder.none,
+                                        contentPadding: EdgeInsets.zero,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+
+                                  // Broadcast Button
+                                  GestureDetector(
+                                    onTap: isSubmitting ? null : _handlePublish,
+                                    child: Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 15),
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: editingNoticeId != null
+                                              ? [
+                                                  Colors.amber.shade600,
+                                                  Colors.orange.shade600
+                                                ]
+                                              : [
+                                                  const Color(0xFF42A5F5),
+                                                  const Color(0xFF1E6FD9)
+                                                ],
+                                        ),
+                                        borderRadius: BorderRadius.circular(18),
+                                      ),
+                                      child: isSubmitting
+                                          ? const Center(
+                                              child: SizedBox(
+                                                width: 18,
+                                                height: 18,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                        color: Colors.white,
+                                                        strokeWidth: 2.5),
+                                              ),
+                                            )
+                                          : Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                const Icon(Icons.send_rounded,
+                                                    color: Colors.white,
+                                                    size: 15),
+                                                const SizedBox(width: 8),
+                                                Text(
+                                                  editingNoticeId != null
+                                                      ? "UPDATE NOTICE LOG"
+                                                      : "BROADCAST FEE NOTICE",
+                                                  style: const TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      color: Colors.white,
+                                                      letterSpacing: 1.2),
+                                                ),
+                                              ],
+                                            ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+
+                            const SizedBox(height: 16),
+
+                            // 2-TAB SWITCHER (DEFAULTERS vs NOTICE HISTORY)
+                            Container(
+                              padding: const EdgeInsets.all(5),
+                              decoration: BoxDecoration(
+                                color: cardColor,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: cardBorder),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onTap: () => setState(
+                                          () => activeTab = 'defaulters'),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 11),
+                                        decoration: BoxDecoration(
+                                          color: activeTab == 'defaulters'
+                                              ? const Color(0xFF42A5F5)
+                                              : Colors.transparent,
+                                          borderRadius:
+                                              BorderRadius.circular(15),
+                                        ),
+                                        child: Text(
+                                          "PENDING ($totalDefaulters)",
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: activeTab == 'defaulters'
+                                                ? Colors.white
+                                                : textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onTap: () =>
+                                          setState(() => activeTab = 'history'),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 11),
+                                        decoration: BoxDecoration(
+                                          color: activeTab == 'history'
+                                              ? const Color(0xFF42A5F5)
+                                              : Colors.transparent,
+                                          borderRadius:
+                                              BorderRadius.circular(15),
+                                        ),
+                                        child: Text(
+                                          "HISTORY (${publishedNotices.length})",
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: activeTab == 'history'
+                                                ? Colors.white
+                                                : textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+
+                            const SizedBox(height: 14),
+
+                            // ================= TAB 1: PENDING BY CLASS =================
+                            if (activeTab == 'defaulters') ...[
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: cardColor,
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(color: cardBorder),
+                                      ),
+                                      child: TextField(
+                                        onChanged: (v) => setState(
+                                            () => defaulterSearch = v),
+                                        style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: textPrimary),
+                                        decoration: InputDecoration(
+                                          prefixIcon: Icon(Icons.search_rounded,
+                                              size: 18, color: textSecondary),
+                                          hintText:
+                                              "Search defaulter or class...",
+                                          hintStyle: TextStyle(
+                                              fontSize: 11.5,
+                                              color: textSecondary),
+                                          border: InputBorder.none,
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                  vertical: 12),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (filteredClasses.isNotEmpty) ...[
+                                    const SizedBox(width: 8),
+                                    GestureDetector(
+                                      onTap: () {
+                                        setState(() {
+                                          if (allExpanded) {
+                                            expandedClasses.clear();
+                                          } else {
+                                            for (final c in filteredClasses) {
+                                              expandedClasses.add(
+                                                  c['className'].toString());
+                                            }
+                                          }
+                                        });
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 13),
+                                        decoration: BoxDecoration(
+                                          color: cardColor,
+                                          borderRadius:
+                                              BorderRadius.circular(16),
+                                          border: Border.all(color: cardBorder),
+                                        ),
+                                        child: Text(
+                                          allExpanded ? "COLLAPSE" : "EXPAND",
+                                          style: const TextStyle(
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w900,
+                                              color: Color(0xFF42A5F5)),
                                         ),
                                       ),
                                     ),
                                   ],
-                                ),
-                              ).animate().fadeIn().slideY(begin: 0.1),
-
-                              // 2. COMPILE CONTAINER (DABBA FIXED HERE)
-                              AnimatedSize(
-                                duration: const Duration(milliseconds: 300),
-                                child: noticeType.isNotEmpty ? Container(
-                                  margin: const EdgeInsets.only(top: 24),
-                                  padding: const EdgeInsets.all(24),
-                                  decoration: BoxDecoration(
-                                    color: cardColor, 
-                                    borderRadius: BorderRadius.circular(35), 
-                                    border: Border.all(color: cardBorder), 
-                                    boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 4))]
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      // 🔥 FIX: Inner Box hatakar seedha TextField daal diya 🔥
-                                      TextField(
-                                        controller: _contentController,
-                                        maxLines: 8,
-                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textColorPrimary, height: 1.5),
-                                        decoration: InputDecoration(
-                                          hintText: noticeType == 'others' ? "Write your message here..." : "Compiling template content...",
-                                          hintStyle: TextStyle(fontSize: 12, color: textColorSecondary.withOpacity(0.5)),
-                                          border: InputBorder.none, // Removes inner borders
-                                          contentPadding: EdgeInsets.zero, // Removes inner padding
-                                        ),
-                                      ),
-                                      const SizedBox(height: 24), // Extra spacing before button
-                                      GestureDetector(
-                                        onTap: isSubmitting ? null : _handlePublish,
-                                        child: Container(
-                                          width: double.infinity,
-                                          padding: const EdgeInsets.symmetric(vertical: 18),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF42A5F5), 
-                                            borderRadius: BorderRadius.circular(20), 
-                                            boxShadow: [BoxShadow(color: const Color(0xFF42A5F5).withOpacity(0.3), blurRadius: 10, offset: const Offset(0, 4))]
-                                          ),
-                                          child: isSubmitting 
-                                            ? const Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)))
-                                            : Row(
-                                                mainAxisAlignment: MainAxisAlignment.center,
-                                                children: [
-                                                  const Icon(Icons.send, color: Colors.white, size: 14),
-                                                  const SizedBox(width: 8),
-                                                  Text(editingNoticeId != null ? "UPDATE NOTICE LOGS" : "SEND NOTICE", style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 2)),
-                                                ],
-                                              ),
-                                        ),
-                                      )
-                                    ],
-                                  ),
-                                ).animate().fadeIn().slideY(begin: 0.1) : const SizedBox.shrink(),
+                                ],
                               ),
-
-                              const SizedBox(height: 32),
-
-                              // 3. FEE NOTICE HISTORY
-                              Text("FEE NOTICE HISTORY", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: textColorPrimary, letterSpacing: 2, fontStyle: FontStyle.italic)),
-                              const SizedBox(height: 16),
-                              if (publishedNotices.isEmpty)
+                              const SizedBox(height: 12),
+                              if (filteredClasses.isEmpty)
                                 Container(
-                                  width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 30),
-                                  decoration: BoxDecoration(color: cardColor, borderRadius: BorderRadius.circular(30), border: Border.all(color: cardBorder, style: BorderStyle.solid)),
-                                  child: Text("No published logs found", textAlign: TextAlign.center, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: textColorSecondary, letterSpacing: 1.5)),
+                                  width: double.infinity,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 34),
+                                  decoration: BoxDecoration(
+                                    color: cardColor,
+                                    borderRadius: BorderRadius.circular(24),
+                                    border: Border.all(color: cardBorder),
+                                  ),
+                                  child: Text(
+                                    "All Class Accounts Are Up To Date ✅",
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w900,
+                                        color: textSecondary),
+                                  ),
                                 )
                               else
-                                ...publishedNotices.map((notice) {
-                                  bool isAlert = notice['noticeType'] == 'fee_alert';
-                                  DateTime noticeDate = DateTime.tryParse(notice['createdAt']?.toString() ?? notice['date']?.toString() ?? '') ?? DateTime.now();
+                                ...filteredClasses.map((cls) {
+                                  final cName = cls['className'].toString();
+                                  final students =
+                                      cls['students'] as List<dynamic>;
+                                  final bool isOpen =
+                                      expandedClasses.contains(cName) ||
+                                          defaulterSearch.trim().isNotEmpty;
+                                  final num clsSum = students.fold<num>(
+                                      0,
+                                      (sum, s) =>
+                                          sum +
+                                          ((s['totalPending'] ?? 0) as num));
 
                                   return Container(
-                                    margin: const EdgeInsets.only(bottom: 16),
-                                    padding: const EdgeInsets.all(20),
-                                    decoration: BoxDecoration(color: cardColor, borderRadius: BorderRadius.circular(30), border: Border.all(color: cardBorder), boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 4))]),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.all(12),
-                                              decoration: BoxDecoration(color: isAlert ? const Color(0xFFF43F5E).withOpacity(0.1) : const Color(0xFFF59E0B).withOpacity(0.1), borderRadius: BorderRadius.circular(16)),
-                                              child: Icon(Icons.campaign, size: 20, color: isAlert ? const Color(0xFFF43F5E) : const Color(0xFFF59E0B)),
-                                            ),
-                                            const SizedBox(width: 16),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(notice['title']?.toString().toUpperCase() ?? 'NOTICE', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: textColorPrimary, letterSpacing: -0.5)),
-                                                  const SizedBox(height: 4),
-                                                  Text(notice['content']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: textColorSecondary, height: 1.4)),
-                                                  const SizedBox(height: 8),
-                                                  Row(
-                                                    children: [
-                                                      Icon(Icons.access_time, size: 10, color: textColorSecondary),
-                                                      const SizedBox(width: 4),
-                                                      Text(DateFormat('hh:mm a • dd MMM yyyy').format(noticeDate), style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: textColorSecondary, letterSpacing: 1)),
-                                                    ],
-                                                  )
-                                                ],
-                                              ),
-                                            )
-                                          ],
-                                        ),
-                                        const SizedBox(height: 16),
-                                        Row(
-                                          mainAxisAlignment: MainAxisAlignment.end,
-                                          children: [
-                                            GestureDetector(
-                                              onTap: () {
-                                                setState(() {
-                                                  editingNoticeId = notice['_id'];
-                                                  noticeType = notice['noticeType'] ?? 'others';
-                                                  _contentController.text = notice['content'] ?? '';
-                                                });
-                                              },
-                                              child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: const Color(0xFF42A5F5).withOpacity(0.1), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFF42A5F5).withOpacity(0.3))), child: const Icon(Icons.edit, size: 14, color: Color(0xFF42A5F5))),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            GestureDetector(
-                                              onTap: () => _showDeleteConfirmModal(notice['_id']),
-                                              child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: const Color(0xFFF43F5E).withOpacity(0.1), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFF43F5E).withOpacity(0.3))), child: const Icon(Icons.delete, size: 14, color: Color(0xFFF43F5E))),
-                                            ),
-                                          ],
-                                        )
-                                      ],
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    decoration: BoxDecoration(
+                                      color: cardColor,
+                                      borderRadius: BorderRadius.circular(24),
+                                      border: Border.all(color: cardBorder),
                                     ),
-                                  ).animate().fadeIn().slideY(begin: 0.1);
-                                }),
-
-                              const SizedBox(height: 32),
-
-                              // 4. PENDING FEES BY CLASS (ACCORDION)
-                              Text("PENDING FEES BY CLASS", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: const Color(0xFF42A5F5), letterSpacing: 2, fontStyle: FontStyle.italic)),
-                              const SizedBox(height: 16),
-                              if (pendingData.isEmpty)
-                                Container(
-                                  width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 30),
-                                  decoration: BoxDecoration(color: cardColor, borderRadius: BorderRadius.circular(30), border: Border.all(color: cardBorder, style: BorderStyle.solid)),
-                                  child: Text("All Class Accounts Are Up to Date", textAlign: TextAlign.center, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: textColorSecondary, letterSpacing: 1.5)),
-                                )
-                              else
-                                ...pendingData.map((cls) {
-                                  List<dynamic> classStudents = cls['students'] ?? [];
-                                  bool isExpanded = expandedClass == cls['className'];
-
-                                  return Container(
-                                    margin: const EdgeInsets.only(bottom: 16),
-                                    decoration: BoxDecoration(color: cardColor, borderRadius: BorderRadius.circular(35), border: Border.all(color: cardBorder), boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 4))]),
                                     child: Column(
                                       children: [
                                         GestureDetector(
-                                          onTap: () {
-                                            setState(() {
-                                              expandedClass = isExpanded ? null : cls['className'];
-                                            });
-                                          },
+                                          onTap: () => setState(() {
+                                            if (expandedClasses
+                                                .contains(cName)) {
+                                              expandedClasses.remove(cName);
+                                            } else {
+                                              expandedClasses.add(cName);
+                                            }
+                                          }),
                                           child: Container(
-                                            padding: const EdgeInsets.all(24),
-                                            color: Colors.transparent, // Required for tap
+                                            padding: const EdgeInsets.all(16),
+                                            color: Colors.transparent,
                                             child: Row(
-                                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment
+                                                      .spaceBetween,
                                               children: [
-                                                Row(
+                                                Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
                                                   children: [
-                                                    Container(padding: const EdgeInsets.all(12), decoration: const BoxDecoration(color: Color(0xFF42A5F5), shape: BoxShape.circle), child: const Icon(Icons.layers, size: 18, color: Colors.white)),
-                                                    const SizedBox(width: 16),
-                                                    Column(
-                                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                                      children: [
-                                                        Text("CLASS ${cls['className']}".toUpperCase(), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: textColorPrimary, fontStyle: FontStyle.italic)),
-                                                        const SizedBox(height: 4),
-                                                        Text("${classStudents.length} Defaulters Found", style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Color(0xFFF43F5E), letterSpacing: 1)),
-                                                      ],
+                                                    Text(
+                                                      "CLASS $cName"
+                                                          .toUpperCase(),
+                                                      style: TextStyle(
+                                                          fontSize: 14,
+                                                          fontWeight:
+                                                              FontWeight.w900,
+                                                          color: textPrimary),
+                                                    ),
+                                                    Text(
+                                                      "${students.length} Defaulter(s)",
+                                                      style: const TextStyle(
+                                                          fontSize: 10,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          color: Color(
+                                                              0xFFF43F5E)),
                                                     ),
                                                   ],
                                                 ),
-                                                Icon(isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, color: textColorPrimary, size: 20),
+                                                Row(
+                                                  children: [
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 10,
+                                                          vertical: 5),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                                0xFFF43F5E)
+                                                            .withValues(
+                                                                alpha: 0.12),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(10),
+                                                      ),
+                                                      child: Text(
+                                                        "₹${_inr.format(clsSum)}",
+                                                        style: const TextStyle(
+                                                            fontSize: 11,
+                                                            fontWeight:
+                                                                FontWeight.w900,
+                                                            color: Color(
+                                                                0xFFF43F5E)),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 6),
+                                                    Icon(
+                                                      isOpen
+                                                          ? Icons
+                                                              .keyboard_arrow_up
+                                                          : Icons
+                                                              .keyboard_arrow_down,
+                                                      color: textSecondary,
+                                                    ),
+                                                  ],
+                                                ),
                                               ],
                                             ),
                                           ),
                                         ),
-                                        
-                                        // ACCORDION EXPANDED CONTENT
-                                        AnimatedSize(
-                                          duration: const Duration(milliseconds: 300),
-                                          curve: Curves.easeInOut,
-                                          child: isExpanded ? Container(
-                                            padding: const EdgeInsets.only(left: 24, right: 24, bottom: 24),
+                                        if (isOpen)
+                                          Padding(
+                                            padding: const EdgeInsets.fromLTRB(
+                                                14, 0, 14, 14),
                                             child: Column(
-                                              children: classStudents.map((std) {
-                                                return Container(
-                                                  margin: const EdgeInsets.only(top: 12),
-                                                  padding: const EdgeInsets.all(16),
-                                                  decoration: BoxDecoration(color: isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC), borderRadius: BorderRadius.circular(20), border: Border.all(color: cardBorder)),
-                                                  child: Row(
-                                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                                    children: [
-                                                      Row(
-                                                        children: [
-                                                          Icon(Icons.person, size: 14, color: textColorSecondary),
-                                                          const SizedBox(width: 8),
-                                                          Text(std['name']?.toString().toUpperCase() ?? 'UNKNOWN', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: textColorPrimary)),
+                                              children: students.map((std) {
+                                                final stuId = (std['_id'] ??
+                                                        std['studentId'] ??
+                                                        '')
+                                                    .toString();
+                                                final num acd =
+                                                    (std['academicPending'] ??
+                                                        0) as num;
+                                                final num bus =
+                                                    (std['transportPending'] ??
+                                                        0) as num;
+                                                return GestureDetector(
+                                                  onTap: stuId.isEmpty
+                                                      ? null
+                                                      : () => context.push(
+                                                          '/finance/student-ledger/$stuId'),
+                                                  child: Container(
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                            top: 8),
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                            12),
+                                                    decoration: BoxDecoration(
+                                                      color: inputBg,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              16),
+                                                      border: Border.all(
+                                                          color: cardBorder),
+                                                    ),
+                                                    child: Row(
+                                                      children: [
+                                                        Expanded(
+                                                          child: Column(
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .start,
+                                                            children: [
+                                                              Text(
+                                                                (std['name'] ??
+                                                                        'UNKNOWN')
+                                                                    .toString()
+                                                                    .toUpperCase(),
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                                style: TextStyle(
+                                                                    fontSize:
+                                                                        11.5,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w900,
+                                                                    color:
+                                                                        textPrimary),
+                                                              ),
+                                                              const SizedBox(
+                                                                  height: 3),
+                                                              Text(
+                                                                [
+                                                                  if (acd > 0)
+                                                                    "Acd: ₹${_inr.format(acd)}",
+                                                                  if (bus > 0)
+                                                                    "Bus: ₹${_inr.format(bus)}",
+                                                                ].join(" • "),
+                                                                style: TextStyle(
+                                                                    fontSize:
+                                                                        9.5,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w700,
+                                                                    color:
+                                                                        textSecondary),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                        Text(
+                                                          "₹${_inr.format(std['totalPending'] ?? 0)}",
+                                                          style: TextStyle(
+                                                              fontSize: 12.5,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w900,
+                                                              color: Colors
+                                                                  .amber
+                                                                  .shade700),
+                                                        ),
+                                                        if (stuId
+                                                            .isNotEmpty) ...[
+                                                          const SizedBox(
+                                                              width: 6),
+                                                          const Icon(
+                                                              Icons
+                                                                  .chevron_right_rounded,
+                                                              size: 16,
+                                                              color: Color(
+                                                                  0xFF42A5F5)),
                                                         ],
-                                                      ),
-                                                      Container(
-                                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                                        decoration: BoxDecoration(color: const Color(0xFFF59E0B).withOpacity(0.1), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFF59E0B).withOpacity(0.3))),
-                                                        child: Text("₹${NumberFormat('#,##,###').format(std['totalPending'] ?? 0)}", style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Color(0xFFF59E0B), fontStyle: FontStyle.italic)),
-                                                      )
-                                                    ],
+                                                      ],
+                                                    ),
                                                   ),
                                                 );
                                               }).toList(),
                                             ),
-                                          ) : const SizedBox.shrink(),
-                                        )
+                                          ),
                                       ],
                                     ),
-                                  ).animate().fadeIn().slideY(begin: 0.1);
-                                })
+                                  );
+                                }),
                             ],
-                          ),
+
+                            // ================= TAB 2: PUBLISHED HISTORY =================
+                            if (activeTab == 'history') ...[
+                              Row(
+                                children: [
+                                  {'id': 'ALL', 'label': 'ALL'},
+                                  {'id': 'fee_alert', 'label': 'FEE ALERTS'},
+                                  {'id': 'others', 'label': 'CUSTOM'},
+                                ].map((f) {
+                                  final active = historyFilter == f['id'];
+                                  return GestureDetector(
+                                    onTap: () => setState(
+                                        () => historyFilter = f['id']!),
+                                    child: Container(
+                                      margin: const EdgeInsets.only(right: 8),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 7),
+                                      decoration: BoxDecoration(
+                                        color: active
+                                            ? const Color(0xFF42A5F5)
+                                            : cardColor,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                            color: active
+                                                ? const Color(0xFF42A5F5)
+                                                : cardBorder),
+                                      ),
+                                      child: Text(
+                                        f['label']!,
+                                        style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: active
+                                                ? Colors.white
+                                                : textSecondary),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                              const SizedBox(height: 12),
+                              if (filteredNotices.isEmpty)
+                                Container(
+                                  width: double.infinity,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 34),
+                                  decoration: BoxDecoration(
+                                    color: cardColor,
+                                    borderRadius: BorderRadius.circular(24),
+                                    border: Border.all(color: cardBorder),
+                                  ),
+                                  child: Text(
+                                    "No published notices found",
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w900,
+                                        color: textSecondary),
+                                  ),
+                                )
+                              else
+                                ...filteredNotices.map((notice) {
+                                  final isAlert =
+                                      notice['noticeType'] == 'fee_alert';
+                                  final dt = DateTime.tryParse(
+                                          (notice['createdAt'] ??
+                                                  notice['date'] ??
+                                                  '')
+                                              .toString()) ??
+                                      DateTime.now();
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    padding: const EdgeInsets.all(16),
+                                    decoration: BoxDecoration(
+                                      color: cardColor,
+                                      borderRadius: BorderRadius.circular(24),
+                                      border: Border.all(color: cardBorder),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.all(10),
+                                              decoration: BoxDecoration(
+                                                color: (isAlert
+                                                        ? const Color(0xFFF43F5E)
+                                                        : const Color(0xFF42A5F5))
+                                                    .withValues(alpha: 0.12),
+                                                borderRadius:
+                                                    BorderRadius.circular(13),
+                                              ),
+                                              child: Icon(
+                                                Icons.campaign_rounded,
+                                                size: 18,
+                                                color: isAlert
+                                                    ? const Color(0xFFF43F5E)
+                                                    : const Color(0xFF42A5F5),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    (notice['title'] ??
+                                                            (isAlert
+                                                                ? 'FEE REMINDER ALERT'
+                                                                : 'SCHOOL NOTICE'))
+                                                        .toString()
+                                                        .toUpperCase(),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                        fontSize: 12.5,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color: textPrimary),
+                                                  ),
+                                                  Text(
+                                                    DateFormat(
+                                                            'hh:mm a • dd MMM yyyy')
+                                                        .format(dt),
+                                                    style: TextStyle(
+                                                        fontSize: 9.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: textSecondary),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            GestureDetector(
+                                              onTap: () {
+                                                setState(() {
+                                                  editingNoticeId =
+                                                      notice['_id'];
+                                                  noticeType =
+                                                      notice['noticeType'] ??
+                                                          'others';
+                                                  activeTemplateId = '';
+                                                  _contentController.text =
+                                                      (notice['content'] ?? '')
+                                                          .toString();
+                                                });
+                                                _scrollController.animateTo(
+                                                  0,
+                                                  duration: const Duration(
+                                                      milliseconds: 400),
+                                                  curve: Curves.easeOut,
+                                                );
+                                              },
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.all(8),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFF42A5F5)
+                                                      .withValues(alpha: 0.12),
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                                child: const Icon(
+                                                    Icons.edit_rounded,
+                                                    size: 15,
+                                                    color: Color(0xFF42A5F5)),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            GestureDetector(
+                                              onTap: () => _showDeleteConfirm(
+                                                  notice['_id'].toString()),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.all(8),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFF43F5E)
+                                                      .withValues(alpha: 0.12),
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                                child: const Icon(
+                                                    Icons.delete_outline_rounded,
+                                                    size: 15,
+                                                    color: Color(0xFFF43F5E)),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 12),
+                                        Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            color: inputBg,
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                            border:
+                                                Border.all(color: cardBorder),
+                                          ),
+                                          child: Text(
+                                            (notice['content'] ?? '').toString(),
+                                            style: TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: textPrimary,
+                                                height: 1.45),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }),
+                            ],
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 50), // 🔥 BOTTOM 50px LOCKED 🔥
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 50),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _kpiMini(String label, String value, String sub, Color accent,
+      Color cardColor, Color cardBorder, Color textSecondary) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label,
+              style: TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w900,
+                  color: textSecondary,
+                  letterSpacing: 1)),
+          Text(value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 18, fontWeight: FontWeight.w900, color: accent)),
+          Text(sub,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                  color: textSecondary)),
+        ],
+      ),
+    );
+  }
+
+  Widget _channelBtn(String label, IconData icon, bool active, Color activeCol,
+      Color bg, Color border, Color textSecondary, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 11),
+        decoration: BoxDecoration(
+          color: active ? activeCol : bg,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: active ? activeCol : border),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 15, color: active ? Colors.white : textSecondary),
+            const SizedBox(width: 6),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    color: active ? Colors.white : textSecondary,
+                    letterSpacing: 0.8)),
+          ],
         ),
       ),
     );

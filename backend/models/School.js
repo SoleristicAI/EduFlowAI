@@ -65,11 +65,31 @@ const schoolSchema = new mongoose.Schema({
        lastAutoOffMonth: { type: Number } // <--- YE NAYI FIELD ADD KARO (Month track karne ke liye)
    },
 
-    // --- DAY 110: ONLINE PAYMENT GATEWAY CONFIG ---
     paymentSettings: {
-        upiId: { type: String, default: "" }, 
-        merchantName: { type: String, default: "" }, 
-        isActive: { type: Boolean, default: false } 
+        // 1. ICICI Eazypay (Automated Gateway)
+        eazypay: {
+            isEnabled: { type: Boolean, default: false },
+            mode: { type: String, enum: ['SANDBOX', 'UAT', 'LIVE'], default: 'LIVE' },
+            merchantId: { type: String, default: '' },
+            submerchantId: { type: String, default: '45' },
+            aesKeyEncrypted: { type: String, default: '' }, // AES-256 encrypted at rest
+            hasAesKey: { type: Boolean, default: false }
+        },
+        // 2. Direct UPI (Backup / Zero-MDR)
+        upiId: { type: String, default: '' },
+        merchantName: { type: String, default: '' },
+        isActive: { type: Boolean, default: false },
+        // 3. Direct Bank Transfer (Optional NEFT/IMPS)
+        bankDetails: {
+            isEnabled: { type: Boolean, default: false },
+            accountHolder: { type: String, default: '' },
+            bankName: { type: String, default: '' },
+            accountNumber: { type: String, default: '' },
+            ifscCode: { type: String, default: '' }
+        },
+        // 4. Parent Flexible / Partial Payment Rules
+        allowPartialPayment: { type: Boolean, default: true },
+        minPartialAmount: { type: Number, default: 500 }
     },
 
     isDeleted: { type: Boolean, default: false }

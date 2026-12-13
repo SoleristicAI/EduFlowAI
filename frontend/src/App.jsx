@@ -69,6 +69,7 @@ import AdminSchoolLogo from './pages/admin/AdminSchoolLogo';
 import AdminAdmitCard from './pages/admin/AdminAdmitCard';
 import AdminManageAdmitCards from './pages/admin/AdminManageAdmitCards';
 import AdminAcademicCalendar from './pages/admin/AdminAcademicCalendar';
+import AdminGateway from './pages/admin/AdminGateway';
 import AdminFeedback from './pages/admin/AdminFeedback';
 import SessionPromotion from './pages/admin/SessionPromotion';
 import FacultyTracking from './pages/FacultyTracking';
@@ -826,6 +827,7 @@ const [showBypass, setShowBypass] = useState(false);
           <Route path="/finance/fees-notice" element={<FeesNoticeManager />} />
           <Route path="/finance/concessions" element={<FeeConcessions />} />
           <Route path="/admin/concessions" element={<FeeConcessions />} />
+          <Route path="/admin/gateway" element={<AdminGateway />} />
           <Route path="/finance/extra-charges" element={<ExtraCharges />} />
           <Route path="/admin/extra-charges" element={<ExtraCharges />} />
           <Route path="/finance/alumni-dues" element={<AlumniDues />} />
