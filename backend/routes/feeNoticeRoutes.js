@@ -49,168 +49,45 @@ router.get('/view', protect, async (req, res) => {
 });
 
 // =========================================================================
-// 🔥 FIXED: FETCH CLASSES HAVING STUDENTS WITH PENDING FEES (ACADEMIC + TRANSPORT SPLIT) 🔥
+// 🔥 SYNCED WITH EXECUTIVE ENGINE (EXACT CONCESSIONS + FINES + TRANSPORT) 🔥
 // =========================================================================
 router.get('/pending-by-classes', protect, financeOnly, async (req, res) => {
     try {
-        const User = require('../models/User');
-        const FeeStructure = require('../models/FeeStructure');
-        const Fee = require('../models/Fee');
-        const School = require('../models/School'); 
+        const { compileExecutiveOverview } = require('../utils/feeExecutiveEngine');
+        const overview = await compileExecutiveOverview(req.user.schoolId, null);
 
-        const schoolId = req.user.schoolId;
-        const schoolData = await School.findById(schoolId);
-        const targetSession = schoolData?.activeSession || '2026-2027';
-        
-        const sessionFilter = targetSession === '2026-2027' 
-            ? { $or: [{ session: targetSession }, { session: { $exists: false } }] }
-            : { session: targetSession };
+        const classLedgerMap = {};
 
-        const students = await User.find({ 
-            schoolId, 
-            role: 'student',
-            status: { $nin: ['Left', 'Alumni'] }
-        }).select('name grade createdAt transportStop'); // 🔥 Transport info bhi nikal li
+        for (const d of (overview?.defaulters || [])) {
+            const grade = d.grade || 'Unassigned';
+            const academicDue = (Number(d.academicPending) || 0) + (Number(d.extraChargesPending) || 0);
+            const transportDue = Number(d.transportPending) || 0;
+            const totalPending = Number(d.totalPending) || (academicDue + transportDue);
 
-        let classLedgerMap = {};
-
-        for (let student of students) {
-            if (!student.grade) continue;
-
-            const rawGrade = student.grade;
-            const numericPart = rawGrade.match(/\d+/);
-            const classMatch = numericPart ? `Class ${numericPart[0]}` : rawGrade;
-            
-            const structure = await FeeStructure.findOne({ schoolId, className: classMatch });
-            
-            let monthlyUnit = 0;
-            let oneTimeFixed = 0;
-
-            if (structure && structure.fees) {
-                Object.keys(structure.fees).forEach(k => {
-                    const feeItem = structure.fees[k];
-                    if (feeItem && !feeItem.isNone && feeItem.amount > 0) {
-                        if (feeItem.billingCycle === 'monthly') monthlyUnit += Number(feeItem.amount);
-                        else oneTimeFixed += Number(feeItem.amount);
-                    }
-                });
-            }
-
-            const transportMonthly = student.transportStop?.price ? Number(student.transportStop.price) : 0;
-
-            // --- ⏳ TIME-FREEZE LOGIC ⏳ ---
-            const joinDate = new Date(student.createdAt);
-            let calculationEndDate = new Date(); 
-            let effectiveStartDate = joinDate;
-            let isLegacyStudent = false;
-
-            if (schoolData.sessionStartDate) {
-                const sStart = new Date(schoolData.sessionStartDate);
-                if (joinDate < sStart) {
-                    effectiveStartDate = sStart;
-                    isLegacyStudent = true; 
+            if (totalPending > 0) {
+                if (!classLedgerMap[grade]) {
+                    classLedgerMap[grade] = [];
                 }
-            }
-
-            let monthsElapsed = 0;
-            if (calculationEndDate >= effectiveStartDate) {
-                monthsElapsed = (calculationEndDate.getFullYear() - effectiveStartDate.getFullYear()) * 12 + (calculationEndDate.getMonth() - effectiveStartDate.getMonth());
-                if (!isLegacyStudent) monthsElapsed += 1; 
-            }
-            if (monthsElapsed < 0) monthsElapsed = 0;
-            if (monthsElapsed > 12) monthsElapsed = 12;
-
-            // 🔥 LEGACY DUES CALCULATION 🔥
-            let carryForwardDues = 0;
-            let carryForwardAdvance = 0;
-
-            if (schoolData.activeSession !== '2026-2027') {
-                const legacyPayments = await Fee.find({
-                    student: student._id, schoolId, status: 'Verified',
-                    $or: [{ session: '2026-2027' }, { session: { $exists: false } }]
-                });
-                const totalLegacyPaid = legacyPayments.reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0);
-                
-                let prevClassMatch = classMatch;
-                let altPrevClassMatch = rawGrade;
-                if (numericPart && parseInt(numericPart[0]) > 1) {
-                    const prevNum = parseInt(numericPart[0]) - 1;
-                    prevClassMatch = `Class ${prevNum}`;
-                    altPrevClassMatch = rawGrade.replace(numericPart[0], prevNum); 
-                }
-
-                const legacyStructure = await FeeStructure.findOne({ 
-                    schoolId, 
-                    $or: [{ className: prevClassMatch }, { className: altPrevClassMatch }] 
-                });
-
-                if (legacyStructure && legacyStructure.fees) {
-                    let legacyMonthly = 0, legacyOneTime = 0;
-                    Object.keys(legacyStructure.fees).forEach(k => {
-                        if (legacyStructure.fees[k] && !legacyStructure.fees[k].isNone && legacyStructure.fees[k].amount > 0) {
-                            if (legacyStructure.fees[k].billingCycle === 'monthly') legacyMonthly += legacyStructure.fees[k].amount;
-                            else legacyOneTime += legacyStructure.fees[k].amount;
-                        }
-                    });
-                    
-                    const today = new Date();
-                    const legacyEndDate = schoolData.sessionStartDate ? new Date(schoolData.sessionStartDate) : new Date(today.getFullYear(), 3, 1);
-                    
-                    let legacyMonths = Math.max(1, (legacyEndDate.getFullYear() - joinDate.getFullYear()) * 12 + (legacyEndDate.getMonth() - joinDate.getMonth()) + 1);
-                    if (legacyMonths > 12) legacyMonths = 12;
-                    if (joinDate > legacyEndDate) legacyMonths = 0;
-
-                    const legacyExpected = (legacyMonthly * legacyMonths) + legacyOneTime;
-                    const legacyNet = legacyExpected - totalLegacyPaid;
-
-                    if (legacyNet > 0) carryForwardDues = legacyNet;
-                    else if (legacyNet < 0) carryForwardAdvance = Math.abs(legacyNet);
-                }
-            }
-
-            // 🔥 SEPARATE CURRENT SESSION PAYMENTS 🔥
-            const verifiedPayments = await Fee.find({
-                student: student._id, schoolId, status: 'Verified', ...sessionFilter
-            });
-
-            const paidAcademic = verifiedPayments.filter(f => f.feeType !== 'Transport').reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0);
-            const paidTransport = verifiedPayments.filter(f => f.feeType === 'Transport').reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0);
-
-            // 🔥 SPLIT ACADEMIC CALCULATION 🔥
-            const expectedAcademicMonthly = (monthlyUnit * monthsElapsed) + carryForwardDues;
-            const combinedAcademicPaid = paidAcademic + carryForwardAdvance;
-
-            let remainingOneTime = Math.max(0, oneTimeFixed - combinedAcademicPaid);
-            let surplusAfterOneTime = Math.max(0, combinedAcademicPaid - oneTimeFixed);
-            let academicPending = Math.max(0, expectedAcademicMonthly - surplusAfterOneTime) + remainingOneTime;
-
-            // 🔥 SPLIT TRANSPORT CALCULATION 🔥
-            const expectedTransport = transportMonthly * monthsElapsed; // Simplified without exemptions for ledger
-            const transportPending = Math.max(0, expectedTransport - paidTransport);
-
-            const netOutstanding = academicPending + transportPending;
-
-            // Agar Academic ya Transport kisi me bhi pending hai, toh list mein daalo
-            if (netOutstanding > 0) {
-                if (!classLedgerMap[student.grade]) {
-                    classLedgerMap[student.grade] = [];
-                }
-                classLedgerMap[student.grade].push({
-                    name: student.name,
-                    academicPending: academicPending,     // Alag bhej diya
-                    transportPending: transportPending,   // Alag bhej diya
-                    totalPending: netOutstanding          // Combined bhej diya
+                classLedgerMap[grade].push({
+                    _id: d._id,
+                    studentId: d._id,
+                    name: d.name,
+                    academicPending: academicDue,
+                    extraChargesPending: Number(d.extraChargesPending) || 0,
+                    transportPending: transportDue,
+                    totalPending
                 });
             }
         }
 
-        const formatOutput = Object.keys(classLedgerMap).map(gradeName => ({
-            className: gradeName,
-            students: classLedgerMap[gradeName]
-        })).sort((a, b) => a.className.localeCompare(b.className));
+        const formatOutput = Object.keys(classLedgerMap)
+            .map(gradeName => ({
+                className: gradeName,
+                students: classLedgerMap[gradeName].sort((a, b) => b.totalPending - a.totalPending)
+            }))
+            .sort((a, b) => a.className.localeCompare(b.className));
 
         res.json(formatOutput);
-
     } catch (error) {
         console.error("PENDING_CLASSES_ROUTE_ERROR:", error);
         res.status(500).json({ message: 'Neural Ledger extraction failure' });

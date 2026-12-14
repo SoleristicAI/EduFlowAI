@@ -22,7 +22,7 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
   bool isInitialLoading = true;
   bool isSubmitting = false;
 
-  List<Map<String, dynamic>> classes = [];
+  List<String> classes = [];
   List<Map<String, dynamic>> students = [];
 
   // Form State
@@ -71,7 +71,11 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
   final List<Map<String, dynamic>> paymentModes = const [
     {'id': 'Cash', 'label': 'Cash', 'icon': Icons.payments_rounded},
     {'id': 'UPI', 'label': 'UPI / QR', 'icon': Icons.qr_code_2_rounded},
-    {'id': 'Bank Transfer', 'label': 'Bank', 'icon': Icons.account_balance_rounded},
+    {
+      'id': 'Bank Transfer',
+      'label': 'Bank',
+      'icon': Icons.account_balance_rounded
+    },
     {'id': 'Cheque', 'label': 'Cheque', 'icon': Icons.receipt_long_rounded},
   ];
 
@@ -153,15 +157,18 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
           final settingsRes = await ApiClient.dio.get('/fees/settings/penalty');
           fetchedUpi =
               (settingsRes.data?['paymentSettings']?['upiId'] ?? '').toString();
-          fetchedMerchant =
-              (settingsRes.data?['paymentSettings']?['merchantName'] ??
-                      fetchedMerchant)
-                  .toString();
+          fetchedMerchant = (settingsRes.data?['paymentSettings']
+                      ?['merchantName'] ??
+                  fetchedMerchant)
+              .toString();
         } catch (_) {}
       }
 
       if (mounted) {
-        List<Map<String, dynamic>> rawGrades = List<Map<String, dynamic>>.from(classesRes.data ?? []);
+        List<String> rawGrades = (classesRes.data as List? ?? [])
+            .where((e) => e != null && e.toString().trim().isNotEmpty)
+            .map((e) => e.toString().trim())
+            .toList();
         rawGrades.sort((a, b) {
           String g1 = a.toString().trim();
           String g2 = b.toString().trim();
@@ -220,7 +227,10 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
       final res = await ApiClient.dio
           .get('/fees/setup/students/${Uri.encodeComponent(grade)}');
       if (mounted) {
-        final list = List<Map<String, dynamic>>.from(res.data ?? []);
+        final list = (res.data as List? ?? [])
+            .whereType()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
         list.sort((a, b) => (a['name'] ?? '')
             .toString()
             .toLowerCase()
@@ -378,7 +388,8 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
 
   String _buildUpiQrPayload() {
     if (upiId.isEmpty) return '';
-    final stuName = (_selectedStudent?['name'] ?? selectedEnrollmentNo).toString();
+    final stuName =
+        (_selectedStudent?['name'] ?? selectedEnrollmentNo).toString();
     final note = '$feeType Fee - $stuName';
     final safeNote = note.length > 45 ? note.substring(0, 45) : note;
     return 'upi://pay?pa=${Uri.encodeComponent(upiId)}'
@@ -527,7 +538,8 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
                           fontSize: 15,
                           fontWeight: FontWeight.w900,
                           fontStyle: FontStyle.italic,
-                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          color:
+                              isDark ? Colors.white : const Color(0xFF0F172A),
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -552,7 +564,8 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
                             infoRow("TYPE & MODE", "$feeType • $paymentMode"),
                             infoRow("DATE",
                                 "${_dayController.text} $month ${_yearController.text}"),
-                            if (refText.isNotEmpty) infoRow("REFERENCE", refText),
+                            if (refText.isNotEmpty)
+                              infoRow("REFERENCE", refText),
                             const Divider(height: 18),
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -596,8 +609,9 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w900,
-                                    color:
-                                        isDark ? Colors.white70 : Colors.black87,
+                                    color: isDark
+                                        ? Colors.white70
+                                        : Colors.black87,
                                     letterSpacing: 1.2,
                                   ),
                                 ),
@@ -732,8 +746,14 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           colors: isDarkMode
-                              ? [const Color(0xFF1E3A8A), const Color(0xFF3B82F6)]
-                              : [const Color(0xFF64B5F6), const Color(0xFF42A5F5)],
+                              ? [
+                                  const Color(0xFF1E3A8A),
+                                  const Color(0xFF3B82F6)
+                                ]
+                              : [
+                                  const Color(0xFF64B5F6),
+                                  const Color(0xFF42A5F5)
+                                ],
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                         ),
@@ -1291,7 +1311,8 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
                                     borderRadius: BorderRadius.circular(24),
                                     boxShadow: [
                                       BoxShadow(
-                                        color: feeAccent.withValues(alpha: 0.35),
+                                        color:
+                                            feeAccent.withValues(alpha: 0.35),
                                         blurRadius: 16,
                                         offset: const Offset(0, 6),
                                       ),
@@ -1905,8 +1926,7 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
         borderRadius: BorderRadius.circular(26),
         border: Border.all(color: cardBorder),
         boxShadow: const [
-          BoxShadow(
-              color: Colors.black12, blurRadius: 8, offset: Offset(0, 3))
+          BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 3))
         ],
       ),
       child: Column(
@@ -1937,8 +1957,8 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
 
   Widget _buildSelectorBox(
       String text, Color bg, Color border, Color textColor) {
-    final bool isPlaceholder =
-        text.toLowerCase().contains('choose') || text.toLowerCase().contains('search or pick');
+    final bool isPlaceholder = text.toLowerCase().contains('choose') ||
+        text.toLowerCase().contains('search or pick');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
       decoration: BoxDecoration(
@@ -1989,7 +2009,8 @@ class _FinanceAddPaymentState extends ConsumerState<FinanceAddPayment> {
                 height: 5,
                 margin: const EdgeInsets.only(bottom: 18),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF334155) : Colors.grey.shade300,
+                  color:
+                      isDark ? const Color(0xFF334155) : Colors.grey.shade300,
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),

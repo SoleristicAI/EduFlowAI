@@ -439,154 +439,149 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
                           children: [
                             // Top Row: Live Sync Badge + Session Switcher + Manual Refresh
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        width: 7,
-                                        height: 7,
-                                        decoration: const BoxDecoration(
-                                          color: Color(0xFF34D399),
-                                          shape: BoxShape.circle,
+                                Flexible(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 6,
+                                          height: 6,
+                                          decoration: const BoxDecoration(
+                                            color: Color(0xFF34D399),
+                                            shape: BoxShape.circle,
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      const Text(
-                                        "FINANCE DESK • LIVE",
-                                        style: TextStyle(
-                                          fontSize: 9,
-                                          fontWeight: FontWeight.w900,
-                                          color: Colors.white,
-                                          letterSpacing: 1.3,
+                                        const SizedBox(width: 5),
+                                        const Flexible(
+                                          child: Text(
+                                            "FINANCE • LIVE",
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 8.5,
+                                              fontWeight: FontWeight.w900,
+                                              color: Colors.white,
+                                              letterSpacing: 0.8,
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
-                                Row(
-                                  children: [
-                                    PopupMenuButton<String>(
-                                      initialValue: activeSession,
-                                      position: PopupMenuPosition.under,
-                                      color: cardColor,
-                                      elevation: 8,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(16),
+                                const SizedBox(width: 6),
+                                PopupMenuButton<String>(
+                                  initialValue: activeSession,
+                                  position: PopupMenuPosition.under,
+                                  color: cardColor,
+                                  elevation: 8,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  onSelected: (String newValue) {
+                                    setState(() => activeSession = newValue);
+                                    _fetchStats(
+                                      isRefresh: true,
+                                      sessionParam: newValue,
+                                    );
+                                  },
+                                  itemBuilder: (BuildContext context) {
+                                    return availableSessions.map((session) {
+                                      return PopupMenuItem<String>(
+                                        value: session,
+                                        child: Text(
+                                          session,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontStyle: FontStyle.italic,
+                                            color: activeSession == session
+                                                ? const Color(0xFF42A5F5)
+                                                : textColorPrimary,
+                                          ),
+                                        ),
+                                      );
+                                    }).toList();
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: Colors.white.withValues(alpha: 0.2),
                                       ),
-                                      onSelected: (String newValue) {
-                                        setState(
-                                            () => activeSession = newValue);
-                                        _fetchStats(
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.history,
+                                          color: Color(0xFF42A5F5),
+                                          size: 12,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          activeSession ?? '...',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 9.5,
+                                          ),
+                                        ),
+                                        const Icon(
+                                          Icons.arrow_drop_down,
+                                          color: Colors.white70,
+                                          size: 15,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                GestureDetector(
+                                  onTap: isRefreshing
+                                      ? null
+                                      : () => _fetchStats(
                                             isRefresh: true,
-                                            sessionParam: newValue);
-                                      },
-                                      itemBuilder: (BuildContext context) {
-                                        return availableSessions.map((session) {
-                                          return PopupMenuItem<String>(
-                                            value: session,
-                                            child: Text(
-                                              session,
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w900,
-                                                fontStyle: FontStyle.italic,
-                                                color: activeSession == session
-                                                    ? const Color(0xFF42A5F5)
-                                                    : textColorPrimary,
-                                              ),
-                                            ),
-                                          );
-                                        }).toList();
-                                      },
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 11,
-                                          vertical: 6,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white
-                                              .withValues(alpha: 0.14),
-                                          borderRadius:
-                                              BorderRadius.circular(14),
-                                          border: Border.all(
-                                            color: Colors.white
-                                                .withValues(alpha: 0.2),
+                                            sessionParam: activeSession,
                                           ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(
-                                              Icons.history,
-                                              color: Color(0xFF42A5F5),
-                                              size: 13,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              activeSession ?? '...',
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontWeight: FontWeight.w900,
-                                                fontSize: 10,
-                                                letterSpacing: 0.8,
-                                              ),
-                                            ),
-                                            const Icon(
-                                              Icons.arrow_drop_down,
-                                              color: Colors.white70,
-                                              size: 16,
-                                            ),
-                                          ],
-                                        ),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(6),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(11),
+                                      border: Border.all(
+                                        color: Colors.white.withValues(alpha: 0.2),
                                       ),
                                     ),
-                                    const SizedBox(width: 6),
-                                    GestureDetector(
-                                      onTap: isRefreshing
-                                          ? null
-                                          : () => _fetchStats(
-                                              isRefresh: true,
-                                              sessionParam: activeSession),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(7),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white
-                                              .withValues(alpha: 0.14),
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          border: Border.all(
-                                            color: Colors.white
-                                                .withValues(alpha: 0.2),
+                                    child: isRefreshing
+                                        ? const SizedBox(
+                                            width: 13,
+                                            height: 13,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.refresh_rounded,
+                                            color: Colors.white,
+                                            size: 14,
                                           ),
-                                        ),
-                                        child: isRefreshing
-                                            ? const SizedBox(
-                                                width: 14,
-                                                height: 14,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                  strokeWidth: 2,
-                                                  color: Colors.white,
-                                                ),
-                                              )
-                                            : const Icon(
-                                                Icons.refresh_rounded,
-                                                color: Colors.white,
-                                                size: 15,
-                                              ),
-                                      ),
-                                    ),
-                                  ],
+                                  ),
                                 ),
                               ],
                             ),
