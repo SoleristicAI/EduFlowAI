@@ -20,8 +20,7 @@ import {
   Database, KeyRound, Layers, Cpu, Bell
 } from "lucide-react";
 
-// 👇 APNE PLAY STORE AUR APP STORE KE ASLI LINKS BAS YAHAN PASTE KAR DENA 👇
-const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=YOUR_PACKAGE_NAME";
+const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.soleristicai.eduflowai";
 const APP_STORE_URL = "https://apps.apple.com/in/app/eduflowai/idYOUR_APPLE_ID";
 
 function StoreDownloadButtons({ dark = false }) {
@@ -160,6 +159,7 @@ const TESTIMONIALS = [
 export default function LandingPage() {
   const navigate = useNavigate();
   const heroRef = useRef(null);
+  const lenisRef = useRef(null);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openFAQ, setOpenFAQ] = useState(0);
@@ -167,18 +167,26 @@ export default function LandingPage() {
   const [scrolled, setScrolled] = useState(false);
 
   const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
-  // Modal khula ho toh peeche ka page bilkul scroll nahi hoga
+  // Modal scroll lock (Desktop Lenis + Android/iPhone safe)
   useEffect(() => {
     if (isLeadModalOpen) {
+      lenisRef.current?.stop();
       document.body.style.overflow = "hidden";
-      document.documentElement.style.overflow = "hidden";
     } else {
       document.body.style.overflow = "";
       document.documentElement.style.overflow = "";
+      lenisRef.current?.start();
+      const t = setTimeout(() => {
+        document.body.style.overflow = "";
+        document.documentElement.style.overflow = "";
+        lenisRef.current?.resize();
+      }, 150);
+      return () => clearTimeout(t);
     }
     return () => {
       document.body.style.overflow = "";
       document.documentElement.style.overflow = "";
+      lenisRef.current?.start();
     };
   }, [isLeadModalOpen]);
   const [selectedPlanType, setSelectedPlanType] = useState("General");
@@ -232,7 +240,12 @@ export default function LandingPage() {
 
 
   useEffect(() => {
+    // Android / iPhone par native touch scroll use hoga — page kabhi freeze nahi hoga
+    const isDesktopPointer = window.matchMedia("(pointer: fine)").matches;
+    if (!isDesktopPointer) return;
+
     const lenis = new Lenis({ duration: 1.2, smoothWheel: true });
+    lenisRef.current = lenis;
     let rafId;
     const raf = (time) => {
       lenis.raf(time);
@@ -242,6 +255,7 @@ export default function LandingPage() {
     return () => {
       cancelAnimationFrame(rafId);
       lenis.destroy();
+      lenisRef.current = null;
     };
   }, []);
 
