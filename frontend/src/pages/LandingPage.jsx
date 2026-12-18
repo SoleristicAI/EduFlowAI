@@ -166,29 +166,53 @@ export default function LandingPage() {
   const [activeSection, setActiveSection] = useState("home");
   const [scrolled, setScrolled] = useState(false);
 
-  const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
-  // Modal scroll lock (Desktop Lenis + Android/iPhone safe)
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(min-width: 1024px) and (pointer: fine)").matches : false
+  );
+
   useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px) and (pointer: fine)");
+    const onChange = (e) => setIsDesktop(e.matches);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+
+  const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
+  useEffect(() => {
+    const unlockScroll = () => {
+      document.body.style.removeProperty("overflow");
+      document.body.style.removeProperty("position");
+      document.body.style.removeProperty("top");
+      document.body.style.removeProperty("width");
+      document.body.style.removeProperty("touch-action");
+      document.documentElement.style.removeProperty("overflow");
+      document.documentElement.style.removeProperty("touch-action");
+    };
+
     if (isLeadModalOpen) {
-      lenisRef.current?.stop();
-      document.body.style.overflow = "hidden";
+      if (isDesktop) {
+        lenisRef.current?.stop();
+        document.body.style.overflow = "hidden";
+      }
     } else {
-      document.body.style.overflow = "";
-      document.documentElement.style.overflow = "";
+      // Mobile keyboard open ho toh pehle cleanly close/blur karo
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      unlockScroll();
       lenisRef.current?.start();
       const t = setTimeout(() => {
-        document.body.style.overflow = "";
-        document.documentElement.style.overflow = "";
+        unlockScroll();
         lenisRef.current?.resize();
-      }, 150);
+      }, 250);
       return () => clearTimeout(t);
     }
+
     return () => {
-      document.body.style.overflow = "";
-      document.documentElement.style.overflow = "";
+      unlockScroll();
       lenisRef.current?.start();
     };
-  }, [isLeadModalOpen]);
+  }, [isLeadModalOpen, isDesktop]);
   const [selectedPlanType, setSelectedPlanType] = useState("General");
 
   const [moduleTab, setModuleTab] = useState("all");
@@ -324,7 +348,7 @@ export default function LandingPage() {
   ];
 
   return (
-    <div className="bg-[#F6F9FE] text-slate-900 min-h-screen relative overflow-x-hidden font-sans selection:bg-[#42A5F5]/20 selection:text-[#1E6FD9]">
+    <div className="bg-[#F6F9FE] text-slate-900 min-h-screen relative overflow-x-clip font-sans selection:bg-[#42A5F5]/20 selection:text-[#1E6FD9]">
 
       {/* ==================== TOP SCROLL PROGRESS BEAM ==================== */}
       <motion.div
@@ -625,7 +649,7 @@ export default function LandingPage() {
               </motion.div>
 
               <motion.div
-                style={{ rotateX: heroTilt, scale: heroScale, y: heroY }}
+                style={isDesktop ? { rotateX: heroTilt, scale: heroScale, y: heroY } : undefined}
                 className="bg-slate-950 rounded-[2.2rem] p-3 sm:p-4 shadow-[0_40px_110px_rgba(15,23,42,0.3)] border border-slate-800"
               >
                 <div className="bg-gradient-to-br from-[#0F172A] via-[#131C31] to-[#0B1120] rounded-[1.6rem] p-5 sm:p-7 text-left text-white space-y-6">

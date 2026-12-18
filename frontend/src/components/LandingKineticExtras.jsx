@@ -202,7 +202,7 @@ export function CampusOrbitalSystem({ onBookDemo }) {
     >
       {/* LEFT: ORBITING SOLAR ECOSYSTEM */}
       <div className="lg:col-span-6 flex items-center justify-center py-6">
-        <div className="relative w-[310px] h-[310px] sm:w-[410px] sm:h-[410px] flex items-center justify-center">
+        <div className="relative w-[290px] h-[290px] sm:w-[410px] sm:h-[410px] flex items-center justify-center">
           {/* Ambient Core Halo */}
           <motion.div
             animate={{ scale: [1, 1.18, 1], opacity: [0.3, 0.55, 0.3] }}
@@ -218,13 +218,13 @@ export function CampusOrbitalSystem({ onBookDemo }) {
           />
 
           {/* Outer Orbit Track */}
-          <div className="absolute w-[270px] h-[270px] sm:w-[355px] sm:h-[355px] rounded-full border border-blue-200/90 shadow-[inset_0_0_40px_rgba(66,165,245,0.08)]" />
+          <div className="absolute w-[225px] h-[225px] sm:w-[355px] sm:h-[355px] rounded-full border border-blue-200/90 shadow-[inset_0_0_40px_rgba(66,165,245,0.08)]" />
 
           {/* Revolving Orbit Container */}
           <motion.div
             animate={{ rotate: 360 }}
             transition={{ duration: 42, repeat: Infinity, ease: "linear" }}
-            className="absolute w-[270px] h-[270px] sm:w-[355px] sm:h-[355px]"
+            className="absolute w-[225px] h-[225px] sm:w-[355px] sm:h-[355px]"
           >
             {ORBIT_ROLES.map((role, idx) => {
               const Icon = role.icon;

@@ -223,17 +223,69 @@ class _StudentPaymentMethodsState extends ConsumerState<StudentPaymentMethods> {
     }
   }
 
-  // 2. LAUNCH UPI APP ON SAME PHONE
-  Future<void> _launchUpiApp(String upiDeepLink) async {
-    final uri = Uri.parse(upiDeepLink);
-    try {
-      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!launched) {
-        _showToast("No UPI app found. Copy UPI ID or scan QR.", isError: true);
-      }
-    } catch (_) {
-      _showToast("Could not open UPI app. Copy UPI ID instead.", isError: true);
+  // NPCI-compliant UPI query (keeps '@' raw in pa= so GPay/PhonePe/Paytm accept it)
+  String _buildUpiQuery(String rawUpiId, String rawMerchantName) {
+    final cleanUpi = rawUpiId.trim();
+    final cleanMerchant =
+        rawMerchantName.trim().isEmpty ? 'School' : rawMerchantName.trim();
+    final cleanAmount = amount.toStringAsFixed(2);
+    final note = '${widget.feeType} Fee';
+    return 'pa=$cleanUpi&pn=${Uri.encodeComponent(cleanMerchant)}&am=$cleanAmount&cu=INR&tn=${Uri.encodeComponent(note)}';
+  }
+
+  // 2. LAUNCH UPI APP ON SAME PHONE (Android + iOS Smart Fallback)
+  Future<void> _launchUpiApp(
+    String rawUpiId,
+    String rawMerchantName, {
+    String? preferredApp,
+  }) async {
+    final cleanUpi = rawUpiId.trim();
+    if (cleanUpi.isEmpty) {
+      _showToast("School UPI ID not configured!", isError: true);
+      return;
     }
+
+    final query = _buildUpiQuery(cleanUpi, rawMerchantName);
+    final List<String> candidates = [];
+
+    if (preferredApp == 'gpay') {
+      candidates.addAll(['tez://upi/pay?$query', 'gpay://upi/pay?$query']);
+    } else if (preferredApp == 'phonepe') {
+      candidates.add('phonepe://pay?$query');
+    } else if (preferredApp == 'paytm') {
+      candidates.add('paytmmp://pay?$query');
+    } else {
+      if (!Platform.isIOS) {
+        candidates.add('upi://pay?$query');
+      }
+      candidates.addAll([
+        'tez://upi/pay?$query',
+        'gpay://upi/pay?$query',
+        'phonepe://pay?$query',
+        'paytmmp://pay?$query',
+      ]);
+    }
+
+    for (final link in candidates) {
+      final uri = Uri.parse(link);
+      try {
+        final launched =
+            await launchUrl(uri, mode: LaunchMode.externalApplication);
+        if (launched) return;
+      } catch (e) {
+        debugPrint("UPI external launch failed ($link): $e");
+        try {
+          final launchedDefault =
+              await launchUrl(uri, mode: LaunchMode.platformDefault);
+          if (launchedDefault) return;
+        } catch (e2) {
+          debugPrint("UPI default launch failed ($link): $e2");
+        }
+      }
+    }
+
+    _showToast("No UPI app opened. Please copy UPI ID or scan QR.",
+        isError: true);
   }
 
   // 3. SUBMIT DIRECT UPI / BANK PROOF (UTR + OPTIONAL SCREENSHOT)
@@ -314,8 +366,8 @@ class _StudentPaymentMethodsState extends ConsumerState<StudentPaymentMethods> {
 
     final String upiId = (options!['upiId'] ?? '').toString();
     final String merchantName = (options!['merchantName'] ?? options!['schoolName'] ?? 'School').toString();
-    final String upiDeepLink = upiId.isNotEmpty
-        ? "upi://pay?pa=${Uri.encodeComponent(upiId)}&pn=${Uri.encodeComponent(merchantName)}&am=${amount.round()}&cu=INR&tn=${Uri.encodeComponent('${widget.feeType} Fee')}"
+    final String upiDeepLink = upiId.trim().isNotEmpty
+        ? "upi://pay?${_buildUpiQuery(upiId, merchantName)}"
         : '';
 
     return PopScope(
@@ -643,7 +695,7 @@ class _StudentPaymentMethodsState extends ConsumerState<StudentPaymentMethods> {
 
                           // 1-TAP SAME PHONE UPI LAUNCH
                           GestureDetector(
-                            onTap: () => _launchUpiApp(upiDeepLink),
+                            onTap: () => _launchUpiApp(upiId, merchantName),
                             child: Container(
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(vertical: 16),
@@ -664,6 +716,45 @@ class _StudentPaymentMethodsState extends ConsumerState<StudentPaymentMethods> {
                                 ],
                               ),
                             ),
+                          ),
+
+                          const SizedBox(height: 12),
+
+                          // DIRECT APP SHORTCUTS (GPay / PhonePe / Paytm)
+                          Row(
+                            children: [
+                              {'id': 'gpay', 'label': 'GPay'},
+                              {'id': 'phonepe', 'label': 'PhonePe'},
+                              {'id': 'paytm', 'label': 'Paytm'},
+                            ].map((app) {
+                              return Expanded(
+                                child: GestureDetector(
+                                  onTap: () => _launchUpiApp(
+                                    upiId,
+                                    merchantName,
+                                    preferredApp: app['id'],
+                                  ),
+                                  child: Container(
+                                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                                    padding: const EdgeInsets.symmetric(vertical: 11),
+                                    decoration: BoxDecoration(
+                                      color: inputBg,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(color: borderColor),
+                                    ),
+                                    child: Text(
+                                      app['label']!,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w900,
+                                        color: textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
                           ),
 
                           const SizedBox(height: 20),
