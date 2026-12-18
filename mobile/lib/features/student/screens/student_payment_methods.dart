@@ -44,6 +44,10 @@ class _StudentPaymentMethodsState extends ConsumerState<StudentPaymentMethods> {
 
   final TextEditingController _utrController = TextEditingController();
   File? screenshot;
+  static const MethodChannel _upiChannel = MethodChannel('com.eduflowai/upi');
+  List<Map<String, dynamic>> installedUpiApps = [];
+  String? selectedUpiPackage;
+  String selectedUpiName = '';
 
   @override
   void initState() {
@@ -81,6 +85,9 @@ class _StudentPaymentMethodsState extends ConsumerState<StudentPaymentMethods> {
       }
 
       if (mounted) {
+
+        await _loadInstalledUpiApps();
+        if (!mounted) return;
         setState(() {
           options = optData;
           loading = false;
@@ -92,6 +99,45 @@ class _StudentPaymentMethodsState extends ConsumerState<StudentPaymentMethods> {
         setState(() => loading = false);
         _showToast("Failed to load payment methods.", isError: true);
       }
+    }
+  }
+
+  Future<void> _loadInstalledUpiApps() async {
+    List<Map<String, dynamic>> apps = [];
+
+    if (Platform.isAndroid) {
+      try {
+        final List<dynamic>? res =
+            await _upiChannel.invokeMethod('getInstalledUpiApps');
+        if (res != null) {
+          apps = res
+              .whereType()
+              .map((item) => {
+                    'name': (item['name'] ?? 'UPI App').toString(),
+                    'packageName': (item['packageName'] ?? '').toString(),
+                  })
+              .where((a) => a['packageName']!.isNotEmpty)
+              .toList();
+        }
+      } catch (e) {
+        debugPrint("Native UPI list error: $e");
+      }
+    }
+
+    // Fallback (iOS ya agar native list empty aaye)
+    if (apps.isEmpty) {
+      apps = [
+        {'name': 'PhonePe', 'packageName': 'phonepe'},
+        {'name': 'Google Pay', 'packageName': 'gpay'},
+        {'name': 'Paytm', 'packageName': 'paytm'},
+        {'name': 'BHIM UPI', 'packageName': 'bhim'},
+      ];
+    }
+
+    if (mounted) {
+      setState(() {
+        installedUpiApps = apps;
+      });
     }
   }
 
@@ -233,58 +279,60 @@ class _StudentPaymentMethodsState extends ConsumerState<StudentPaymentMethods> {
     return 'pa=$cleanUpi&pn=${Uri.encodeComponent(cleanMerchant)}&am=$cleanAmount&cu=INR&tn=${Uri.encodeComponent(note)}';
   }
 
-  // 2. LAUNCH UPI APP ON SAME PHONE (Android + iOS Smart Fallback)
-  Future<void> _launchUpiApp(
-    String rawUpiId,
-    String rawMerchantName, {
-    String? preferredApp,
-  }) async {
+  // 2. LAUNCH SELECTED UPI APP (EXACT PACKAGE TARGETING ON ANDROID + SCHEME FALLBACK)
+  Future<void> _launchUpiApp(String rawUpiId, String rawMerchantName) async {
     final cleanUpi = rawUpiId.trim();
     if (cleanUpi.isEmpty) {
       _showToast("School UPI ID not configured!", isError: true);
       return;
     }
 
-    final query = _buildUpiQuery(cleanUpi, rawMerchantName);
-    final List<String> candidates = [];
+    if (selectedUpiPackage == null || selectedUpiPackage!.isEmpty) {
+      _showToast("Please select a UPI app first!", isError: true);
+      return;
+    }
 
-    if (preferredApp == 'gpay') {
-      candidates.addAll(['tez://upi/pay?$query', 'gpay://upi/pay?$query']);
-    } else if (preferredApp == 'phonepe') {
-      candidates.add('phonepe://pay?$query');
-    } else if (preferredApp == 'paytm') {
-      candidates.add('paytmmp://pay?$query');
-    } else {
-      if (!Platform.isIOS) {
-        candidates.add('upi://pay?$query');
+    final query = _buildUpiQuery(cleanUpi, rawMerchantName);
+    final upiUrl = 'upi://pay?$query';
+
+    // Android par exact packageName ke saath launch karo (PhonePe select hai toh sirf PhonePe khulega)
+    if (Platform.isAndroid && selectedUpiPackage!.contains('.')) {
+      try {
+        final bool? launched = await _upiChannel.invokeMethod('launchUpiApp', {
+          'url': upiUrl,
+          'packageName': selectedUpiPackage,
+        });
+        if (launched == true) return;
+      } catch (e) {
+        debugPrint("Native UPI launch failed: $e");
       }
-      candidates.addAll([
-        'tez://upi/pay?$query',
-        'gpay://upi/pay?$query',
-        'phonepe://pay?$query',
-        'paytmmp://pay?$query',
-      ]);
+    }
+
+    // Scheme fallback (iOS ya fallback shortcuts ke liye)
+    final List<String> candidates = [];
+    if (selectedUpiPackage == 'phonepe') {
+      candidates.add('phonepe://pay?$query');
+    } else if (selectedUpiPackage == 'gpay') {
+      candidates.addAll(['tez://upi/pay?$query', 'gpay://upi/pay?$query']);
+    } else if (selectedUpiPackage == 'paytm') {
+      candidates.add('paytmmp://pay?$query');
+    } else if (selectedUpiPackage == 'bhim') {
+      candidates.add('bhim://upi/pay?$query');
+    } else {
+      candidates.add(upiUrl);
     }
 
     for (final link in candidates) {
-      final uri = Uri.parse(link);
       try {
-        final launched =
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
-        if (launched) return;
-      } catch (e) {
-        debugPrint("UPI external launch failed ($link): $e");
-        try {
-          final launchedDefault =
-              await launchUrl(uri, mode: LaunchMode.platformDefault);
-          if (launchedDefault) return;
-        } catch (e2) {
-          debugPrint("UPI default launch failed ($link): $e2");
-        }
-      }
+        final ok = await launchUrl(
+          Uri.parse(link),
+          mode: LaunchMode.externalApplication,
+        );
+        if (ok) return;
+      } catch (_) {}
     }
 
-    _showToast("No UPI app opened. Please copy UPI ID or scan QR.",
+    _showToast("Could not open $selectedUpiName. Copy UPI ID or scan QR.",
         isError: true);
   }
 
@@ -339,8 +387,11 @@ class _StudentPaymentMethodsState extends ConsumerState<StudentPaymentMethods> {
         _utrController.clear();
       });
     } else {
-      if (context.canPop()) context.pop();
-      else context.go('/student/fees');
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/student/fees');
+      }
     }
   }
 
@@ -693,72 +744,136 @@ class _StudentPaymentMethodsState extends ConsumerState<StudentPaymentMethods> {
                           ),
                           const SizedBox(height: 18),
 
-                          // 1-TAP SAME PHONE UPI LAUNCH
-                          GestureDetector(
-                            onTap: () => _launchUpiApp(upiId, merchantName),
-                            child: Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(colors: [Color(0xFF10B981), Color(0xFF0D9488)]),
-                                borderRadius: BorderRadius.circular(20),
-                                boxShadow: [BoxShadow(color: const Color(0xFF10B981).withValues(alpha: 0.3), blurRadius: 12, offset: const Offset(0, 5))],
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(Icons.open_in_new_rounded, color: Colors.white, size: 18),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    "OPEN UPI APP & PAY ₹${NumberFormat('#,##0').format(amount)}",
-                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 0.8),
-                                  ),
-                                ],
+                          // STEP A: SELECT UPI APP FROM PHONE
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              "1. CHOOSE YOUR UPI APP (${installedUpiApps.length} AVAILABLE)",
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: textSecondary,
+                                letterSpacing: 1,
                               ),
                             ),
                           ),
+                          const SizedBox(height: 10),
 
-                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: installedUpiApps.map((app) {
+                              final String pkg = app['packageName']!;
+                              final String name = app['name']!;
+                              final bool isSelected = selectedUpiPackage == pkg;
 
-                          // DIRECT APP SHORTCUTS (GPay / PhonePe / Paytm)
-                          Row(
-                            children: [
-                              {'id': 'gpay', 'label': 'GPay'},
-                              {'id': 'phonepe', 'label': 'PhonePe'},
-                              {'id': 'paytm', 'label': 'Paytm'},
-                            ].map((app) {
-                              return Expanded(
-                                child: GestureDetector(
-                                  onTap: () => _launchUpiApp(
-                                    upiId,
-                                    merchantName,
-                                    preferredApp: app['id'],
+                              return GestureDetector(
+                                onTap: () {
+                                  setState(() {
+                                    selectedUpiPackage = pkg;
+                                    selectedUpiName = name;
+                                  });
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 200),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 11),
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? const Color(0xFF10B981)
+                                            .withValues(alpha: 0.14)
+                                        : inputBg,
+                                    borderRadius: BorderRadius.circular(15),
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? const Color(0xFF10B981)
+                                          : borderColor,
+                                      width: isSelected ? 1.8 : 1,
+                                    ),
                                   ),
-                                  child: Container(
-                                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                                    padding: const EdgeInsets.symmetric(vertical: 11),
-                                    decoration: BoxDecoration(
-                                      color: inputBg,
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(color: borderColor),
-                                    ),
-                                    child: Text(
-                                      app['label']!,
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w900,
-                                        color: textPrimary,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        isSelected
+                                            ? Icons.check_circle_rounded
+                                            : Icons.account_balance_wallet_outlined,
+                                        size: 16,
+                                        color: isSelected
+                                            ? const Color(0xFF10B981)
+                                            : textSecondary,
                                       ),
-                                    ),
+                                      const SizedBox(width: 7),
+                                      Text(
+                                        name,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w900,
+                                          color: isSelected
+                                              ? const Color(0xFF10B981)
+                                              : textPrimary,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               );
                             }).toList(),
                           ),
 
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 16),
 
+                          // STEP B: PAY VIA SELECTED APP BUTTON
+                          GestureDetector(
+                            onTap: () => _launchUpiApp(upiId, merchantName),
+                            child: AnimatedOpacity(
+                              duration: const Duration(milliseconds: 200),
+                              opacity: selectedUpiPackage != null ? 1.0 : 0.65,
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(vertical: 16),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [Color(0xFF10B981), Color(0xFF0D9488)],
+                                  ),
+                                  borderRadius: BorderRadius.circular(20),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF10B981)
+                                          .withValues(alpha: 0.3),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 5),
+                                    )
+                                  ],
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Icon(Icons.open_in_new_rounded,
+                                        color: Colors.white, size: 18),
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      child: Text(
+                                        selectedUpiName.isNotEmpty
+                                            ? "PAY ₹${NumberFormat('#,##0').format(amount)} VIA ${selectedUpiName.toUpperCase()}"
+                                            : "SELECT A UPI APP ABOVE TO PAY",
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w900,
+                                          color: Colors.white,
+                                          letterSpacing: 0.8,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(height: 20),
                           // QR + COPY UPI ID
                           Container(
                             padding: const EdgeInsets.all(16),
