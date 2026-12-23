@@ -94,6 +94,18 @@ class _StudentCheckoutState extends ConsumerState<StudentCheckout> {
     final double extraOut = ((summary?['extraChargesOutstanding'] ?? 0) as num).toDouble();
     final double feeStructure = ((summary?['totalFeesStructure'] ?? 0) as num).toDouble();
 
+    final double monthlyRate = ((summary?['monthlyRate'] ?? 0) as num).toDouble();
+    final double carryForwardPending =
+        ((summary?['carryForwardPending'] ?? 0) as num).toDouble();
+    final List<Map<String, dynamic>> pendingMonths =
+        (summary?['monthlyBreakdown'] is List)
+            ? (summary!['monthlyBreakdown'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .where((m) => ((m['pending'] ?? 0) as num) > 0)
+                .toList()
+            : [];
+
     final bool allowPartial = gatewayOptions?['allowPartialPayment'] != false;
     final double configMin = ((gatewayOptions?['minPartialAmount'] ?? 500) as num).toDouble();
     final double minAllowed = totalDue < configMin ? totalDue : configMin;
@@ -115,6 +127,14 @@ class _StudentCheckoutState extends ConsumerState<StudentCheckout> {
       }
       if (feeStructure > 0 && feeStructure < totalDue) {
         quickPicks.add({'label': '1 Month Fee', 'amount': feeStructure, 'note': '1 Month Installment'});
+      }
+    }  else if (widget.feeType == 'Transport' && allowPartial) {
+      if (monthlyRate > 0 && monthlyRate < totalDue) {
+        quickPicks.add({
+          'label': '1 Month Bus',
+          'amount': monthlyRate,
+          'note': '1 Month Transport Fee',
+        });
       }
     }
 
@@ -347,6 +367,72 @@ class _StudentCheckoutState extends ConsumerState<StudentCheckout> {
                                   textSecondary,
                                   textPrimary,
                                 ),
+
+                                if (pendingMonths.isNotEmpty ||
+                                  carryForwardPending > 0) ...[
+                                const SizedBox(height: 12),
+                                Divider(color: borderColor, height: 1),
+                                const SizedBox(height: 10),
+                                Text(
+                                  "PENDING MONTHS INCLUDED (${pendingMonths.length})",
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                    color: textSecondary,
+                                    letterSpacing: 1,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    if (carryForwardPending > 0)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF43F5E)
+                                              .withValues(alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          "Prev. Session • ₹${NumberFormat('#,##0').format(carryForwardPending)}",
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w900,
+                                            color: Color(0xFFF43F5E),
+                                          ),
+                                        ),
+                                      ),
+                                    ...pendingMonths.map((m) {
+                                      final bool isPartial =
+                                          m['status'] == 'PARTIAL';
+                                      final Color c = isPartial
+                                          ? const Color(0xFFD97706)
+                                          : const Color(0xFFF43F5E);
+                                      return Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: c.withValues(alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          "${m['label']} • ₹${NumberFormat('#,##0').format(m['pending'] ?? 0)}",
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w900,
+                                            color: c,
+                                          ),
+                                        ),
+                                      );
+                                    }),
+                                  ],
+                                ),
+                              ],
                               const SizedBox(height: 14),
                               Divider(color: borderColor, height: 1),
                               const SizedBox(height: 12),

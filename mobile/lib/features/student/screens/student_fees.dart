@@ -1,22 +1,22 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart'; // 🔥 NAYA IMPORT FOR THEME
-import 'dart:ui';
-import '../../../core/network/api_client.dart';
-import '../../../shared/widgets/custom_loader.dart';
-import '../../../core/theme/theme_provider.dart'; // 🔥 APNA GLOBAL THEME PROVIDER
-import 'dart:convert';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+
+import '../../../core/network/api_client.dart';
+import '../../../shared/widgets/custom_loader.dart';
+import '../../../core/theme/theme_provider.dart';
 import '../../../core/constants/app_config.dart';
 
-// 🔥 ConsumerStatefulWidget for theme listening
 class StudentFees extends ConsumerStatefulWidget {
   const StudentFees({super.key});
 
@@ -35,6 +35,13 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
   String? lastPaidFeeId;
   bool showAutoVerifiedBanner = false;
 
+  String monthFilter = 'ALL'; // ALL | PENDING | PAID
+  bool showMonthlyItems = false;
+  bool showOneTimeItems = false;
+  bool showExtraItems = true;
+
+  final NumberFormat _inr = NumberFormat('#,##,##0');
+
   @override
   void initState() {
     super.initState();
@@ -42,7 +49,7 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
   }
 
   Future<void> _fetchSummary({String? session}) async {
-    setState(() => loading = true);
+    if (mounted) setState(() => loading = true);
     try {
       final prefs = await SharedPreferences.getInstance();
       final userStr = prefs.getString('user');
@@ -51,172 +58,174 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
         hasTransportAccess =
             userData['schoolData']?['hasTransportFeature'] ?? false;
       }
-      // 1. Agar session load nahi hua hai, toh pehle usko laao
+
       if (activeSession == null) {
         final sessionRes =
             await ApiClient.dio.get('/users/general/session-info');
-        activeSession = sessionRes.data['activeSession'];
+        activeSession = sessionRes.data['activeSession']?.toString();
         availableSessions =
             List<String>.from(sessionRes.data['allAvailableSessions'] ?? []);
       }
 
-      // 2. Fees fetch karo (jo dropdown mein select hai, ya default current)
-      final query = session ?? activeSession;
-      final response =
-          await ApiClient.dio.get('/fees/student-summary?session=$query');
+      final query = session ?? activeSession ?? '';
+      final response = await ApiClient.dio.get(
+        '/fees/student-summary?session=${Uri.encodeComponent(query)}',
+      );
 
-      setState(() {
-        summary = response.data;
-        loading = false;
-      });
+      if (mounted) {
+        setState(() {
+          summary = Map<String, dynamic>.from(response.data ?? {});
+          loading = false;
+        });
+      }
     } catch (e) {
-      print("Summary Load Error: $e");
-      setState(() => loading = false);
+      debugPrint("Summary Load Error: $e");
+      if (mounted) setState(() => loading = false);
     }
   }
 
+  String _fmt(num val) => '₹${_inr.format(val)}';
+
   Future<void> _downloadReceipt(String paymentId) async {
     try {
-      // 1. Loading Toast
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text("Generating Digital Receipt...",
-                  style: TextStyle(fontStyle: FontStyle.italic)),
-              backgroundColor: Color(0xFF42A5F5),
-              duration: Duration(seconds: 1)),
+            content: Text("Generating Digital Receipt..."),
+            backgroundColor: Color(0xFF42A5F5),
+            duration: Duration(seconds: 1),
+          ),
         );
       }
 
-      // 2. Fetch Receipt Data from API
       final response = await ApiClient.dio.get('/fees/receipt/$paymentId');
-      final p = response.data;
+      final p = Map<String, dynamic>.from(response.data ?? {});
+      final shortId = paymentId.length >= 6
+          ? paymentId.substring(paymentId.length - 6).toUpperCase()
+          : paymentId.toUpperCase();
+      final parsedDate = DateTime.tryParse((p['date'] ?? '').toString());
+      final dateStr = parsedDate != null
+          ? DateFormat('dd/MM/yyyy').format(parsedDate)
+          : 'N/A';
 
-      // 3. Create PDF Document
       final pdf = pw.Document();
-
       pdf.addPage(
         pw.Page(
           pageFormat: PdfPageFormat.a4,
           margin: const pw.EdgeInsets.all(30),
-          build: (pw.Context context) {
+          build: (pw.Context ctx) {
             return pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                // --- HEADER DESIGN ---
                 pw.Container(
-                    width: double.infinity,
-                    padding: const pw.EdgeInsets.all(20),
-                    color: const PdfColor.fromInt(0xFF0F172A), // Void Dark
-                    child: pw.Column(children: [
-                      pw.Text(
-                        (p['schoolId']?['schoolName'] ??
-                                "EDUFLOWAI INSTITUTION")
-                            .toString()
-                            .toUpperCase(),
-                        style: const pw.TextStyle(
-                            color: PdfColor.fromInt(0xFF22D3EE),
-                            fontSize: 24,
-                            fontWeight: pw.FontWeight.bold),
-                      ),
-                      pw.SizedBox(height: 5),
-                      pw.Text("OFFICIAL DIGITAL FEE RECEIPT",
-                          style: const pw.TextStyle(
-                              color: PdfColors.white, fontSize: 10)),
-                      pw.Text(
-                          p['schoolId']?['address'] ??
-                              'Digital Campus, Cloud Network',
-                          style: const pw.TextStyle(
-                              color: PdfColors.white, fontSize: 10)),
-                    ])),
-                pw.SizedBox(height: 20),
-
-                // --- RECEIPT METADATA ---
-                pw.Row(
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  width: double.infinity,
+                  padding: const pw.EdgeInsets.all(20),
+                  color: const PdfColor.fromInt(0xFF0F172A),
+                  child: pw.Column(
                     children: [
                       pw.Text(
-                          "Receipt ID: #REC-${paymentId.substring(paymentId.length - 6).toUpperCase()}",
-                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                        (p['schoolId']?['schoolName'] ?? 'EDUFLOWAI INSTITUTION')
+                            .toString()
+                            .toUpperCase(),
+                        style: pw.TextStyle(
+                          color: const PdfColor.fromInt(0xFF22D3EE),
+                          fontSize: 22,
+                          fontWeight: pw.FontWeight.bold,
+                        ),
+                      ),
+                      pw.SizedBox(height: 5),
                       pw.Text(
-                          "Date: ${DateFormat('dd/MM/yyyy').format(DateTime.parse(p['date']))}",
-                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                    ]),
+                        "OFFICIAL DIGITAL FEE RECEIPT",
+                        style: const pw.TextStyle(
+                            color: PdfColors.white, fontSize: 10),
+                      ),
+                      pw.Text(
+                        (p['schoolId']?['address'] ??
+                                'Digital Campus, Cloud Network')
+                            .toString(),
+                        style: const pw.TextStyle(
+                            color: PdfColors.white, fontSize: 10),
+                      ),
+                    ],
+                  ),
+                ),
                 pw.SizedBox(height: 20),
-
-                // --- DATA TABLE ---
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text("Receipt ID: #REC-$shortId",
+                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                    pw.Text("Date: $dateStr",
+                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                  ],
+                ),
+                pw.SizedBox(height: 20),
                 pw.TableHelper.fromTextArray(
                   headers: ['FIELD', 'STUDENT INFORMATION'],
                   headerStyle: pw.TextStyle(
-                      color: const PdfColor.fromInt(0xFF22D3EE),
-                      fontWeight: pw.FontWeight.bold),
+                    color: const PdfColor.fromInt(0xFF22D3EE),
+                    fontWeight: pw.FontWeight.bold,
+                  ),
                   headerDecoration: const pw.BoxDecoration(
-                      color: PdfColor.fromInt(0xFF0F172A)),
+                    color: PdfColor.fromInt(0xFF0F172A),
+                  ),
                   cellPadding: const pw.EdgeInsets.all(10),
                   data: [
-                    ['STUDENT NAME', p['student']?['name'] ?? 'N/A'],
-                    ['ENROLLMENT NO', p['student']?['enrollmentNo'] ?? 'N/A'],
-                    ['GRADE/CLASS', p['student']?['grade'] ?? 'N/A'],
-                    ['FEE COMPONENT', p['feeCategory'] ?? 'General Fees'],
-                    ['FATHER NAME', p['student']?['fatherName'] ?? 'N/A'],
-                    ['PAYMENT MODE', p['paymentMode'] ?? 'N/A'],
-                    ['BILLING MONTH', '${p['month']} ${p['year']}'],
+                    ['STUDENT NAME', (p['student']?['name'] ?? 'N/A').toString()],
+                    ['ENROLLMENT NO', (p['student']?['enrollmentNo'] ?? 'N/A').toString()],
+                    ['GRADE/CLASS', (p['student']?['grade'] ?? 'N/A').toString()],
+                    ['FEE COMPONENT', (p['feeCategory'] ?? 'General Fees').toString()],
+                    ['FATHER NAME', (p['student']?['fatherName'] ?? 'N/A').toString()],
+                    ['PAYMENT MODE', (p['paymentMode'] ?? 'N/A').toString()],
+                    ['BILLING MONTH', '${p['month'] ?? ''} ${p['year'] ?? ''}'.trim()],
                   ],
                 ),
-
-                pw.SizedBox(height: 30),
+                pw.SizedBox(height: 28),
                 pw.Divider(
                     color: const PdfColor.fromInt(0xFF22D3EE), thickness: 2),
                 pw.SizedBox(height: 10),
-
-                // --- FINAL TOTAL ---
                 pw.Text(
-                    "TOTAL PAID: INR ${NumberFormat('#,##0').format(p['amountPaid'] ?? 0)}/-",
-                    style: pw.TextStyle(
-                        fontSize: 16, fontWeight: pw.FontWeight.bold)),
-
+                  "TOTAL PAID: INR ${_inr.format(p['amountPaid'] ?? 0)}/-",
+                  style: pw.TextStyle(
+                      fontSize: 16, fontWeight: pw.FontWeight.bold),
+                ),
                 pw.Spacer(),
-
-                // --- FOOTER ---
                 pw.Center(
-                    child: pw.Text(
-                        "This is a system-generated secure document. No physical signature is required.",
-                        style: const pw.TextStyle(
-                            fontSize: 9, color: PdfColors.grey))),
-                pw.Center(
-                    child: pw.Text("© EduFlowAI Finance Neural Network",
-                        style: const pw.TextStyle(
-                            fontSize: 9, color: PdfColors.grey))),
+                  child: pw.Text(
+                    "System-generated secure digital receipt. No physical signature required.",
+                    style: const pw.TextStyle(
+                        fontSize: 9, color: PdfColors.grey),
+                  ),
+                ),
               ],
             );
           },
         ),
       );
 
-      // 4. Save and Open PDF in Phone
       final dir = await getApplicationDocumentsDirectory();
-      final file = File(
-          '${dir.path}/Receipt_${paymentId.substring(paymentId.length - 6).toUpperCase()}.pdf');
+      final file = File('${dir.path}/Receipt_$shortId.pdf');
       await file.writeAsBytes(await pdf.save());
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text("Downloaded! Opening Document..."),
-              backgroundColor: Color(0xFF10B981),
-              behavior: SnackBarBehavior.floating),
+            content: Text("Receipt downloaded! Opening PDF..."),
+            backgroundColor: Color(0xFF10B981),
+            behavior: SnackBarBehavior.floating,
+          ),
         );
       }
-
       await OpenFilex.open(file.path);
     } catch (e) {
-      print("PDF Download Error: $e");
+      debugPrint("PDF Download Error: $e");
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text("Failed to generate PDF. Check Network."),
-              backgroundColor: Colors.redAccent,
-              behavior: SnackBarBehavior.floating),
+            content: Text("Failed to generate PDF. Check network."),
+            backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+          ),
         );
       }
     }
@@ -224,231 +233,171 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
 
   void _showPendingModal(bool isDarkMode) {
     if (summary == null || summary!['pendingSignal'] == null) return;
-    final pendingSignal = summary!['pendingSignal'];
-
-    // 🔥 DYNAMIC COLORS FOR MODAL
+    final pendingSignal = Map<String, dynamic>.from(summary!['pendingSignal']);
     final Color modalBg = isDarkMode ? const Color(0xFF1E293B) : Colors.white;
-    // final Color textPrimary = isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
     final Color textSecondary =
-        isDarkMode ? const Color(0xFF94A3B8) : Colors.black54;
+        isDarkMode ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
     final Color borderColor =
         isDarkMode ? const Color(0xFF334155) : const Color(0xFFDDE3EA);
     final Color boxBg =
         isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-    final Color iconBg =
-        isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9);
 
     showGeneralDialog(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'PendingVerification',
-      transitionDuration: const Duration(milliseconds: 300),
-      pageBuilder: (dialogContext, animation, secondaryAnimation) {
+      transitionDuration: const Duration(milliseconds: 260),
+      pageBuilder: (dialogContext, _, __) {
+        final String shot = (pendingSignal['screenshot'] ?? '').toString().trim();
         return Scaffold(
           backgroundColor: Colors.transparent,
           body: Stack(
             children: [
-              // Blur Background
               GestureDetector(
                 onTap: () => Navigator.pop(dialogContext),
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
                   child: Container(color: Colors.black.withValues(alpha: 0.6)),
                 ),
               ),
-              // Modal Content
               Center(
                 child: Container(
-                  width: MediaQuery.of(context).size.width * 0.85,
-                  clipBehavior: Clip.hardEdge,
+                  width: MediaQuery.of(context).size.width * 0.88,
+                  padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
-                    color: modalBg, // 🔥 Dynamic
-                    borderRadius: BorderRadius.circular(45),
-                    boxShadow: const [
-                      BoxShadow(
-                          color: Colors.black26,
-                          blurRadius: 40,
-                          offset: Offset(0, 20))
-                    ],
+                    color: modalBg,
+                    borderRadius: BorderRadius.circular(32),
+                    border: Border.all(color: borderColor),
                   ),
-                  child: Stack(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Close Button
-                      Positioned(
-                        top: 20,
-                        right: 20,
-                        child: GestureDetector(
-                          onTap: () => Navigator.pop(dialogContext),
-                          child: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                                color: iconBg, // 🔥 Dynamic
-                                shape: BoxShape.circle),
-                            child: const Icon(Icons.close,
-                                size: 18, color: Color(0xFF64748B)),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.watch_later_rounded,
+                                  color: Color(0xFFD97706), size: 20),
+                              SizedBox(width: 8),
+                              Text(
+                                "Verification Pending",
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFFD97706),
+                                ),
+                              ),
+                            ],
+                          ),
+                          GestureDetector(
+                            onTap: () => Navigator.pop(dialogContext),
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: boxBg,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(Icons.close,
+                                  size: 18, color: textSecondary),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      if (shot.isNotEmpty)
+                        Container(
+                          width: double.infinity,
+                          height: 220,
+                          decoration: BoxDecoration(
+                            color: boxBg,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: borderColor),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(20),
+                            child: Image.network(
+                              AppConfig.getAbsoluteUrl(shot),
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => Center(
+                                child: Text(
+                                  "Could not load screenshot",
+                                  style: TextStyle(color: textSecondary),
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B)
+                                .withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Text(
+                            "UTR / Reference submitted — awaiting Finance Office approval.",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFFD97706),
+                            ),
                           ),
                         ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(30),
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: boxBg,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: borderColor),
+                        ),
                         child: Column(
-                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Icon(Icons.watch_later,
-                                    color: Color(0xFFD97706), size: 22),
-                                SizedBox(width: 8),
-                                Text("Verification pending",
+                                Text("Amount Sent",
                                     style: TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w900,
-                                        color: Color(0xFFD97706))),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: textSecondary)),
+                                Text(
+                                  _fmt((pendingSignal['amount'] ?? 0) as num),
+                                  style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w900,
+                                      color: Color(0xFF42A5F5)),
+                                ),
                               ],
                             ),
-                            const SizedBox(height: 20),
-                            // Image Preview OR UTR-Only Card
-                            if (pendingSignal['screenshot'] != null &&
-                                pendingSignal['screenshot']
-                                    .toString()
-                                    .trim()
-                                    .isNotEmpty)
-                              Container(
-                                width: double.infinity,
-                                height: 250,
-                                decoration: BoxDecoration(
-                                  color: iconBg,
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(color: borderColor),
+                            const SizedBox(height: 8),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text("Status",
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: textSecondary)),
+                                const Text(
+                                  "Awaiting Approval",
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w900,
+                                      color: Color(0xFFD97706)),
                                 ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(24),
-                                  child: Image.network(
-                                    AppConfig.getAbsoluteUrl(
-                                        pendingSignal['screenshot'] ?? ''),
-                                    fit: BoxFit.contain,
-                                    errorBuilder: (context, error, stackTrace) {
-                                      return const Center(
-                                        child: Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            Icon(Icons.broken_image,
-                                                color: Colors.black26,
-                                                size: 40),
-                                            SizedBox(height: 4),
-                                            Text("Image Load Failed",
-                                                style: TextStyle(
-                                                    fontSize: 11,
-                                                    color: Colors.black26,
-                                                    fontWeight:
-                                                        FontWeight.bold)),
-                                          ],
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                              )
-                            else
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(20),
-                                decoration: BoxDecoration(
-                                  color: isDarkMode
-                                      ? const Color(0xFF78350F)
-                                          .withValues(alpha: 0.25)
-                                      : const Color(0xFFFFFBEB),
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(
-                                      color: const Color(0xFFF59E0B)
-                                          .withValues(alpha: 0.4)),
-                                ),
-                                child: const Column(
-                                  children: [
-                                    Icon(Icons.receipt_long_rounded,
-                                        color: Color(0xFFD97706), size: 36),
-                                    SizedBox(height: 8),
-                                    Text(
-                                      "UTR / Reference Submitted",
-                                      style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w900,
-                                          color: Color(0xFFD97706)),
-                                    ),
-                                    SizedBox(height: 4),
-                                    Text(
-                                      "Awaiting Finance Office verification.",
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.grey),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            const SizedBox(height: 20),
-                            // Details Box
-                            Container(
-                              padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                color: boxBg, // 🔥 Dynamic
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                    color: borderColor), // 🔥 Dynamic
-                              ),
-                              child: Column(
-                                children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text("Amount sent:",
-                                          style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.bold,
-                                              color:
-                                                  textSecondary)), // 🔥 Dynamic
-                                      Text(
-                                          "₹${NumberFormat('#,##0').format(pendingSignal['amount'] ?? 0)}",
-                                          style: const TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.bold,
-                                              color: Color(0xFF42A5F5))),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text("Status:",
-                                          style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.bold,
-                                              color:
-                                                  textSecondary)), // 🔥 Dynamic
-                                      const Text("Awaiting approval",
-                                          style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.bold,
-                                              color: Color(0xFFD97706))),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            )
+                              ],
+                            ),
                           ],
                         ),
                       ),
                     ],
                   ),
-                )
-                    .animate()
-                    .scale(duration: 300.ms, curve: Curves.easeOutBack)
-                    .fadeIn(),
+                ).animate().scale(duration: 240.ms, curve: Curves.easeOutBack),
               ),
             ],
           ),
@@ -457,14 +406,13 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
     );
   }
 
-  // 🔥 THE PREMIUM MOBILE GLASS DROPDOWN (ANIMATED & SINGLE COLOR) 🔥
   Widget _buildSessionDropdown(bool isDarkMode) {
-    if (availableSessions.isEmpty || activeSession == null)
+    if (availableSessions.isEmpty || activeSession == null) {
       return const SizedBox.shrink();
+    }
 
     return PopupMenuButton<String>(
       initialValue: activeSession,
-      // 🔥 YAHI FIX HAI: Surface tint hataya taaki dual-color mix na ho!
       color: isDarkMode ? const Color(0xFF1E3A8A) : const Color(0xFF42A5F5),
       surfaceTintColor: Colors.transparent,
       elevation: 8,
@@ -477,57 +425,57 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
         });
         _fetchSummary(session: newValue);
       },
-      itemBuilder: (BuildContext context) {
+      itemBuilder: (BuildContext ctx) {
         return availableSessions.map((String session) {
           return PopupMenuItem<String>(
             value: session,
             child: Row(
               children: [
-                Text(session,
-                    style: TextStyle(
-                      fontWeight: activeSession == session
-                          ? FontWeight.w900
-                          : FontWeight.w700,
-                      fontStyle: FontStyle.italic,
-                      color:
-                          Colors.white, // 🔥 Ek hi solid white color rakha hai
-                    )),
-                // Jo select hoga uske aage check icon aayega, premium feel ke liye
+                Text(
+                  session,
+                  style: TextStyle(
+                    fontWeight: activeSession == session
+                        ? FontWeight.w900
+                        : FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
                 if (activeSession == session) ...[
                   const Spacer(),
-                  const Icon(Icons.check, color: Colors.white, size: 18),
-                ]
+                  const Icon(Icons.check, color: Colors.white, size: 17),
+                ],
               ],
             ),
           );
         }).toList();
       },
-      offset: const Offset(0, 50),
+      offset: const Offset(0, 44),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.2),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.history, color: Colors.white, size: 16),
-            const SizedBox(width: 8),
-            Text(activeSession!,
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 12,
-                    letterSpacing: 1.5)),
-            const SizedBox(width: 4),
+            const Icon(Icons.history, color: Colors.white, size: 14),
+            const SizedBox(width: 6),
+            Text(
+              activeSession!,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w900,
+                fontSize: 11.5,
+              ),
+            ),
             AnimatedRotation(
               turns: _isDropdownOpen ? 0.5 : 0.0,
-              duration: const Duration(milliseconds: 300),
+              duration: const Duration(milliseconds: 250),
               child: const Icon(Icons.arrow_drop_down,
-                  color: Colors.white, size: 20),
+                  color: Colors.white, size: 18),
             ),
           ],
         ),
@@ -539,7 +487,6 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
   Widget build(BuildContext context) {
     if (loading) return const CustomLoader();
 
-    // Fallback UI if data is null after loading
     if (summary == null) {
       return Scaffold(
         appBar: AppBar(title: const Text("My Fees")),
@@ -547,1564 +494,1306 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
       );
     }
 
-    // 🔥 GLOBAL THEME SE DARK MODE CHECK KAR RAHE HAIN 🔥
-    final themeMode = ref.watch(themeProvider);
-    final bool isDarkMode = themeMode == ThemeMode.dark;
-
-    // 🔥 DYNAMIC COLORS FOR DARK/LIGHT MODE 🔥
+    final bool isDarkMode = ref.watch(themeProvider) == ThemeMode.dark;
     final Color bgColor =
+        isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF4F7FB);
+    final Color cardColor =
+        isDarkMode ? const Color(0xFF1E293B) : Colors.white;
+    final Color subCardBg =
         isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-    final Color cardColor = isDarkMode ? const Color(0xFF1E293B) : Colors.white;
-    final Color textColorPrimary =
-        isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF334155);
-    final Color textColorSecondary =
+    final Color textPrimary =
+        isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
+    final Color textSecondary =
         isDarkMode ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
     final Color borderColor =
-        isDarkMode ? const Color(0xFF334155) : const Color(0xFFDDE3EA);
-    final Color iconBgLight = isDarkMode
-        ? const Color(0xFF0F172A)
-        : Colors.blue.withValues(alpha: 0.1);
+        isDarkMode ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
 
-    final double currentMonthPaid =
-        (summary?['totalPaidThisMonth'] ?? 0).toDouble();
-    final double finalOutstanding = (summary?['grandTotal'] ?? 0).toDouble();
-    final double advanceMoney = (summary?['advanceBalance'] ?? 0).toDouble();
-    final double structureTotal =
-        (summary?['totalFeesStructure'] ?? 0).toDouble();
+    final num finalOutstanding = (summary?['grandTotal'] ?? 0) as num;
+    final num monthlyOutstanding = (summary?['monthlyOutstanding'] ?? 0) as num;
+    final num oneTimeOutstanding = (summary?['oneTimeOutstanding'] ?? 0) as num;
+    final num oneTimeTotal = (summary?['oneTimeTotal'] ?? 0) as num;
+    final num extraOutstanding =
+        (summary?['extraChargesOutstanding'] ?? 0) as num;
+    final num extraTotal = (summary?['extraChargesTotal'] ?? 0) as num;
+    final num carryForwardPending =
+        (summary?['carryForwardPending'] ?? 0) as num;
+    final num advanceMoney = (summary?['advanceBalance'] ?? 0) as num;
+    final num monthlyRate = (summary?['totalFeesStructure'] ?? 0) as num;
 
-    final double monthlyOutstanding =
-        (summary?['monthlyOutstanding'] ?? 0).toDouble();
-    final double oneTimeOutstanding =
-        (summary?['oneTimeOutstanding'] ?? 0).toDouble();
-    final double extraChargesOutstanding =
-        (summary?['extraChargesOutstanding'] ?? 0).toDouble();
-    final double extraChargesTotal =
-        (summary?['extraChargesTotal'] ?? 0).toDouble();
-    final List<dynamic> extraChargesList = summary?['extraChargesList'] is List
-        ? List<dynamic>.from(summary!['extraChargesList'])
-        : [];
+    final num totalPaidSession =
+        (summary?['totalPaidSession'] ?? summary?['totalPaidThisMonth'] ?? 0)
+            as num;
+    final num totalBilledSession =
+        (summary?['totalBilledSession'] ?? (totalPaidSession + finalOutstanding))
+            as num;
+    final double paidRatio = totalBilledSession > 0
+        ? ((totalBilledSession - finalOutstanding) / totalBilledSession)
+            .clamp(0.0, 1.0)
+        : 1.0;
+    final int paidPct = (paidRatio * 100).round();
 
+    final List<Map<String, dynamic>> monthlyBreakdown =
+        (summary?['monthlyBreakdown'] is List)
+            ? (summary!['monthlyBreakdown'] as List)
+                .whereType()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
+            : [];
+
+    final int pendingMonthsCount =
+        monthlyBreakdown.where((m) => ((m['pending'] ?? 0) as num) > 0).length;
+    final int paidMonthsCount =
+        monthlyBreakdown.where((m) => ((m['pending'] ?? 0) as num) == 0).length;
+
+    final List<Map<String, dynamic>> filteredMonths =
+        monthlyBreakdown.where((m) {
+      final num p = (m['pending'] ?? 0) as num;
+      if (monthFilter == 'PENDING') return p > 0;
+      if (monthFilter == 'PAID') return p == 0;
+      return true;
+    }).toList();
+
+    final List<dynamic> monthlyDetails =
+        List<dynamic>.from(summary?['feeStructureDetails']?['monthly'] ?? []);
+    final List<dynamic> oneTimeDetails =
+        List<dynamic>.from(summary?['feeStructureDetails']?['oneTime'] ?? []);
+    final List<dynamic> extraChargesList =
+        List<dynamic>.from(summary?['extraChargesList'] ?? []);
     final Map<String, dynamic>? concessionInfo =
         summary?['concessionInfo'] != null
             ? Map<String, dynamic>.from(summary!['concessionInfo'])
             : null;
+    final Map<String, dynamic> paymentHistory =
+        summary?['paymentHistory'] is Map
+            ? Map<String, dynamic>.from(summary!['paymentHistory'])
+            : {};
 
     final bool isFeesDone = finalOutstanding <= 0;
-
-    String lastDate = "NO ACTIVITY";
-    if (summary?['lastActivity'] != null) {
-      lastDate = DateFormat('dd/MM/yyyy')
-          .format(DateTime.parse(summary!['lastActivity']));
-    }
+    final DateTime? lastDt = summary?['lastActivity'] != null
+        ? DateTime.tryParse(summary!['lastActivity'].toString())
+        : null;
+    final String lastDate =
+        lastDt != null ? DateFormat('dd MMM yyyy').format(lastDt) : 'None yet';
 
     final DateTime today = DateTime.now();
     final DateTime nextMonth = DateTime(today.year, today.month + 1, 1);
-    final String deadlineStr = DateFormat('dd/MM/yyyy').format(nextMonth);
+    final String deadlineStr = DateFormat('dd MMM yyyy').format(nextMonth);
 
     return PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, result) {
-          if (didPop) return;
-          if (context.canPop()) {
-            context.pop();
-          } else {
-            context.go('/');
-          }
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 500),
-          color: bgColor,
-          child: Scaffold(
-            backgroundColor:
-                Colors.transparent, // Let AnimatedContainer show through
-            body: RefreshIndicator(
-              color: const Color(0xFF42A5F5),
-              backgroundColor: cardColor,
-              onRefresh: _fetchSummary,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.only(bottom: 50),
-                child: Column(
-                  children: [
-                    // ==========================================================
-                    // HEADER SECTION
-                    // ==========================================================
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.only(top: 60, bottom: 80),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF42A5F5),
-                        gradient: LinearGradient(
-                          colors: isDarkMode
-                              ? [
-                                  const Color(0xFF1E3A8A),
-                                  const Color(0xFF3B82F6)
-                                ]
-                              : [
-                                  const Color(0xFF64B5F6),
-                                  const Color(0xFF42A5F5)
-                                ],
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/');
+        }
+      },
+      child: Scaffold(
+        backgroundColor: bgColor,
+        body: RefreshIndicator(
+          color: const Color(0xFF42A5F5),
+          backgroundColor: cardColor,
+          onRefresh: () => _fetchSummary(session: activeSession),
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(bottom: 48),
+            child: Column(
+              children: [
+                // ==========================================================
+                // 1. CLEAN CURVED HEADER
+                // ==========================================================
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(20, 56, 20, 74),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: isDarkMode
+                          ? [const Color(0xFF1E3A8A), const Color(0xFF2563EB)]
+                          : [const Color(0xFF42A5F5), const Color(0xFF1E6FD9)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: const BorderRadius.vertical(
+                        bottom: Radius.circular(42)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        onTap: () {
+                          if (context.canPop()) {
+                            context.pop();
+                          } else {
+                            context.go('/');
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Icon(Icons.arrow_back,
+                              color: Colors.white, size: 22),
                         ),
-                        borderRadius: const BorderRadius.vertical(
-                            bottom: Radius.circular(55)),
-                        boxShadow: const [
-                          BoxShadow(
-                              color: Colors.black12,
-                              blurRadius: 15,
-                              offset: Offset(0, 10))
+                      ),
+                      Column(
+                        children: [
+                          const Text(
+                            "My Fees",
+                            style: TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          _buildSessionDropdown(isDarkMode),
                         ],
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            GestureDetector(
-                              onTap: () {
-                                if (context.canPop()) {
-                                  context.pop();
-                                } else {
-                                  context.go('/');
-                                }
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.1)),
-                                ),
-                                child: const Icon(Icons.arrow_back,
-                                    color: Colors.white, size: 24),
-                              ),
-                            ),
-                            Column(
-                              children: [
-                                const Text(
-                                  "My Fees",
-                                  style: TextStyle(
-                                      fontSize: 38,
-                                      fontWeight: FontWeight.w900,
-                                      color: Colors.white,
-                                      fontStyle: FontStyle.italic,
-                                      letterSpacing: -1),
-                                ),
-                                const SizedBox(height: 8), // Thoda space
-                                // 🔥 NAYA DROPDOWN YAHAN AAYEGA 🔥
-                                _buildSessionDropdown(isDarkMode),
-                              ],
-                            ),
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.1)),
-                              ),
-                              child: const Icon(Icons.credit_card,
-                                  color: Colors.white, size: 24),
-                            ),
-                          ],
+                      GestureDetector(
+                        onTap: () => _fetchSummary(session: activeSession),
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Icon(Icons.refresh_rounded,
+                              color: Colors.white, size: 22),
                         ),
                       ),
-                    ),
+                    ],
+                  ),
+                ),
 
-                    // ==========================================================
-                    // BODY SECTION (Overlapping Header)
-                    // ==========================================================
-                    Transform.translate(
-                      offset: const Offset(0, -50),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: Column(
-                          children: [
-                            // 🔥 ACTIVE SCHOLARSHIP / CONCESSION BANNER 🔥
-
-                            // 🔥 EAZYPAY AUTO-VERIFIED SUCCESS BANNER 🔥
-                            if (showAutoVerifiedBanner &&
-                                lastPaidFeeId != null) ...[
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(20),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF10B981),
-                                  borderRadius: BorderRadius.circular(32),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                        color: Colors.black12,
-                                        blurRadius: 15,
-                                        offset: Offset(0, 6))
-                                  ],
-                                ),
-                                child: Column(
+                // ==========================================================
+                // 2. MAIN CONTENT
+                // ==========================================================
+                Transform.translate(
+                  offset: const Offset(0, -46),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // AUTO-VERIFIED SUCCESS BANNER
+                        if (showAutoVerifiedBanner &&
+                            lastPaidFeeId != null) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(18),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981),
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            child: Column(
+                              children: [
+                                Row(
                                   children: [
-                                    Row(
-                                      children: [
-                                        const Icon(Icons.check_circle_rounded,
-                                            color: Colors.white, size: 30),
-                                        const SizedBox(width: 12),
-                                        const Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text("Payment Auto-Verified!",
-                                                  style: TextStyle(
-                                                      fontSize: 16,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: Colors.white)),
-                                              Text(
-                                                  "Ledger updated instantly via Eazypay.",
-                                                  style: TextStyle(
-                                                      fontSize: 11,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      color: Colors.white70)),
-                                            ],
-                                          ),
-                                        ),
-                                        GestureDetector(
-                                          onTap: () => setState(() =>
-                                              showAutoVerifiedBanner = false),
-                                          child: const Icon(Icons.close,
-                                              color: Colors.white70, size: 18),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 14),
-                                    GestureDetector(
-                                      onTap: () =>
-                                          _downloadReceipt(lastPaidFeeId!),
-                                      child: Container(
-                                        width: double.infinity,
-                                        padding: const EdgeInsets.symmetric(
-                                            vertical: 12),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white,
-                                          borderRadius:
-                                              BorderRadius.circular(18),
-                                        ),
-                                        child: const Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            Icon(Icons.download_rounded,
-                                                size: 16,
-                                                color: Color(0xFF059669)),
-                                            SizedBox(width: 6),
-                                            Text("DOWNLOAD OFFICIAL SLIP",
-                                                style: TextStyle(
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: Color(0xFF059669),
-                                                    letterSpacing: 1)),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ).animate().fadeIn().slideY(begin: -0.1),
-                              const SizedBox(height: 16),
-                            ],
-
-                            if (concessionInfo != null) ...[
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(22),
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: isDarkMode
-                                        ? [
-                                            const Color(0xFF065F46),
-                                            const Color(0xFF0F766E)
-                                          ]
-                                        : [
-                                            const Color(0xFF10B981),
-                                            const Color(0xFF0D9488)
-                                          ],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                  ),
-                                  borderRadius: BorderRadius.circular(35),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                        color: Colors.black12,
-                                        blurRadius: 14,
-                                        offset: Offset(0, 6))
-                                  ],
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
+                                    const Icon(Icons.check_circle_rounded,
+                                        color: Colors.white, size: 26),
+                                    const SizedBox(width: 10),
+                                    const Expanded(
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 10, vertical: 4),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white
-                                                  .withValues(alpha: 0.2),
-                                              borderRadius:
-                                                  BorderRadius.circular(20),
-                                            ),
-                                            child: Text(
-                                              "${(concessionInfo['category'] ?? 'Concession').toString().toUpperCase()} ACTIVE",
-                                              style: const TextStyle(
-                                                fontSize: 9,
-                                                fontWeight: FontWeight.w900,
-                                                color: Colors.white,
-                                                letterSpacing: 1.5,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 8),
-                                          const Text(
-                                            "Fee Concession Applied",
+                                          Text(
+                                            "Payment Auto-Verified!",
                                             style: TextStyle(
-                                              fontSize: 16,
+                                              fontSize: 15,
                                               fontWeight: FontWeight.w900,
                                               color: Colors.white,
-                                              fontStyle: FontStyle.italic,
                                             ),
                                           ),
-                                          if (concessionInfo['monthly']
-                                                  ?['isApplied'] ==
-                                              true) ...[
-                                            const SizedBox(height: 6),
-                                            Wrap(
-                                              crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
-                                              spacing: 6,
-                                              children: [
-                                                const Text(
-                                                  "Monthly:",
-                                                  style: TextStyle(
-                                                      fontSize: 12,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      color: Colors.white70),
-                                                ),
-                                                Text(
-                                                  "₹${NumberFormat('#,##0').format(concessionInfo['monthly']['original'] ?? 0)}",
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: Colors.white70,
-                                                    decoration: TextDecoration
-                                                        .lineThrough,
-                                                    decorationColor:
-                                                        Colors.white70,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  "→ ₹${NumberFormat('#,##0').format(concessionInfo['monthly']['final'] ?? 0)}/mo",
-                                                  style: const TextStyle(
-                                                      fontSize: 13,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: Colors.white),
-                                                ),
-                                              ],
+                                          Text(
+                                            "Your balance & monthly status updated.",
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: Colors.white70,
                                             ),
-                                          ],
-                                          if (concessionInfo['oneTime']
-                                                  ?['isApplied'] ==
-                                              true) ...[
-                                            const SizedBox(height: 4),
-                                            Wrap(
-                                              crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
-                                              spacing: 6,
-                                              children: [
-                                                const Text(
-                                                  "One-Time:",
-                                                  style: TextStyle(
-                                                      fontSize: 12,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      color: Colors.white70),
-                                                ),
-                                                Text(
-                                                  "₹${NumberFormat('#,##0').format(concessionInfo['oneTime']['original'] ?? 0)}",
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: Colors.white70,
-                                                    decoration: TextDecoration
-                                                        .lineThrough,
-                                                    decorationColor:
-                                                        Colors.white70,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  "→ ₹${NumberFormat('#,##0').format(concessionInfo['oneTime']['final'] ?? 0)}",
-                                                  style: const TextStyle(
-                                                      fontSize: 13,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: Colors.white),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                          if ((concessionInfo['remarks'] ?? '')
-                                              .toString()
-                                              .trim()
-                                              .isNotEmpty) ...[
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              "Note: ${concessionInfo['remarks']}",
-                                              style: const TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: Colors.white70),
-                                            ),
-                                          ],
+                                          ),
                                         ],
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
-                                    const Icon(Icons.verified_rounded,
-                                        color: Colors.white38, size: 38),
+                                    GestureDetector(
+                                      onTap: () => setState(() =>
+                                          showAutoVerifiedBanner = false),
+                                      child: const Icon(Icons.close,
+                                          color: Colors.white70, size: 18),
+                                    ),
                                   ],
                                 ),
-                              )
-                                  .animate()
-                                  .fadeIn(duration: 350.ms)
-                                  .slideY(begin: 0.15),
-                              const SizedBox(height: 16),
-                            ],
-                            // --- BALANCE CARDS ---
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 400),
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(24),
-                              decoration: BoxDecoration(
-                                color: cardColor, // 🔥 Dynamic
-                                borderRadius: BorderRadius.circular(40),
-                                border: Border.all(
-                                    color: borderColor), // 🔥 Dynamic
-                                boxShadow: const [
-                                  BoxShadow(
-                                      color: Colors.black12,
-                                      blurRadius: 15,
-                                      offset: Offset(0, 5))
-                                ],
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              "${summary?['currentMonth'] ?? 'Current Month'} & Backlog Dues"
-                                                  .toUpperCase(),
-                                              style: const TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: Color(0xFF94A3B8),
-                                                  fontStyle: FontStyle.italic,
-                                                  letterSpacing: 1.5),
-                                            ),
-                                            const SizedBox(height: 5),
-                                            Text(
-                                              "₹${NumberFormat('#,##0').format(monthlyOutstanding)}",
-                                              style: TextStyle(
-                                                  fontSize: 36,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: monthlyOutstanding > 0
-                                                      ? const Color(
-                                                          0xFFF43F5E) // Bright Red
-                                                      : const Color(
-                                                          0xFF10B981), // Bright Green
-                                                  letterSpacing: -1),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      Container(
-                                        padding: const EdgeInsets.all(12),
-                                        decoration: BoxDecoration(
-                                          color: monthlyOutstanding > 0
-                                              ? (isDarkMode
-                                                  ? const Color(0xFF881337)
-                                                      .withOpacity(0.3)
-                                                  : const Color(
-                                                      0xFFFFF1F2)) // Dark Red / Light Red
-                                              : (isDarkMode
-                                                  ? const Color(0xFF064E3B)
-                                                      .withOpacity(0.3)
-                                                  : const Color(
-                                                      0xFFECFDF5)), // Dark Green / Light Green
-                                          borderRadius:
-                                              BorderRadius.circular(16),
-                                        ),
-                                        child: Icon(Icons.calendar_month,
-                                            color: monthlyOutstanding > 0
-                                                ? const Color(0xFFF43F5E)
-                                                : const Color(0xFF10B981),
-                                            size: 28),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    monthlyOutstanding > 0
-                                        ? "Includes current month + any unpaid previous months."
-                                        : "Monthly fees is fully up to date.",
-                                    style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: textColorSecondary, // 🔥 Dynamic
-                                        fontStyle: FontStyle.italic),
-                                  ),
-                                ],
-                              ),
-                            )
-                                .animate()
-                                .fadeIn(duration: 400.ms)
-                                .slideY(begin: 0.2),
-
-                            const SizedBox(height: 16),
-
-                            // One Time Fees Card
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 400),
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(24),
-                              decoration: BoxDecoration(
-                                color: cardColor, // 🔥 Dynamic
-                                borderRadius: BorderRadius.circular(40),
-                                border: Border.all(
-                                    color: borderColor), // 🔥 Dynamic
-                                boxShadow: const [
-                                  BoxShadow(
-                                      color: Colors.black12,
-                                      blurRadius: 15,
-                                      offset: Offset(0, 5))
-                                ],
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            const Text(
-                                              "ONE-TIME YEARLY CHARGES",
-                                              style: TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: Color(0xFF94A3B8),
-                                                  fontStyle: FontStyle.italic,
-                                                  letterSpacing: 1.5),
-                                            ),
-                                            const SizedBox(height: 5),
-                                            Text(
-                                              "₹${NumberFormat('#,##0').format(oneTimeOutstanding)}",
-                                              style: TextStyle(
-                                                  fontSize: 36,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: oneTimeOutstanding > 0
-                                                      ? const Color(
-                                                          0xFFF59E0B) // Bright Yellow
-                                                      : const Color(
-                                                          0xFF10B981), // Bright Green
-                                                  letterSpacing: -1),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      Container(
-                                        padding: const EdgeInsets.all(12),
-                                        decoration: BoxDecoration(
-                                          color: oneTimeOutstanding > 0
-                                              ? (isDarkMode
-                                                  ? const Color(0xFF78350F)
-                                                      .withOpacity(0.3)
-                                                  : const Color(0xFFFFFBEB))
-                                              : (isDarkMode
-                                                  ? const Color(0xFF064E3B)
-                                                      .withOpacity(0.3)
-                                                  : const Color(0xFFECFDF5)),
-                                          borderRadius:
-                                              BorderRadius.circular(16),
-                                        ),
-                                        child: Icon(Icons.bolt,
-                                            color: oneTimeOutstanding > 0
-                                                ? const Color(0xFFF59E0B)
-                                                : const Color(0xFF10B981),
-                                            size: 28),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    oneTimeOutstanding > 0
-                                        ? "Fixed annual charges pending for this academic year."
-                                        : "One-time charges cleared/Zero balance.",
-                                    style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: textColorSecondary, // 🔥 Dynamic
-                                        fontStyle: FontStyle.italic),
-                                  ),
-                                ],
-                              ),
-                            )
-                                .animate()
-                                .fadeIn(delay: 100.ms, duration: 400.ms)
-                                .slideY(begin: 0.2),
-
-                            const SizedBox(height: 16),
-
-                            // 🔥 EXTRA CHARGES & FINES STATUS CARD (SHOWS ONLY IF APPLIED) 🔥
-                            if (extraChargesOutstanding > 0 ||
-                                extraChargesList.isNotEmpty) ...[
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 400),
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(24),
-                                decoration: BoxDecoration(
-                                  color: cardColor,
-                                  borderRadius: BorderRadius.circular(40),
-                                  border: Border.all(
-                                    color: isDarkMode
-                                        ? const Color(0xFF4338CA)
-                                            .withValues(alpha: 0.5)
-                                        : const Color(0xFFE0E7FF),
-                                    width: 1.8,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Colors.black12,
-                                      blurRadius: 15,
-                                      offset: Offset(0, 5),
-                                    )
-                                  ],
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
+                                const SizedBox(height: 12),
+                                GestureDetector(
+                                  onTap: () =>
+                                      _downloadReceipt(lastPaidFeeId!),
+                                  child: Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 11),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: const Row(
                                       mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
+                                          MainAxisAlignment.center,
                                       children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                "EXTRA CHARGES & FINES",
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: isDarkMode
-                                                      ? const Color(0xFF818CF8)
-                                                      : const Color(0xFF6366F1),
-                                                  fontStyle: FontStyle.italic,
-                                                  letterSpacing: 1.5,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 5),
-                                              Text(
-                                                "₹${NumberFormat('#,##0').format(extraChargesOutstanding)}",
-                                                style: TextStyle(
-                                                  fontSize: 36,
-                                                  fontWeight: FontWeight.w900,
-                                                  color:
-                                                      extraChargesOutstanding >
-                                                              0
-                                                          ? (isDarkMode
-                                                              ? const Color(
-                                                                  0xFF818CF8)
-                                                              : const Color(
-                                                                  0xFF4F46E5))
-                                                          : const Color(
-                                                              0xFF10B981),
-                                                  letterSpacing: -1,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.all(12),
-                                          decoration: BoxDecoration(
-                                            color: extraChargesOutstanding > 0
-                                                ? (isDarkMode
-                                                    ? const Color(0xFF312E81)
-                                                        .withValues(alpha: 0.45)
-                                                    : const Color(0xFFEEF2FF))
-                                                : (isDarkMode
-                                                    ? const Color(0xFF064E3B)
-                                                        .withValues(alpha: 0.3)
-                                                    : const Color(0xFFECFDF5)),
-                                            borderRadius:
-                                                BorderRadius.circular(16),
-                                          ),
-                                          child: Icon(
-                                            Icons.error_outline_rounded,
-                                            color: extraChargesOutstanding > 0
-                                                ? (isDarkMode
-                                                    ? const Color(0xFF818CF8)
-                                                    : const Color(0xFF4F46E5))
-                                                : const Color(0xFF10B981),
-                                            size: 28,
+                                        Icon(Icons.download_rounded,
+                                            size: 16,
+                                            color: Color(0xFF059669)),
+                                        SizedBox(width: 6),
+                                        Text(
+                                          "DOWNLOAD OFFICIAL SLIP",
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w900,
+                                            color: Color(0xFF059669),
                                           ),
                                         ),
                                       ],
                                     ),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      extraChargesOutstanding > 0
-                                          ? "Includes ID card, assignments, events, or fines added to your account (included in total payable)."
-                                          : "All extra charges & fines have been settled.",
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+
+                        // HERO BALANCE & PAY CARD (1 GLANCE CLARITY)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(22),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0F172A),
+                            borderRadius: BorderRadius.circular(28),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Colors.black26,
+                                blurRadius: 18,
+                                offset: Offset(0, 8),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 5),
+                                    decoration: BoxDecoration(
+                                      color: (isFeesDone
+                                              ? const Color(0xFF10B981)
+                                              : const Color(0xFFF43F5E))
+                                          .withValues(alpha: 0.2),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      isFeesDone
+                                          ? "ALL FEES CLEARED ✓"
+                                          : pendingMonthsCount > 0
+                                              ? "$pendingMonthsCount MONTH${pendingMonthsCount > 1 ? 'S' : ''} PENDING"
+                                              : "PAYMENT DUE",
                                       style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: textColorSecondary,
-                                        fontStyle: FontStyle.italic,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w900,
+                                        color: isFeesDone
+                                            ? const Color(0xFF34D399)
+                                            : const Color(0xFFFDA4AF),
+                                        letterSpacing: 0.8,
                                       ),
                                     ),
-                                  ],
+                                  ),
+                                  Text(
+                                    "${_fmt(monthlyRate)}/mo",
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF93C5FD),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 14),
+                              const Text(
+                                "TOTAL PAYABLE NOW",
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white60,
+                                  letterSpacing: 1.2,
                                 ),
-                              )
-                                  .animate()
-                                  .fadeIn(delay: 150.ms, duration: 400.ms)
-                                  .slideY(begin: 0.2),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _fmt(finalOutstanding),
+                                style: const TextStyle(
+                                  fontSize: 36,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                  letterSpacing: -1,
+                                ),
+                              ),
+                              if (advanceMoney > 0) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  "Surplus Advance Credit: ${_fmt(advanceMoney)}",
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF34D399),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 14),
+                              // Session Paid Progress Bar
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    "Paid: ${_fmt(totalPaidSession)}",
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF34D399),
+                                    ),
+                                  ),
+                                  Text(
+                                    "Billed: ${_fmt(totalBilledSession)} ($paidPct%)",
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white70,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 7),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: LinearProgressIndicator(
+                                  value: paidRatio,
+                                  minHeight: 7,
+                                  backgroundColor:
+                                      Colors.white.withValues(alpha: 0.14),
+                                  valueColor: AlwaysStoppedAnimation(
+                                    isFeesDone
+                                        ? const Color(0xFF34D399)
+                                        : const Color(0xFF42A5F5),
+                                  ),
+                                ),
+                              ),
                               const SizedBox(height: 16),
-                            ],
 
-                            // Advance Credit
-                            if (advanceMoney > 0)
-                              Container(
-                                padding: const EdgeInsets.all(24),
-                                decoration: BoxDecoration(
-                                    color: const Color(0xFF10B981),
-                                    borderRadius: BorderRadius.circular(35),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                          color: Colors.black12, blurRadius: 10)
-                                    ]),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Column(
+                              // PRIMARY ACTION BUTTON
+                              if (finalOutstanding > 0) ...[
+                                if (summary?['isActiveSession'] == false)
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 14),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    child: const Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(Icons.lock_outline,
+                                            color: Colors.white60, size: 15),
+                                        SizedBox(width: 6),
+                                        Text(
+                                          "ARCHIVED SESSION (READ-ONLY)",
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: Colors.white60,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else if (summary?['pendingSignal'] != null)
+                                  GestureDetector(
+                                    onTap: () => _showPendingModal(isDarkMode),
+                                    child: Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 15),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF59E0B),
+                                        borderRadius: BorderRadius.circular(18),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          const Icon(Icons.watch_later_rounded,
+                                              color: Colors.white, size: 18),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            "VERIFICATION PENDING: ${_fmt((summary!['pendingSignal']['amount'] ?? 0) as num)}",
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w900,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  GestureDetector(
+                                    onTap: () async {
+                                      final result =
+                                          await context.push('/student/checkout');
+                                      if (!mounted) return;
+                                      if (result is Map &&
+                                          result['payment'] == 'success' &&
+                                          result['feeId'] != null) {
+                                        setState(() {
+                                          lastPaidFeeId =
+                                              result['feeId'].toString();
+                                          showAutoVerifiedBanner = true;
+                                        });
+                                      }
+                                      _fetchSummary(session: activeSession);
+                                    },
+                                    child: Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 15),
+                                      decoration: BoxDecoration(
+                                        gradient: const LinearGradient(
+                                          colors: [
+                                            Color(0xFF42A5F5),
+                                            Color(0xFF2563EB)
+                                          ],
+                                        ),
+                                        borderRadius: BorderRadius.circular(18),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          const Icon(Icons.credit_card_rounded,
+                                              color: Colors.white, size: 18),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            "PAY NOW • ${_fmt(finalOutstanding)}",
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w900,
+                                              color: Colors.white,
+                                              letterSpacing: 0.6,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+
+                              const SizedBox(height: 14),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Container(
+                                      padding: const EdgeInsets.all(11),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.08),
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            "NEXT DUE DATE",
+                                            style: TextStyle(
+                                              fontSize: 8.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.white54,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            deadlineStr,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w900,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Container(
+                                      padding: const EdgeInsets.all(11),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.08),
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            "LAST PAYMENT",
+                                            style: TextStyle(
+                                              fontSize: 8.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.white54,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            lastDate,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w900,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ).animate().fadeIn(duration: 300.ms).slideY(begin: 0.08),
+
+                        // CONCESSION PILL (IF ACTIVE)
+                        if (concessionInfo != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(15),
+                            decoration: BoxDecoration(
+                              color: isDarkMode
+                                  ? const Color(0xFF064E3B)
+                                  : const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: isDarkMode
+                                    ? const Color(0xFF059669)
+                                    : const Color(0xFFA7F3D0),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.verified_rounded,
+                                    color: Color(0xFF10B981), size: 22),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        "${concessionInfo['category'] ?? 'Fee'} Concession Active",
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w900,
+                                          color: isDarkMode
+                                              ? Colors.white
+                                              : const Color(0xFF065F46),
+                                        ),
+                                      ),
+                                      if (concessionInfo['monthly']
+                                              ?['isApplied'] ==
+                                          true)
+                                        Text(
+                                          "Monthly: ${_fmt((concessionInfo['monthly']['original'] ?? 0) as num)} → ${_fmt((concessionInfo['monthly']['final'] ?? 0) as num)}/mo",
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: isDarkMode
+                                                ? Colors.white70
+                                                : const Color(0xFF047857),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+
+                        // TRANSPORT BUTTON (IF ENABLED)
+                        if (hasTransportAccess) ...[
+                          const SizedBox(height: 12),
+                          GestureDetector(
+                            onTap: () =>
+                                context.push('/student/transport-fees'),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(15),
+                              decoration: BoxDecoration(
+                                color: cardColor,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: borderColor),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber
+                                          .withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: Icon(Icons.directions_bus_rounded,
+                                        color: Colors.amber.shade700, size: 20),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        const Text("SURPLUS CREDIT",
-                                            style: TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w900,
-                                                color: Colors.white70,
-                                                letterSpacing: 2)),
                                         Text(
-                                            "₹${NumberFormat('#,##0').format(advanceMoney)}",
-                                            style: const TextStyle(
-                                                fontSize: 24,
-                                                fontWeight: FontWeight.w900,
-                                                color: Colors.white,
-                                                fontStyle: FontStyle.italic)),
+                                          "Bus / Transport Fees",
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: textPrimary,
+                                          ),
+                                        ),
+                                        Text(
+                                          "Check bus route & separate transport dues",
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: textSecondary,
+                                          ),
+                                        ),
                                       ],
                                     ),
-                                    const Icon(Icons.check_circle,
-                                        color: Colors.white54, size: 36),
-                                  ],
-                                ),
-                              ).animate().fadeIn(delay: 200.ms).slideY(),
+                                  ),
+                                  Icon(Icons.chevron_right_rounded,
+                                      color: textSecondary),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
 
-                            const SizedBox(height: 16),
+                        const SizedBox(height: 18),
 
-                            // 🔥 NAYA TRANSPORT BUTTON 🔥
-                            // 🔥 CONDITIONAL TRANSPORT BUTTON 🔥
-                            if (hasTransportAccess) ...[
-                              GestureDetector(
-                                onTap: () =>
-                                    context.push('/student/transport-fees'),
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 400),
+                        // ==========================================================
+                        // 3. MONTH-BY-MONTH FEE STATUS (KIS MAHINE KI PENDING HAI)
+                        // ==========================================================
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            color: cardColor,
+                            borderRadius: BorderRadius.circular(26),
+                            border: Border.all(color: borderColor),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.calendar_month_rounded,
+                                      color: Color(0xFF42A5F5), size: 20),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    "Month-by-Month Status",
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w900,
+                                      color: textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                "See which months are paid or pending",
+                                style: TextStyle(
+                                    fontSize: 11.5, color: textSecondary),
+                              ),
+                              const SizedBox(height: 12),
+
+                              // Filter Pills
+                              Row(
+                                children: [
+                                  {
+                                    'id': 'ALL',
+                                    'label': 'All (${monthlyBreakdown.length})'
+                                  },
+                                  {
+                                    'id': 'PENDING',
+                                    'label': 'Pending ($pendingMonthsCount)'
+                                  },
+                                  {
+                                    'id': 'PAID',
+                                    'label': 'Paid ($paidMonthsCount)'
+                                  },
+                                ].map((tab) {
+                                  final active = monthFilter == tab['id'];
+                                  return Expanded(
+                                    child: GestureDetector(
+                                      onTap: () => setState(
+                                          () => monthFilter = tab['id']!),
+                                      child: Container(
+                                        margin: const EdgeInsets.symmetric(
+                                            horizontal: 3),
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 8),
+                                        decoration: BoxDecoration(
+                                          color: active
+                                              ? const Color(0xFF42A5F5)
+                                              : subCardBg,
+                                          borderRadius:
+                                              BorderRadius.circular(11),
+                                          border: Border.all(
+                                            color: active
+                                                ? const Color(0xFF42A5F5)
+                                                : borderColor,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          tab['label']!,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: active
+                                                ? Colors.white
+                                                : textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+
+                              // Previous Session Backlog (if any)
+                              if (carryForwardPending > 0 &&
+                                  monthFilter != 'PAID') ...[
+                                const SizedBox(height: 12),
+                                Container(
                                   width: double.infinity,
-                                  padding: const EdgeInsets.all(20),
+                                  padding: const EdgeInsets.all(13),
                                   decoration: BoxDecoration(
-                                    color: cardColor, // 🔥 Dynamic
-                                    borderRadius: BorderRadius.circular(35),
+                                    color: const Color(0xFFF43F5E)
+                                        .withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(16),
                                     border: Border.all(
-                                        color: borderColor), // 🔥 Dynamic
-                                    boxShadow: const [
-                                      BoxShadow(
-                                          color: Colors.black12,
-                                          blurRadius: 10,
-                                          offset: Offset(0, 4))
-                                    ],
+                                      color: const Color(0xFFF43F5E)
+                                          .withValues(alpha: 0.35),
+                                    ),
                                   ),
                                   child: Row(
                                     mainAxisAlignment:
                                         MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Row(
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(12),
-                                            decoration: BoxDecoration(
-                                              color: isDarkMode
-                                                  ? const Color(0xFF78350F)
-                                                      .withOpacity(0.3)
-                                                  : Colors.amber.shade50,
-                                              borderRadius:
-                                                  BorderRadius.circular(16),
-                                            ),
-                                            child: Icon(Icons.directions_bus,
-                                                color: Colors.amber.shade500,
-                                                size: 24),
+                                      Expanded(
+                                        child: Text(
+                                          "Previous Session Backlog",
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w900,
+                                            color: textPrimary,
                                           ),
-                                          const SizedBox(width: 16),
+                                        ),
+                                      ),
+                                      Text(
+                                        "${_fmt(carryForwardPending)} Due",
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: Color(0xFFF43F5E),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+
+                              const SizedBox(height: 12),
+
+                              if (filteredMonths.isEmpty)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 20),
+                                  child: Center(
+                                    child: Text(
+                                      monthFilter == 'PENDING'
+                                          ? "All monthly fees are cleared ✓"
+                                          : "No monthly records found",
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                GridView.builder(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  itemCount: filteredMonths.length,
+                                  gridDelegate:
+                                      const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 2,
+                                    crossAxisSpacing: 10,
+                                    mainAxisSpacing: 10,
+                                    childAspectRatio: 1.48,
+                                  ),
+                                  itemBuilder: (_, i) {
+                                    final m = filteredMonths[i];
+                                    final String status =
+                                        (m['status'] ?? 'UNPAID').toString();
+                                    final bool isPaid = status == 'PAID';
+                                    final bool isPartial = status == 'PARTIAL';
+                                    final Color tone = isPaid
+                                        ? const Color(0xFF10B981)
+                                        : isPartial
+                                            ? const Color(0xFFD97706)
+                                            : const Color(0xFFF43F5E);
+
+                                    return Container(
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: tone.withValues(
+                                            alpha: isDarkMode ? 0.14 : 0.08),
+                                        borderRadius: BorderRadius.circular(18),
+                                        border: Border.all(
+                                          color: tone.withValues(alpha: 0.35),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  (m['label'] ?? '').toString(),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: textPrimary,
+                                                  ),
+                                                ),
+                                              ),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 7,
+                                                        vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: tone,
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                                child: Text(
+                                                  isPaid
+                                                      ? "PAID"
+                                                      : isPartial
+                                                          ? "PARTIAL"
+                                                          : "DUE",
+                                                  style: const TextStyle(
+                                                    fontSize: 8.5,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: Colors.white,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                           Column(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                              Text("TRANSPORT",
+                                              Text(
+                                                isPaid
+                                                    ? "${_fmt((m['expected'] ?? 0) as num)} Paid"
+                                                    : "${_fmt((m['pending'] ?? 0) as num)} Due",
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: tone,
+                                                ),
+                                              ),
+                                              if (isPartial)
+                                                Text(
+                                                  "Paid ${_fmt((m['paid'] ?? 0) as num)} of ${_fmt((m['expected'] ?? 0) as num)}",
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                   style: TextStyle(
-                                                      fontSize: 14,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: textColorPrimary,
-                                                      fontStyle:
-                                                          FontStyle.italic)),
-                                              const SizedBox(height: 4),
-                                              Text("Bus fees & route status",
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: textSecondary,
+                                                  ),
+                                                )
+                                              else
+                                                Text(
+                                                  isPaid
+                                                      ? "Cleared ✓"
+                                                      : "Fee: ${_fmt((m['expected'] ?? 0) as num)}",
                                                   style: TextStyle(
-                                                      fontSize: 10,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      color:
-                                                          textColorSecondary)),
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: textSecondary,
+                                                  ),
+                                                ),
                                             ],
                                           ),
                                         ],
                                       ),
-                                      Container(
-                                        padding: const EdgeInsets.all(10),
-                                        decoration: BoxDecoration(
-                                          color: isDarkMode
-                                              ? const Color(0xFF0F172A)
-                                              : const Color(0xFFF8FAFC),
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                        child: Icon(Icons.arrow_forward_ios,
-                                            color: textColorSecondary,
-                                            size: 16),
-                                      ),
-                                    ],
-                                  ),
+                                    );
+                                  },
                                 ),
-                              )
-                                  .animate()
-                                  .fadeIn(delay: 250.ms)
-                                  .slideY(begin: 0.2),
-                              const SizedBox(height: 24),
                             ],
+                          ),
+                        ),
 
-                            // --- STATS GRID ---
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 400),
-                                    padding: const EdgeInsets.all(20),
-                                    decoration: BoxDecoration(
-                                        color: cardColor, // 🔥 Dynamic
-                                        borderRadius: BorderRadius.circular(35),
-                                        border: Border.all(
-                                            color: borderColor)), // 🔥 Dynamic
-                                    child: Column(
-                                      children: [
-                                        const Icon(Icons.trending_up,
-                                            color: Color(0xFF93C5FD), size: 24),
-                                        const SizedBox(height: 10),
-                                        Text(
-                                            "Paid for ${summary?['currentMonth'] ?? ''}",
-                                            style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold,
-                                                color: Color(0xFF94A3B8)),
-                                            textAlign: TextAlign.center),
-                                        Text(
-                                            "₹${NumberFormat('#,##0').format(currentMonthPaid)}",
-                                            style: TextStyle(
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.w900,
-                                                color:
-                                                    textColorPrimary)), // 🔥 Dynamic
-                                      ],
-                                    ),
-                                  ),
+                        const SizedBox(height: 16),
+
+                        // ==========================================================
+                        // 4. SIMPLE FEE BREAKDOWN (TAP TO EXPAND DETAILS)
+                        // ==========================================================
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            color: cardColor,
+                            borderRadius: BorderRadius.circular(26),
+                            border: Border.all(color: borderColor),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                "Fee Breakdown",
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w900,
+                                  color: textPrimary,
                                 ),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 400),
-                                    padding: const EdgeInsets.all(20),
-                                    decoration: BoxDecoration(
-                                        color: cardColor, // 🔥 Dynamic
-                                        borderRadius: BorderRadius.circular(35),
-                                        border: Border.all(
-                                            color: borderColor)), // 🔥 Dynamic
-                                    child: Column(
-                                      children: [
-                                        const Icon(Icons.calendar_month,
-                                            color: Color(0xFF94A3B8), size: 24),
-                                        const SizedBox(height: 10),
-                                        const Text("Fee Structure",
-                                            style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold,
-                                                color: Color(0xFF94A3B8)),
-                                            textAlign: TextAlign.center),
-                                        Text(
-                                            "₹${NumberFormat('#,##0').format(structureTotal)}",
-                                            style: TextStyle(
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.w900,
-                                                color:
-                                                    textColorPrimary)), // 🔥 Dynamic
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            )
-                                .animate()
-                                .fadeIn(delay: 300.ms)
-                                .slideY(begin: 0.2),
-
-                            const SizedBox(height: 24),
-
-                            // --- TIMELINE INFO ---
-                            Container(
-                              padding: const EdgeInsets.all(24),
-                              decoration: BoxDecoration(
-                                  color: isDarkMode
-                                      ? const Color(0xFF1E3A8A)
-                                      : const Color(
-                                          0xFF42A5F5), // 🔥 Slightly darker blue in dark mode
-                                  borderRadius: BorderRadius.circular(35),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                        color: Colors.black12,
-                                        blurRadius: 10,
-                                        offset: Offset(0, 5))
-                                  ]),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        const Text("NEXT DEADLINE",
-                                            style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.white60,
-                                                letterSpacing: 1)),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          "${isFeesDone ? 'NEXT CYCLE: ' : ''}$deadlineStr",
-                                          style: const TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w900,
-                                              color: Colors.white),
-                                          maxLines: 2,
-                                          overflow: TextOverflow.visible,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Container(
-                                      width: 1,
-                                      height: 40,
-                                      color:
-                                          Colors.white.withValues(alpha: 0.2)),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: [
-                                        const Text("LAST ACTIVITY",
-                                            style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.white60,
-                                                letterSpacing: 1)),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          lastDate,
-                                          style: const TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w900,
-                                              color: Colors.white),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
                               ),
-                            )
-                                .animate()
-                                .fadeIn(delay: 400.ms)
-                                .slideY(begin: 0.2),
+                              Text(
+                                "Tap any section to view fee components",
+                                style: TextStyle(
+                                    fontSize: 11.5, color: textSecondary),
+                              ),
+                              const SizedBox(height: 12),
 
-                            // --- BALANCE ADJUSTMENT & BUTTON ---
-                            if (finalOutstanding > 0)
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 400),
-                                margin: const EdgeInsets.only(top: 24),
-                                padding: const EdgeInsets.all(24),
-                                decoration: BoxDecoration(
-                                  color: cardColor, // 🔥 Dynamic
-                                  borderRadius: BorderRadius.circular(40),
-                                  border: Border.all(
-                                      color: isDarkMode
-                                          ? const Color(0xFF881337)
-                                          : const Color(
-                                              0xFFFFE4E6), // 🔥 Dynamic
-                                      width: 2),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                        color: Colors.black12,
-                                        blurRadius: 15,
-                                        offset: Offset(0, 5))
-                                  ],
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text("Balance Adjustment Required",
-                                        style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w900,
-                                            color:
-                                                textColorPrimary, // 🔥 Dynamic
-                                            fontStyle: FontStyle.italic)),
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      children: [
-                                        Text("Current monthly fees: ",
-                                            style: TextStyle(
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.bold,
-                                                color:
-                                                    textColorSecondary, // 🔥 Dynamic
-                                                fontStyle: FontStyle.italic)),
-                                        Text(
-                                            "₹${NumberFormat('#,##0').format(monthlyOutstanding)}",
-                                            style: TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w900,
-                                                color:
-                                                    textColorPrimary)), // 🔥 Dynamic
-                                      ],
-                                    ),
-                                    const SizedBox(height: 20),
-                                    // --- SMART BUTTON LOGIC ---
-                                    summary?['isActiveSession'] == false
-                                        ? Container(
-                                            width: double.infinity,
-                                            padding: const EdgeInsets.symmetric(
-                                                vertical: 18),
-                                            decoration: BoxDecoration(
-                                                color: isDarkMode
-                                                    ? const Color(0xFF1E293B)
-                                                    : const Color(0xFFF1F5F9),
-                                                borderRadius:
-                                                    BorderRadius.circular(30),
-                                                border: Border.all(
-                                                    color: borderColor)),
-                                            child: const Row(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              children: [
-                                                Icon(Icons.lock,
-                                                    color: Colors.grey,
-                                                    size: 16),
-                                                SizedBox(width: 8),
-                                                Text(
-                                                    "PAYMENTS LOCKED FOR PAST SESSIONS",
-                                                    style: TextStyle(
-                                                        fontSize: 9,
-                                                        fontWeight:
-                                                            FontWeight.w900,
-                                                        color: Colors.grey,
-                                                        letterSpacing: 1)),
-                                              ],
-                                            ),
-                                          )
-                                        : summary?['pendingSignal'] != null
-                                            ? GestureDetector(
-                                                onTap: () => _showPendingModal(
-                                                    isDarkMode),
-                                                child: Container(
-                                                  width: double.infinity,
-                                                  padding: const EdgeInsets
-                                                      .symmetric(vertical: 18),
-                                                  decoration: BoxDecoration(
-                                                      color: const Color(
-                                                          0xFFF59E0B),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              30),
-                                                      boxShadow: const [
-                                                        BoxShadow(
-                                                            color:
-                                                                Colors.black12,
-                                                            blurRadius: 10,
-                                                            offset:
-                                                                Offset(0, 5))
-                                                      ]),
-                                                  child: Row(
-                                                    mainAxisAlignment:
-                                                        MainAxisAlignment
-                                                            .center,
-                                                    children: [
-                                                      const Icon(Icons.bolt,
-                                                              color:
-                                                                  Colors.white,
-                                                              size: 20)
-                                                          .animate(
-                                                              onPlay: (c) =>
-                                                                  c.repeat(
-                                                                      reverse:
-                                                                          true))
-                                                          .fadeOut(
-                                                              duration: 500.ms),
-                                                      const SizedBox(width: 8),
-                                                      Text(
-                                                          "Verification pending: ₹${NumberFormat('#,##0').format(summary!['pendingSignal']['amount'] ?? 0)}",
-                                                          style:
-                                                              const TextStyle(
-                                                                  fontSize: 13,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w900,
-                                                                  color: Colors
-                                                                      .white)),
-                                                    ],
-                                                  ),
-                                                ),
-                                              )
-                                            : GestureDetector(
-                                                // ... BAQI TERA RESOLVE TOTAL BALANCE NOW WALA BUTTON SAME RAHEGA ...
-                                                onTap: () async {
-                                                  final result =
-                                                      await context.push(
-                                                          '/student/checkout');
-                                                  if (!mounted) return;
-                                                  if (result is Map &&
-                                                      result['payment'] ==
-                                                          'success' &&
-                                                      result['feeId'] != null) {
-                                                    setState(() {
-                                                      lastPaidFeeId =
-                                                          result['feeId']
-                                                              .toString();
-                                                      showAutoVerifiedBanner =
-                                                          true;
-                                                    });
-                                                  }
-                                                  _fetchSummary();
-                                                },
-                                                child: Container(
-                                                  width: double.infinity,
-                                                  padding: const EdgeInsets
-                                                      .symmetric(vertical: 18),
-                                                  decoration: BoxDecoration(
-                                                      color: const Color(
-                                                          0xFFE11D48),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              30),
-                                                      boxShadow: const [
-                                                        BoxShadow(
-                                                            color:
-                                                                Colors.black12,
-                                                            blurRadius: 10,
-                                                            offset:
-                                                                Offset(0, 5))
-                                                      ]),
-                                                  child: Text(
-                                                      "RESOLVE TOTAL BALANCE NOW: ₹${NumberFormat('#,##0').format(finalOutstanding)}",
-                                                      textAlign:
-                                                          TextAlign.center,
-                                                      style: const TextStyle(
-                                                          fontSize: 12,
-                                                          fontWeight:
-                                                              FontWeight.w900,
-                                                          color: Colors.white)),
-                                                ),
-                                              ),
-                                  ],
-                                ),
-                              )
-                                  .animate()
-                                  .fadeIn(delay: 500.ms)
-                                  .slideY(begin: 0.2),
+                              // Monthly Recurring Accordion
+                              _buildBreakdownTile(
+                                title: "Monthly Fees (${_fmt(monthlyRate)}/mo)",
+                                statusText: monthlyOutstanding > 0
+                                    ? "${_fmt(monthlyOutstanding)} Due"
+                                    : "Cleared ✓",
+                                statusColor: monthlyOutstanding > 0
+                                    ? const Color(0xFFF43F5E)
+                                    : const Color(0xFF10B981),
+                                isOpen: showMonthlyItems,
+                                onTap: () => setState(() =>
+                                    showMonthlyItems = !showMonthlyItems),
+                                subBg: subCardBg,
+                                borderColor: borderColor,
+                                textPrimary: textPrimary,
+                                textSecondary: textSecondary,
+                                items: monthlyDetails,
+                              ),
 
-                            const SizedBox(height: 32),
+                              const SizedBox(height: 10),
 
-                            // --- SPLIT FEE STRUCTURE CARDS ---
-                            Column(
-                              children: [
-                                // Monthly Card
-                                AnimatedContainer(
-                                  duration: const Duration(milliseconds: 400),
-                                  padding: const EdgeInsets.all(20),
+                              // One-Time Accordion
+                              _buildBreakdownTile(
+                                title: oneTimeTotal > 0
+                                    ? "One-Time Annual (${_fmt(oneTimeTotal)})"
+                                    : "One-Time Annual Charges",
+                                statusText: oneTimeOutstanding > 0
+                                    ? "${_fmt(oneTimeOutstanding)} Due"
+                                    : "Cleared ✓",
+                                statusColor: oneTimeOutstanding > 0
+                                    ? const Color(0xFFD97706)
+                                    : const Color(0xFF10B981),
+                                isOpen: showOneTimeItems,
+                                onTap: () => setState(() =>
+                                    showOneTimeItems = !showOneTimeItems),
+                                subBg: subCardBg,
+                                borderColor: borderColor,
+                                textPrimary: textPrimary,
+                                textSecondary: textSecondary,
+                                items: oneTimeDetails,
+                              ),
+
+                              // Extra Charges & Fines (if any)
+                              if (extraOutstanding > 0 ||
+                                  extraChargesList.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                Container(
                                   decoration: BoxDecoration(
-                                      color: cardColor, // 🔥 Dynamic
-                                      borderRadius: BorderRadius.circular(35),
-                                      border: Border.all(
-                                          color: borderColor)), // 🔥 Dynamic
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Container(
-                                              padding: const EdgeInsets.all(8),
-                                              decoration: BoxDecoration(
-                                                  color:
-                                                      iconBgLight, // 🔥 Dynamic
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          12)),
-                                              child: const Icon(
-                                                  Icons.access_time_filled,
-                                                  color: Color(0xFF42A5F5),
-                                                  size: 18)),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                              child: Text("MONTHLY FEES",
-                                                  style: TextStyle(
-                                                      fontSize: 13,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color:
-                                                          textColorPrimary, // 🔥 Dynamic
-                                                      fontStyle:
-                                                          FontStyle.italic))),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 16),
-                                      if (summary?['feeStructureDetails']
-                                                  ?['monthly'] !=
-                                              null &&
-                                          summary!['feeStructureDetails']
-                                                  ['monthly']
-                                              .isNotEmpty)
-                                        ...summary!['feeStructureDetails']
-                                                ['monthly']
-                                            .map<Widget>((item) => Padding(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(vertical: 8),
-                                                  child: Row(
-                                                    mainAxisAlignment:
-                                                        MainAxisAlignment
-                                                            .spaceBetween,
-                                                    children: [
-                                                      Expanded(
-                                                          child: Text(
-                                                              item['label'],
-                                                              style: TextStyle(
-                                                                  fontSize: 12,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .bold,
-                                                                  color:
-                                                                      textColorSecondary))), // 🔥 Dynamic
-                                                      Text(
-                                                          "₹${NumberFormat('#,##0').format(item['amount'])}",
-                                                          style: TextStyle(
-                                                              fontSize: 13,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w900,
-                                                              color:
-                                                                  textColorPrimary)), // 🔥 Dynamic
-                                                    ],
-                                                  ),
-                                                ))
-                                            .toList()
-                                      else
-                                        const Text("No monthly fees",
-                                            style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold,
-                                                color: Color(0xFF94A3B8),
-                                                fontStyle: FontStyle.italic)),
-                                    ],
-                                  ),
-                                ),
-
-                                const SizedBox(height: 16),
-                                // One-Time Card
-                                AnimatedContainer(
-                                  duration: const Duration(milliseconds: 400),
-                                  padding: const EdgeInsets.all(20),
-                                  decoration: BoxDecoration(
-                                      color: cardColor, // 🔥 Dynamic
-                                      borderRadius: BorderRadius.circular(35),
-                                      border: Border.all(
-                                          color: borderColor)), // 🔥 Dynamic
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Container(
-                                              padding: const EdgeInsets.all(8),
-                                              decoration: BoxDecoration(
-                                                  color: isDarkMode
-                                                      ? const Color(0xFF78350F)
-                                                          .withOpacity(0.3)
-                                                      : Colors.amber.withValues(
-                                                          alpha:
-                                                              0.1), // 🔥 Dynamic
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          12)),
-                                              child: const Icon(Icons.bolt,
-                                                  color: Color(0xFFF59E0B),
-                                                  size: 18)),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                              child: Text("ONE-TIME CHARGES",
-                                                  style: TextStyle(
-                                                      fontSize: 13,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color:
-                                                          textColorPrimary, // 🔥 Dynamic
-                                                      fontStyle:
-                                                          FontStyle.italic))),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 16),
-                                      if (summary?['feeStructureDetails']
-                                                  ?['oneTime'] !=
-                                              null &&
-                                          summary!['feeStructureDetails']
-                                                  ['oneTime']
-                                              .isNotEmpty)
-                                        ...summary!['feeStructureDetails']
-                                                ['oneTime']
-                                            .map<Widget>((item) => Padding(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(vertical: 8),
-                                                  child: Row(
-                                                    mainAxisAlignment:
-                                                        MainAxisAlignment
-                                                            .spaceBetween,
-                                                    children: [
-                                                      Expanded(
-                                                          child: Text(
-                                                              item['label'],
-                                                              style: TextStyle(
-                                                                  fontSize: 12,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .bold,
-                                                                  color:
-                                                                      textColorSecondary))), // 🔥 Dynamic
-                                                      Text(
-                                                          "₹${NumberFormat('#,##0').format(item['amount'])}",
-                                                          style: TextStyle(
-                                                              fontSize: 13,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w900,
-                                                              color:
-                                                                  textColorPrimary)), // 🔥 Dynamic
-                                                    ],
-                                                  ),
-                                                ))
-                                            .toList()
-                                      else
-                                        const Text("No one-time charges",
-                                            style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold,
-                                                color: Color(0xFF94A3B8),
-                                                fontStyle: FontStyle.italic)),
-                                    ],
-                                  ),
-                                ),
-                                // 🔥 ITEMIZED EXTRA CHARGES & FINES BREAKDOWN (WITH REASONS) 🔥
-                                if (extraChargesList.isNotEmpty) ...[
-                                  const SizedBox(height: 16),
-                                  AnimatedContainer(
-                                    duration: const Duration(milliseconds: 400),
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.all(20),
-                                    decoration: BoxDecoration(
-                                      color: cardColor,
-                                      borderRadius: BorderRadius.circular(35),
-                                      border: Border.all(
-                                        color: isDarkMode
-                                            ? const Color(0xFF4338CA)
-                                                .withValues(alpha: 0.45)
-                                            : const Color(0xFFE0E7FF),
-                                      ),
+                                    color: subCardBg,
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      color: const Color(0xFF6366F1)
+                                          .withValues(alpha: 0.4),
                                     ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.all(8),
-                                              decoration: BoxDecoration(
-                                                color: isDarkMode
-                                                    ? const Color(0xFF312E81)
-                                                        .withValues(alpha: 0.45)
-                                                    : const Color(0xFFEEF2FF),
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                              ),
-                                              child: Icon(
-                                                Icons.error_outline_rounded,
-                                                color: isDarkMode
-                                                    ? const Color(0xFF818CF8)
-                                                    : const Color(0xFF4F46E5),
-                                                size: 18,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 10),
-                                            Expanded(
-                                              child: Column(
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      GestureDetector(
+                                        onTap: () => setState(() =>
+                                            showExtraItems = !showExtraItems),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(14),
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Column(
                                                 crossAxisAlignment:
                                                     CrossAxisAlignment.start,
                                                 children: [
                                                   Text(
-                                                    "EXTRA CHARGES & FINES",
+                                                    "Extra Charges & Fines (${_fmt(extraTotal)})",
                                                     style: TextStyle(
-                                                      fontSize: 13,
+                                                      fontSize: 11.5,
                                                       fontWeight:
-                                                          FontWeight.w900,
-                                                      color: textColorPrimary,
-                                                      fontStyle:
-                                                          FontStyle.italic,
+                                                          FontWeight.w700,
+                                                      color: textSecondary,
                                                     ),
                                                   ),
+                                                  const SizedBox(height: 2),
                                                   Text(
-                                                    "Added to your session fee balance",
+                                                    extraOutstanding > 0
+                                                        ? "${_fmt(extraOutstanding)} Due"
+                                                        : "Cleared ✓",
                                                     style: TextStyle(
-                                                      fontSize: 10,
+                                                      fontSize: 15,
                                                       fontWeight:
-                                                          FontWeight.bold,
-                                                      color: textColorSecondary,
+                                                          FontWeight.w900,
+                                                      color:
+                                                          extraOutstanding > 0
+                                                              ? const Color(
+                                                                  0xFF6366F1)
+                                                              : const Color(
+                                                                  0xFF10B981),
                                                     ),
                                                   ),
                                                 ],
                                               ),
-                                            ),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 10,
-                                                vertical: 5,
+                                              Icon(
+                                                showExtraItems
+                                                    ? Icons.keyboard_arrow_up
+                                                    : Icons.keyboard_arrow_down,
+                                                color: textSecondary,
                                               ),
-                                              decoration: BoxDecoration(
-                                                color: isDarkMode
-                                                    ? const Color(0xFF312E81)
-                                                        .withValues(alpha: 0.5)
-                                                    : const Color(0xFFEEF2FF),
-                                                borderRadius:
-                                                    BorderRadius.circular(14),
-                                              ),
-                                              child: Text(
-                                                "₹${NumberFormat('#,##0').format(extraChargesTotal)}",
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: isDarkMode
-                                                      ? const Color(0xFF818CF8)
-                                                      : const Color(0xFF4F46E5),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
-                                        const SizedBox(height: 16),
-                                        ...extraChargesList
-                                            .map<Widget>((rawItem) {
-                                          final item =
-                                              Map<String, dynamic>.from(
-                                                  rawItem);
-                                          final bool isFine =
-                                              item['category'] ==
-                                                  'Fine / Penalty';
-                                          final DateTime? dt =
-                                              DateTime.tryParse(
-                                            (item['appliedDate'] ?? '')
-                                                .toString(),
-                                          );
-                                          final String dateLabel = dt != null
-                                              ? DateFormat('dd MMM yyyy')
-                                                  .format(dt)
-                                              : 'N/A';
+                                      ),
+                                      if (showExtraItems)
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                              14, 0, 14, 14),
+                                          child: Column(
+                                            children: extraChargesList
+                                                .map<Widget>((raw) {
+                                              final item =
+                                                  Map<String, dynamic>.from(
+                                                      raw);
+                                              final dt = DateTime.tryParse(
+                                                  (item['appliedDate'] ?? '')
+                                                      .toString());
+                                              return Padding(
+                                                padding: const EdgeInsets.only(
+                                                    top: 8),
+                                                child: Row(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Expanded(
+                                                      child: Column(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .start,
+                                                        children: [
+                                                          Text(
+                                                            (item['title'] ??
+                                                                    'Extra Charge')
+                                                                .toString(),
+                                                            style: TextStyle(
+                                                              fontSize: 12,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                              color:
+                                                                  textPrimary,
+                                                            ),
+                                                          ),
+                                                          if ((item['reason'] ??
+                                                                  '')
+                                                              .toString()
+                                                              .trim()
+                                                              .isNotEmpty)
+                                                            Text(
+                                                              "Reason: ${item['reason']}",
+                                                              style: TextStyle(
+                                                                fontSize: 10.5,
+                                                                color:
+                                                                    textSecondary,
+                                                              ),
+                                                            ),
+                                                          Text(
+                                                            dt != null
+                                                                ? DateFormat(
+                                                                        'dd MMM yyyy')
+                                                                    .format(dt)
+                                                                : '',
+                                                            style: TextStyle(
+                                                              fontSize: 10,
+                                                              color:
+                                                                  textSecondary,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      "+${_fmt((item['amount'] ?? 0) as num)}",
+                                                      style: const TextStyle(
+                                                        fontSize: 12.5,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color:
+                                                            Color(0xFF6366F1),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              );
+                                            }).toList(),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
 
+                        const SizedBox(height: 16),
+
+                        // ==========================================================
+                        // 5. PAYMENT HISTORY & RECEIPTS
+                        // ==========================================================
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            color: cardColor,
+                            borderRadius: BorderRadius.circular(26),
+                            border: Border.all(color: borderColor),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                "Payment History & Receipts",
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w900,
+                                  color: textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              if (paymentHistory.isEmpty)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 26),
+                                  child: Center(
+                                    child: Text(
+                                      "No verified payments recorded yet",
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                ...paymentHistory.entries.map((entry) {
+                                  final monthYear = entry.key;
+                                  final records =
+                                      List<dynamic>.from(entry.value ?? []);
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 16),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          monthYear.toUpperCase(),
+                                          style: const TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: Color(0xFF42A5F5),
+                                            letterSpacing: 1,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        ...records.map((pay) {
+                                          final dt = DateTime.tryParse(
+                                              (pay['date'] ?? '').toString());
+                                          final recId =
+                                              (pay['id'] ?? pay['_id'] ?? '')
+                                                  .toString();
                                           return Container(
                                             margin: const EdgeInsets.only(
-                                                bottom: 10),
+                                                bottom: 8),
                                             padding: const EdgeInsets.all(14),
                                             decoration: BoxDecoration(
-                                              color: isDarkMode
-                                                  ? const Color(0xFF0F172A)
-                                                  : const Color(0xFFF8FAFC),
+                                              color: subCardBg,
                                               borderRadius:
-                                                  BorderRadius.circular(22),
+                                                  BorderRadius.circular(18),
                                               border: Border.all(
                                                   color: borderColor),
                                             ),
                                             child: Row(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
                                               children: [
                                                 Expanded(
                                                   child: Column(
@@ -2112,120 +1801,77 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
                                                         CrossAxisAlignment
                                                             .start,
                                                     children: [
-                                                      Wrap(
-                                                        spacing: 6,
-                                                        runSpacing: 4,
-                                                        crossAxisAlignment:
-                                                            WrapCrossAlignment
-                                                                .center,
-                                                        children: [
-                                                          Text(
-                                                            (item['title'] ??
-                                                                    'Extra Charge')
-                                                                .toString(),
-                                                            style: TextStyle(
-                                                              fontSize: 13,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w900,
-                                                              color:
-                                                                  textColorPrimary,
-                                                            ),
-                                                          ),
-                                                          Container(
-                                                            padding:
-                                                                const EdgeInsets
-                                                                    .symmetric(
-                                                              horizontal: 8,
-                                                              vertical: 2,
-                                                            ),
-                                                            decoration:
-                                                                BoxDecoration(
-                                                              color: isFine
-                                                                  ? (isDarkMode
-                                                                      ? const Color(
-                                                                          0xFF4C0519)
-                                                                      : const Color(
-                                                                          0xFFFFE4E6))
-                                                                  : (isDarkMode
-                                                                      ? const Color(
-                                                                          0xFF312E81)
-                                                                      : const Color(
-                                                                          0xFFE0E7FF)),
-                                                              borderRadius:
-                                                                  BorderRadius
-                                                                      .circular(
-                                                                          10),
-                                                            ),
-                                                            child: Text(
-                                                              (item['category'] ??
-                                                                      'Misc')
-                                                                  .toString()
-                                                                  .toUpperCase(),
-                                                              style: TextStyle(
-                                                                fontSize: 8.5,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w900,
-                                                                color: isFine
-                                                                    ? const Color(
-                                                                        0xFFF43F5E)
-                                                                    : (isDarkMode
-                                                                        ? const Color(
-                                                                            0xFFA5B4FC)
-                                                                        : const Color(
-                                                                            0xFF4F46E5)),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                      if ((item['reason'] ?? '')
-                                                          .toString()
-                                                          .trim()
-                                                          .isNotEmpty) ...[
-                                                        const SizedBox(
-                                                            height: 5),
-                                                        Text(
-                                                          "Reason: ${item['reason']}",
-                                                          style: TextStyle(
-                                                            fontSize: 11,
-                                                            fontWeight:
-                                                                FontWeight.w600,
-                                                            color:
-                                                                textColorSecondary,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                      const SizedBox(height: 4),
                                                       Text(
-                                                        "Date: $dateLabel",
+                                                        (pay['category'] ??
+                                                                'Fee Payment')
+                                                            .toString(),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
                                                         style: TextStyle(
-                                                          fontSize: 10,
+                                                          fontSize: 12.5,
                                                           fontWeight:
-                                                              FontWeight.bold,
-                                                          color:
-                                                              textColorSecondary
-                                                                  .withValues(
-                                                                      alpha:
-                                                                          0.8),
+                                                              FontWeight.w900,
+                                                          color: textPrimary,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 3),
+                                                      Text(
+                                                        "${dt != null ? DateFormat('dd MMM yyyy').format(dt) : ''} • ${pay['mode'] ?? 'Online'}",
+                                                        style: TextStyle(
+                                                          fontSize: 11,
+                                                          color: textSecondary,
                                                         ),
                                                       ),
                                                     ],
                                                   ),
                                                 ),
                                                 const SizedBox(width: 10),
-                                                Text(
-                                                  "+ ₹${NumberFormat('#,##0').format(item['amount'] ?? 0)}",
-                                                  style: TextStyle(
-                                                    fontSize: 15,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: isDarkMode
-                                                        ? const Color(
-                                                            0xFF818CF8)
-                                                        : const Color(
-                                                            0xFF4F46E5),
-                                                  ),
+                                                Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.end,
+                                                  children: [
+                                                    Text(
+                                                      "+${_fmt((pay['amount'] ?? 0) as num)}",
+                                                      style: const TextStyle(
+                                                        fontSize: 14,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color:
+                                                            Color(0xFF10B981),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    if (recId.isNotEmpty)
+                                                      GestureDetector(
+                                                        onTap: () =>
+                                                            _downloadReceipt(
+                                                                recId),
+                                                        child: const Row(
+                                                          children: [
+                                                            Icon(
+                                                              Icons
+                                                                  .download_rounded,
+                                                              size: 13,
+                                                              color: Color(
+                                                                  0xFF42A5F5),
+                                                            ),
+                                                            SizedBox(width: 3),
+                                                            Text(
+                                                              "PDF SLIP",
+                                                              style: TextStyle(
+                                                                fontSize: 10,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w900,
+                                                                color: Color(
+                                                                    0xFF42A5F5),
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                  ],
                                                 ),
                                               ],
                                             ),
@@ -2233,337 +1879,128 @@ class _StudentFeesState extends ConsumerState<StudentFees> {
                                         }),
                                       ],
                                     ),
-                                  ),
-                                ],
-                              ],
-                            )
-                                .animate()
-                                .fadeIn(delay: 600.ms)
-                                .slideY(begin: 0.2),
-
-                            const SizedBox(height: 32),
-
-                            // --- PAYMENT HISTORY LEDGER ---
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 400),
-                              width: double.infinity,
-                              decoration: BoxDecoration(
-                                color: cardColor, // 🔥 Dynamic
-                                borderRadius: BorderRadius.circular(45),
-                                border: Border.all(
-                                    color: borderColor), // 🔥 Dynamic
-                                boxShadow: const [
-                                  BoxShadow(
-                                      color: Colors.black12,
-                                      blurRadius: 15,
-                                      offset: Offset(0, 5))
-                                ],
-                              ),
-                              child: Column(
-                                children: [
-                                  // Ledger Header
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                        top: 24, bottom: 16),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 24, vertical: 12),
-                                      decoration: BoxDecoration(
-                                        color: cardColor, // 🔥 Dynamic
-                                        borderRadius: BorderRadius.circular(20),
-                                        border: Border.all(
-                                            color: isDarkMode
-                                                ? const Color(0xFF334155)
-                                                : const Color(
-                                                    0xFFE2E8F0)), // 🔥 Dynamic
-                                        boxShadow: const [
-                                          BoxShadow(
-                                              color: Colors.black12,
-                                              blurRadius: 5)
-                                        ],
-                                      ),
-                                      child: const Text("ALL TRANSACTIONS",
-                                          style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w900,
-                                              color: Color(0xFF94A3B8),
-                                              letterSpacing: 2)),
-                                    ),
-                                  ),
-
-                                  Padding(
-                                    padding: const EdgeInsets.all(24),
-                                    child: summary?['paymentHistory'] != null &&
-                                            (summary!['paymentHistory'] as Map)
-                                                .isNotEmpty
-                                        ? Column(
-                                            children:
-                                                (summary!['paymentHistory']
-                                                        as Map<String, dynamic>)
-                                                    .entries
-                                                    .map((entry) {
-                                              final monthYear = entry.key;
-                                              final records =
-                                                  entry.value as List<dynamic>;
-
-                                              return Padding(
-                                                padding: const EdgeInsets.only(
-                                                    bottom: 24),
-                                                child: Column(
-                                                  children: [
-                                                    // Month Divider
-                                                    Row(
-                                                      children: [
-                                                        Text(
-                                                            monthYear
-                                                                .toUpperCase(),
-                                                            style: const TextStyle(
-                                                                fontSize: 12,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w900,
-                                                                color: Color(
-                                                                    0xFF42A5F5),
-                                                                letterSpacing:
-                                                                    1.5)),
-                                                        const SizedBox(
-                                                            width: 15),
-                                                        Expanded(
-                                                            child: Container(
-                                                                height: 1,
-                                                                color: isDarkMode
-                                                                    ? const Color(
-                                                                        0xFF334155)
-                                                                    : const Color(
-                                                                        0xFFF1F5F9))), // 🔥 Dynamic
-                                                      ],
-                                                    ),
-                                                    const SizedBox(height: 16),
-                                                    // Records
-                                                    ...records.map(
-                                                        (pay) =>
-                                                            AnimatedContainer(
-                                                              duration:
-                                                                  const Duration(
-                                                                      milliseconds:
-                                                                          400),
-                                                              margin:
-                                                                  const EdgeInsets
-                                                                      .only(
-                                                                      bottom:
-                                                                          12),
-                                                              padding:
-                                                                  const EdgeInsets
-                                                                      .all(20),
-                                                              decoration:
-                                                                  BoxDecoration(
-                                                                color:
-                                                                    cardColor, // 🔥 Dynamic
-                                                                borderRadius:
-                                                                    BorderRadius
-                                                                        .circular(
-                                                                            35),
-                                                                border: Border.all(
-                                                                    color:
-                                                                        borderColor), // 🔥 Dynamic
-                                                              ),
-                                                              child: Row(
-                                                                mainAxisAlignment:
-                                                                    MainAxisAlignment
-                                                                        .spaceBetween,
-                                                                children: [
-                                                                  Expanded(
-                                                                    child: Row(
-                                                                      children: [
-                                                                        Container(
-                                                                          padding: const EdgeInsets
-                                                                              .all(
-                                                                              12),
-                                                                          decoration: BoxDecoration(
-                                                                              color: iconBgLight, // 🔥 Dynamic
-                                                                              borderRadius: BorderRadius.circular(16)),
-                                                                          child: const Icon(
-                                                                              Icons.trending_up,
-                                                                              color: Color(0xFF42A5F5),
-                                                                              size: 20),
-                                                                        ),
-                                                                        const SizedBox(
-                                                                            width:
-                                                                                15),
-                                                                        Expanded(
-                                                                          child:
-                                                                              Column(
-                                                                            crossAxisAlignment:
-                                                                                CrossAxisAlignment.start,
-                                                                            children: [
-                                                                              Text(
-                                                                                pay['category']?.toString().toUpperCase() ?? "GENERAL FEE",
-                                                                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: textColorPrimary), // 🔥 Dynamic
-                                                                                maxLines: 1,
-                                                                                overflow: TextOverflow.ellipsis,
-                                                                              ),
-                                                                              const SizedBox(height: 4),
-                                                                              Text(
-                                                                                "${DateFormat('dd MMM').format(DateTime.parse(pay['date']))} • ${pay['mode']?.toString().toLowerCase()} mode",
-                                                                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textColorSecondary), // 🔥 Dynamic
-                                                                                maxLines: 1,
-                                                                                overflow: TextOverflow.ellipsis,
-                                                                              ),
-                                                                            ],
-                                                                          ),
-                                                                        ),
-                                                                      ],
-                                                                    ),
-                                                                  ),
-                                                                  const SizedBox(
-                                                                      width:
-                                                                          10),
-
-                                                                  // Right Side (Amount & Download Button)
-                                                                  Column(
-                                                                    crossAxisAlignment:
-                                                                        CrossAxisAlignment
-                                                                            .end,
-                                                                    children: [
-                                                                      Text(
-                                                                          "₹${NumberFormat('#,##0').format(pay['amount'])}",
-                                                                          style: const TextStyle(
-                                                                              fontSize: 16,
-                                                                              fontWeight: FontWeight.w900,
-                                                                              color: Color(0xFF10B981),
-                                                                              fontStyle: FontStyle.italic)),
-                                                                      const SizedBox(
-                                                                          height:
-                                                                              6),
-                                                                      GestureDetector(
-                                                                        onTap: () =>
-                                                                            _downloadReceipt(pay['id'] ??
-                                                                                pay['_id']),
-                                                                        child:
-                                                                            const Row(
-                                                                          children: [
-                                                                            Icon(Icons.download_rounded,
-                                                                                size: 14,
-                                                                                color: Color(0xFF42A5F5)),
-                                                                            SizedBox(width: 4),
-                                                                            Text("GET SLIP",
-                                                                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Color(0xFF42A5F5), letterSpacing: 1)),
-                                                                          ],
-                                                                        ),
-                                                                      )
-                                                                    ],
-                                                                  )
-                                                                ],
-                                                              ),
-                                                            ))
-                                                  ],
-                                                ),
-                                              );
-                                            }).toList(),
-                                          )
-                                        : const Padding(
-                                            padding: EdgeInsets.symmetric(
-                                                vertical: 40),
-                                            child: Column(
-                                              children: [
-                                                Icon(Icons.schedule,
-                                                    size: 48,
-                                                    color: Color(0xFFE2E8F0)),
-                                                SizedBox(height: 15),
-                                                Text(
-                                                    "No payment records found in ledger",
-                                                    style: TextStyle(
-                                                        fontSize: 14,
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                        color:
-                                                            Color(0xFF94A3B8),
-                                                        fontStyle:
-                                                            FontStyle.italic)),
-                                              ],
-                                            ),
-                                          ),
-                                  ),
-                                ],
-                              ),
-                            )
-                                .animate()
-                                .fadeIn(delay: 700.ms)
-                                .slideY(begin: 0.1),
-
-                            const SizedBox(height: 24),
-
-                            // --- SECURITY FOOTER ---
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(35),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                    colors: isDarkMode
-                                        ? [
-                                            const Color(0xFF1E3A8A),
-                                            const Color(0xFF1E40AF)
-                                          ] // 🔥 Darker footer gradient
-                                        : [
-                                            const Color(0xFF42A5F5),
-                                            const Color(0xFF2563EB)
-                                          ],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight),
-                                borderRadius: BorderRadius.circular(45),
-                                boxShadow: const [
-                                  BoxShadow(
-                                      color: Colors.black26,
-                                      blurRadius: 15,
-                                      offset: Offset(0, 5))
-                                ],
-                              ),
-                              child: Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  Positioned(
-                                    top: -20,
-                                    right: -20,
-                                    child: Transform.rotate(
-                                      angle: 0.2, // 12 degrees
-                                      child: const Icon(Icons.credit_card,
-                                          size: 120, color: Colors.white10),
-                                    ),
-                                  ),
-                                  const Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text("SECURITY ASSURED",
-                                          style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w900,
-                                              color: Colors.white,
-                                              letterSpacing: 4)),
-                                      SizedBox(height: 5),
-                                      Text("End-to-end encrypted billing",
-                                          style: TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w900,
-                                              color: Colors.white,
-                                              fontStyle: FontStyle.italic)),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            )
-                                .animate()
-                                .fadeIn(delay: 800.ms)
-                                .slideY(begin: 0.1),
-                          ],
+                                  );
+                                }),
+                            ],
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBreakdownTile({
+    required String title,
+    required String statusText,
+    required Color statusColor,
+    required bool isOpen,
+    required VoidCallback onTap,
+    required Color subBg,
+    required Color borderColor,
+    required Color textPrimary,
+    required Color textSecondary,
+    required List<dynamic> items,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: subBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        children: [
+          GestureDetector(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          statusText,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                            color: statusColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    isOpen
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    color: textSecondary,
+                  ),
+                ],
               ),
             ),
           ),
-        ));
+          if (isOpen)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              child: items.isEmpty
+                  ? Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        "No items configured",
+                        style: TextStyle(fontSize: 11, color: textSecondary),
+                      ),
+                    )
+                  : Column(
+                      children: items.map<Widget>((item) {
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 7),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  (item['label'] ?? '').toString(),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: textSecondary,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                _fmt((item['amount'] ?? 0) as num),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  color: textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
+            ),
+        ],
+      ),
+    );
   }
 }

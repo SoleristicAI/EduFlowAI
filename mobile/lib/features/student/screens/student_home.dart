@@ -1,15 +1,20 @@
+import 'dart:convert';
+import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart'; // 🔥 NAYA IMPORT
-import '../../../core/theme/theme_provider.dart'; // 🔥 APNA THEME PROVIDER
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../../core/network/api_client.dart';
 import 'package:confetti/confetti.dart';
-import 'dart:ui';
 
-// 🔥 ConsumerStatefulWidget for Global Theme
+import '../../../core/theme/theme_provider.dart';
+import '../../../core/network/api_client.dart';
+
+// Resets on fresh app launch & changes on new user login
+String? _lastFeeAlertSessionKey;
+
 class StudentHome extends ConsumerStatefulWidget {
   final String searchQuery;
   final Map<String, dynamic>? user;
@@ -22,24 +27,32 @@ class StudentHome extends ConsumerStatefulWidget {
 
 class _StudentHomeState extends ConsumerState<StudentHome> {
   bool isExpanded = false;
-  
- // 👇🔥 1. NAYA STATE UNREAD COUNT KE LIYE 🔥👇
   int unreadERPCount = 0;
 
-  // 👇🔥 BIRTHDAY ENGINE STATES 🔥👇
+  // --- BIRTHDAY ENGINE STATES ---
   bool isBirthday = false;
   String bdayWish = '';
   String bdayName = '';
-  bool showBdayModal = false;
-  int bdayPhase = 0;
+  bool _bdayModalScheduled = false;
   late ConfettiController _confettiController;
+
+  // --- PENDING FEES ALERT STATES ---
+  bool _feeLoaded = false;
+  double _academicDue = 0;
+  double _transportDue = 0;
+  double _totalDue = 0;
+  int _pendingMonths = 0;
+  bool _hasPendingVerification = false;
+
+  final NumberFormat _inr = NumberFormat('#,##,##0');
 
   @override
   void initState() {
     super.initState();
-    _confettiController = ConfettiController(duration: const Duration(seconds: 5));
-    _fetchUnreadNoticesCount(); 
-    _checkBirthday(); // 🔥 BDAY CHECK
+    _confettiController =
+        ConfettiController(duration: const Duration(seconds: 5));
+    _fetchUnreadNoticesCount();
+    _initAlerts();
   }
 
   @override
@@ -48,16 +61,20 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
     super.dispose();
   }
 
-// 🔥 THE PREMIUM BIRTHDAY CHECKER 🔥
+  Future<void> _initAlerts() async {
+    await _checkBirthday();
+    await _fetchPendingFees(allowPopup: !_bdayModalScheduled);
+  }
+
+  // --- BIRTHDAY CHECKER ---
   Future<void> _checkBirthday() async {
     try {
       final response = await ApiClient.dio.get('/users/student/birthday-wish');
-      
+
       if (response.data['isBirthday'] == true) {
         final prefs = await SharedPreferences.getInstance();
         final todayStr = DateTime.now().toIso8601String().split('T')[0];
-        
-        // Enrollment No. nikal rahe hain safely
+
         final enrollNo = widget.user?['enrollmentNo'] ?? 'unknown_student';
         final shownDate = prefs.getString('bday_shown_$enrollNo');
 
@@ -69,33 +86,425 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
           });
         }
 
-        // 🔥 LOGIC: Agar aaj popup nahi dikha hai, tabhi aayega!
         if (shownDate != todayStr) {
-          
-          // 🔥 MASTER FIX: 800 milliseconds ka delay taaki page ka slide animation poora ho jaye. 
-          // Iske bina Flutter naye page ke aate hi popup ko kaat deta hai.
+          _bdayModalScheduled = true;
           Future.delayed(const Duration(milliseconds: 800), () async {
             if (mounted) {
-              _showBirthdayDialog(); 
-              
-              // Popup successfully trigger hone ke BAAD aaj ki date lock karenge!
+              _showBirthdayDialog();
               await prefs.setString('bday_shown_$enrollNo', todayStr);
             }
           });
         }
       }
     } catch (e) {
-      print("Birthday API Error: $e");
+      debugPrint("Birthday API Error: $e");
     }
   }
 
-  // 🔥 NAYA DIALOG TRIGGER FUNCTION 🔥
+  // --- LIVE PENDING FEES CHECKER (ACADEMIC + TRANSPORT) ---
+  Future<void> _fetchPendingFees({bool allowPopup = false}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      bool hasTransport =
+          widget.user?['schoolData']?['hasTransportFeature'] == true;
+      String sessionUserKey =
+          (widget.user?['enrollmentNo'] ?? widget.user?['_id'] ?? '')
+              .toString();
+
+      final userStr = prefs.getString('user');
+      if (userStr != null) {
+        final decoded = jsonDecode(userStr);
+        if (!hasTransport) {
+          hasTransport =
+              decoded['schoolData']?['hasTransportFeature'] == true;
+        }
+        if (sessionUserKey.isEmpty) {
+          sessionUserKey =
+              (decoded['enrollmentNo'] ?? decoded['_id'] ?? 'student')
+                  .toString();
+        }
+      }
+      if (sessionUserKey.isEmpty) sessionUserKey = 'student';
+
+      final acadRes = await ApiClient.dio.get('/fees/student-summary');
+      final Map<String, dynamic> acadData =
+          acadRes.data is Map ? Map<String, dynamic>.from(acadRes.data) : {};
+
+      Map<String, dynamic> transData = {};
+      if (hasTransport) {
+        try {
+          final transRes = await ApiClient.dio.get('/fees/transport-summary');
+          if (transRes.data is Map) {
+            transData = Map<String, dynamic>.from(transRes.data);
+          }
+        } catch (_) {}
+      }
+
+      final double academicDue =
+          ((acadData['grandTotal'] ?? 0) as num).toDouble().clamp(0, double.infinity);
+      final double transportDue = hasTransport
+          ? ((transData['grandTotal'] ?? 0) as num)
+              .toDouble()
+              .clamp(0, double.infinity)
+          : 0;
+      final double totalDue = academicDue + transportDue;
+
+      int pendingMonths = 0;
+      if (acadData['monthlyBreakdown'] is List) {
+        pendingMonths = (acadData['monthlyBreakdown'] as List)
+            .whereType()
+            .where((m) => ((m['pending'] ?? 0) as num) > 0)
+            .length;
+      } else {
+        pendingMonths = ((acadData['pendingMonthsCount'] ?? 0) as num).toInt();
+      }
+
+      final bool hasPendingVerification =
+          acadData['pendingSignal'] != null || transData['pendingSignal'] != null;
+
+      if (!mounted) return;
+      setState(() {
+        _feeLoaded = true;
+        _academicDue = academicDue;
+        _transportDue = transportDue;
+        _totalDue = totalDue;
+        _pendingMonths = pendingMonths;
+        _hasPendingVerification = hasPendingVerification;
+      });
+
+      if (allowPopup &&
+          totalDue > 0 &&
+          _lastFeeAlertSessionKey != sessionUserKey) {
+        _lastFeeAlertSessionKey = sessionUserKey;
+        Future.delayed(const Duration(milliseconds: 700), () {
+          if (mounted) _showFeeAlertDialog();
+        });
+      }
+    } catch (e) {
+      debugPrint("Pending Fees Home Check Error: $e");
+    }
+  }
+
+  String get _feeTargetPath =>
+      (_academicDue <= 0 && _transportDue > 0)
+          ? '/student/transport-fees'
+          : '/student/fees';
+
+  // --- FULL-SCREEN BLUR FEE REMINDER DIALOG ---
+  void _showFeeAlertDialog() {
+    final bool isDarkMode = ref.read(themeProvider) == ThemeMode.dark;
+    final Color cardBg = isDarkMode ? const Color(0xFF1E293B) : Colors.white;
+    final Color subBg =
+        isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+    final Color borderColor =
+        isDarkMode ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    final Color textPrimary =
+        isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
+    final Color textSecondary =
+        isDarkMode ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+
+    showGeneralDialog(
+      context: context,
+      useRootNavigator: true,
+      barrierDismissible: true,
+      barrierLabel: 'FeeReminderAlert',
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 300),
+      pageBuilder: (dialogContext, _, __) {
+        return Scaffold(
+          backgroundColor: Colors.transparent,
+          body: Stack(
+            children: [
+              // Blurs everything behind including Navbar & BottomNav
+              Positioned.fill(
+                child: GestureDetector(
+                  onTap: () => Navigator.pop(dialogContext),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                    child: Container(
+                      color: Colors.black.withValues(alpha: 0.55),
+                    ),
+                  ),
+                ),
+              ),
+              Center(
+                child: Container(
+                  width: MediaQuery.of(context).size.width * 0.86,
+                  constraints: const BoxConstraints(maxWidth: 380),
+                  clipBehavior: Clip.hardEdge,
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(32),
+                    border: Border.all(
+                      color: const Color(0xFFF43F5E).withValues(alpha: 0.25),
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black38,
+                        blurRadius: 30,
+                        offset: Offset(0, 14),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Top Rose Header
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(22),
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFFF43F5E), Color(0xFFE11D48)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.2),
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: const Icon(
+                                    Icons.credit_card_rounded,
+                                    color: Colors.white,
+                                    size: 22,
+                                  ),
+                                ),
+                                GestureDetector(
+                                  onTap: () => Navigator.pop(dialogContext),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(7),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.2),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.close,
+                                      color: Colors.white,
+                                      size: 16,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              "FEE PAYMENT REMINDER",
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white70,
+                                letterSpacing: 1.4,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              "₹${_inr.format(_totalDue)}",
+                              style: const TextStyle(
+                                fontSize: 32,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _pendingMonths > 0
+                                  ? "Pending fee balance ($_pendingMonths month${_pendingMonths > 1 ? 's' : ''} due)"
+                                  : "Pending fee balance on your student account",
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      // Body Breakdown + Actions
+                      Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            if (_academicDue > 0 && _transportDue > 0) ...[
+                              Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: subBg,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(color: borderColor),
+                                ),
+                                child: Column(
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          "Academic Fees",
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: textSecondary,
+                                          ),
+                                        ),
+                                        Text(
+                                          "₹${_inr.format(_academicDue)}",
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: textPrimary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          "Transport / Bus Fees",
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: textSecondary,
+                                          ),
+                                        ),
+                                        Text(
+                                          "₹${_inr.format(_transportDue)}",
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: textPrimary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                            if (_hasPendingVerification) ...[
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF59E0B)
+                                      .withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: const Color(0xFFF59E0B)
+                                        .withValues(alpha: 0.4),
+                                  ),
+                                ),
+                                child: const Text(
+                                  "A payment proof is already awaiting Finance approval.",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFFD97706),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                            GestureDetector(
+                              onTap: () async {
+                                Navigator.pop(dialogContext);
+                                await context.push(_feeTargetPath);
+                                if (mounted) {
+                                  _fetchPendingFees(allowPopup: false);
+                                }
+                              },
+                              child: Container(
+                                width: double.infinity,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 14),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF42A5F5),
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      "GO TO FEES & PAY NOW",
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w900,
+                                        color: Colors.white,
+                                        letterSpacing: 0.6,
+                                      ),
+                                    ),
+                                    SizedBox(width: 6),
+                                    Icon(Icons.arrow_forward_rounded,
+                                        color: Colors.white, size: 16),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            GestureDetector(
+                              onTap: () => Navigator.pop(dialogContext),
+                              child: Container(
+                                width: double.infinity,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 12),
+                                decoration: BoxDecoration(
+                                  color: subBg,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(color: borderColor),
+                                ),
+                                child: Text(
+                                  "SKIP FOR NOW",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w900,
+                                    color: textSecondary,
+                                    letterSpacing: 0.6,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+                    .animate()
+                    .scale(duration: 260.ms, curve: Curves.easeOutBack)
+                    .fadeIn(),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // --- BIRTHDAY DIALOG TRIGGER ---
   void _showBirthdayDialog() {
     final isDarkMode = ref.read(themeProvider) == ThemeMode.dark;
     showGeneralDialog(
       context: context,
-      barrierDismissible: false, // 🔥 TERE LIYE LOCK: Kahin aur click nahi hoga!
-      barrierColor: Colors.transparent, // Blur hum khud manage karenge
+      useRootNavigator: true,
+      barrierDismissible: false,
+      barrierColor: Colors.transparent,
       transitionDuration: const Duration(milliseconds: 500),
       pageBuilder: (context, animation, secondaryAnimation) {
         return BirthdayModalOverlay(
@@ -108,21 +517,21 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
     );
   }
 
-
-  // 👇🔥 2. UNREAD NOTICES COUNT NIKALNE WALA METHOD 🔥👇
+  // --- UNREAD NOTICES COUNT ---
   Future<void> _fetchUnreadNoticesCount() async {
     try {
       final response = await ApiClient.dio.get('/fee-notices/view');
       final fetchedNotices = (response.data['notices'] as List<dynamic>?) ?? [];
-      
+
       if (fetchedNotices.isNotEmpty) {
         final prefs = await SharedPreferences.getInstance();
-        // Mobile wale route mein humne SharedPreferences mein 'read_erp_notices_mobile' save kiya tha
-        List<String> readIds = prefs.getStringList('read_erp_notices_mobile') ?? [];
-        
-        // Jo notice IDs read list mein nahi hain, unko count kar lo
-        int unreadCount = fetchedNotices.where((n) => !readIds.contains(n['_id'].toString())).length;
-        
+        List<String> readIds =
+            prefs.getStringList('read_erp_notices_mobile') ?? [];
+
+        int unreadCount = fetchedNotices
+            .where((n) => !readIds.contains(n['_id'].toString()))
+            .length;
+
         if (mounted) {
           setState(() {
             unreadERPCount = unreadCount;
@@ -130,10 +539,9 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
         }
       }
     } catch (e) {
-      print("Unread count fetch error: $e");
+      debugPrint("Unread count fetch error: $e");
     }
   }
-  
 
   // --- DATA MODELS ---
   final topRowModules = [
@@ -144,7 +552,6 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
       'bg': 0xFFFFEBEE,
       'iconBg': 0xFFFFCDD2,
       'iconColor': 0xFFE53935,
-      // Dark Mode Colors
       'darkBg': 0xFF4C0519,
       'darkIconBg': 0xFF881337,
       'darkIconColor': 0xFFFDA4AF,
@@ -156,7 +563,6 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
       'bg': 0xFFE8EAF6,
       'iconBg': 0xFFC5CAE9,
       'iconColor': 0xFF3F51B5,
-      // Dark Mode Colors
       'darkBg': 0xFF172554,
       'darkIconBg': 0xFF1E3A8A,
       'darkIconColor': 0xFF93C5FD,
@@ -265,7 +671,7 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
 
   DateTime? _lastPressedAt;
 
- @override
+  @override
   Widget build(BuildContext context) {
     final query = widget.searchQuery.toLowerCase();
     final filteredSub = subModules
@@ -276,21 +682,28 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
         .toList();
     final noResults = filteredSub.isEmpty && filteredExtra.isEmpty;
 
-    // 🔥 GLOBAL THEME SE DARK MODE CHECK KAR RAHE HAIN 🔥
     final themeMode = ref.watch(themeProvider);
     final bool isDarkMode = themeMode == ThemeMode.dark;
 
-   // 🔥 DYNAMIC COLORS WITH BIRTHDAY THEME 🔥
-    final Color baseBgColor = isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-    final Color bdayBgColor = isDarkMode ? const Color(0xFF4C0519) : const Color(0xFFFFF1F2); // Dark Rose / Light Pink
+    final Color baseBgColor =
+        isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+    final Color bdayBgColor =
+        isDarkMode ? const Color(0xFF4C0519) : const Color(0xFFFFF1F2);
     final Color bgColor = isBirthday ? bdayBgColor : baseBgColor;
-    final Color cardColor = isDarkMode ? const Color(0xFF1E293B) : Colors.white;
-    final Color textColorPrimary = isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
-    final Color textColorSecondary = isDarkMode ? const Color(0xFF94A3B8) : const Color(0xFF475569);
-    final Color borderColor = isDarkMode ? const Color(0xFF334155) : const Color(0xFFF1F5F9);
-    final Color subModuleBg = isDarkMode ? const Color(0xFF0C4A6E) : const Color(0xFFE3F2FD);
-    final Color subModuleIconBg = isDarkMode ? const Color(0xFF0C4A6E) : Colors.blue.shade50;
-    final Color subModuleIconColor = isDarkMode ? const Color(0xFF7DD3FC) : const Color(0xFF2196F3);
+    final Color cardColor =
+        isDarkMode ? const Color(0xFF1E293B) : Colors.white;
+    final Color textColorPrimary =
+        isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
+    final Color textColorSecondary =
+        isDarkMode ? const Color(0xFF94A3B8) : const Color(0xFF475569);
+    final Color borderColor =
+        isDarkMode ? const Color(0xFF334155) : const Color(0xFFF1F5F9);
+    final Color subModuleBg =
+        isDarkMode ? const Color(0xFF0C4A6E) : const Color(0xFFE3F2FD);
+    final Color subModuleIconBg =
+        isDarkMode ? const Color(0xFF0C4A6E) : Colors.blue.shade50;
+    final Color subModuleIconColor =
+        isDarkMode ? const Color(0xFF7DD3FC) : const Color(0xFF2196F3);
 
     return PopScope(
       canPop: false,
@@ -308,21 +721,32 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
               duration: const Duration(seconds: 2),
               behavior: SnackBarBehavior.floating,
               margin: const EdgeInsets.only(bottom: 740, left: 35, right: 35),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(28)),
               content: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.36),
                   borderRadius: BorderRadius.circular(28),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.18), width: 1.2),
+                  border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.18), width: 1.2),
                   boxShadow: [
-                    BoxShadow(color: Colors.white.withValues(alpha: 0.04), blurRadius: 25, spreadRadius: 2),
+                    BoxShadow(
+                        color: Colors.white.withValues(alpha: 0.04),
+                        blurRadius: 25,
+                        spreadRadius: 2),
                   ],
                 ),
                 child: const Text(
                   "Press BACK again to EXIT app",
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: Color(0xFFE2E8F0), fontSize: 10, letterSpacing: 0.5),
+                  style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontStyle: FontStyle.italic,
+                      color: Color(0xFFE2E8F0),
+                      fontSize: 10,
+                      letterSpacing: 0.5),
                 ),
               ),
             ),
@@ -331,15 +755,172 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
           SystemNavigator.pop();
         }
       },
-      // 🔥 YAHAN SE STACK HATA DIYA HAI AUR BRACKETS FIX KAR DIYE HAIN 🔥
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 1000), // Smooth theme change
+        duration: const Duration(milliseconds: 1000),
         color: bgColor,
         child: Padding(
           padding: const EdgeInsets.only(top: 15, left: 20, right: 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // --- COMPACT PENDING FEES CARD (ONLY WHILE FEES DUE) ---
+              if (_feeLoaded && _totalDue > 0) ...[
+                GestureDetector(
+                  onTap: () async {
+                    await context.push(_feeTargetPath);
+                    if (mounted) _fetchPendingFees(allowPopup: false);
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: isDarkMode
+                            ? [
+                                const Color(0xFF4C0519),
+                                const Color(0xFF1E293B),
+                              ]
+                            : [
+                                const Color(0xFFFFF1F2),
+                                Colors.white,
+                              ],
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                      ),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: isDarkMode
+                            ? const Color(0xFF9F1239)
+                            : const Color(0xFFFECDD3),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.04),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(9),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF43F5E),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Icon(
+                            Icons.error_outline_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Text(
+                                    "FEES PENDING",
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: Color(0xFFF43F5E),
+                                      letterSpacing: 0.9,
+                                    ),
+                                  ),
+                                  if (_hasPendingVerification) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF59E0B)
+                                            .withValues(alpha: 0.18),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Text(
+                                        "IN REVIEW",
+                                        style: TextStyle(
+                                          fontSize: 8,
+                                          fontWeight: FontWeight.w900,
+                                          color: Color(0xFFD97706),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text: "₹${_inr.format(_totalDue)} ",
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w900,
+                                        color: textColorPrimary,
+                                      ),
+                                    ),
+                                    TextSpan(
+                                      text: _pendingMonths > 0
+                                          ? "($_pendingMonths month${_pendingMonths > 1 ? 's' : ''} due)"
+                                          : (_academicDue > 0 &&
+                                                  _transportDue > 0)
+                                              ? "(Academic + Bus)"
+                                              : _transportDue > 0
+                                                  ? "(Transport due)"
+                                                  : "due now",
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: textColorSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 11, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE11D48),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                "PAY",
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              SizedBox(width: 3),
+                              Icon(Icons.arrow_forward_rounded,
+                                  size: 13, color: Colors.white),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ).animate().fadeIn(duration: 300.ms).slideY(begin: -0.08),
+                const SizedBox(height: 14),
+              ],
+
               // --- 1. TOP ROW MODULES (2x1) ---
               Row(
                 children: topRowModules
@@ -369,7 +950,10 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
                           ),
                         ))
                     .toList(),
-              ).animate().fadeIn(delay: 100.ms, duration: 400.ms).slideY(begin: 0.1),
+              )
+                  .animate()
+                  .fadeIn(delay: 100.ms, duration: 400.ms)
+                  .slideY(begin: 0.1),
 
               const SizedBox(height: 20),
 
@@ -377,13 +961,17 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
               AnimatedContainer(
                 duration: const Duration(milliseconds: 400),
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
                 decoration: BoxDecoration(
                   color: cardColor,
                   borderRadius: BorderRadius.circular(40),
                   border: Border.all(color: borderColor),
                   boxShadow: [
-                    BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 10, offset: const Offset(0, 5))
+                    BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.02),
+                        blurRadius: 10,
+                        offset: const Offset(0, 5))
                   ],
                 ),
                 child: noResults
@@ -394,48 +982,77 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
                             physics: const NeverScrollableScrollPhysics(),
                             shrinkWrap: true,
                             padding: EdgeInsets.zero,
-                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 4, childAspectRatio: 0.8, crossAxisSpacing: 2, mainAxisSpacing: 5,
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 4,
+                              childAspectRatio: 0.8,
+                              crossAxisSpacing: 2,
+                              mainAxisSpacing: 5,
                             ),
                             itemCount: filteredSub.length,
-                            itemBuilder: (context, i) => _buildSubModuleItem(filteredSub[i], textColorSecondary, subModuleBg, subModuleIconBg, subModuleIconColor),
+                            itemBuilder: (context, i) => _buildSubModuleItem(
+                                filteredSub[i],
+                                textColorSecondary,
+                                subModuleBg,
+                                subModuleIconBg,
+                                subModuleIconColor),
                           ),
-
                           AnimatedSize(
                             duration: const Duration(milliseconds: 300),
                             curve: Curves.easeInOut,
                             child: (isExpanded || widget.searchQuery.isNotEmpty)
                                 ? GridView.builder(
-                                    physics: const NeverScrollableScrollPhysics(),
+                                    physics:
+                                        const NeverScrollableScrollPhysics(),
                                     shrinkWrap: true,
                                     padding: const EdgeInsets.only(top: 5),
-                                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: 4, childAspectRatio: 0.8, crossAxisSpacing: 2, mainAxisSpacing: 5,
+                                    gridDelegate:
+                                        const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 4,
+                                      childAspectRatio: 0.8,
+                                      crossAxisSpacing: 2,
+                                      mainAxisSpacing: 5,
                                     ),
                                     itemCount: filteredExtra.length,
-                                    itemBuilder: (context, i) => _buildSubModuleItem(filteredExtra[i], textColorSecondary, subModuleBg, subModuleIconBg, subModuleIconColor),
+                                    itemBuilder: (context, i) =>
+                                        _buildSubModuleItem(
+                                            filteredExtra[i],
+                                            textColorSecondary,
+                                            subModuleBg,
+                                            subModuleIconBg,
+                                            subModuleIconColor),
                                   ).animate().fadeIn()
                                 : const SizedBox.shrink(),
                           ),
-
                           if (widget.searchQuery.isEmpty) ...[
                             const SizedBox(height: 5),
                             GestureDetector(
-                              onTap: () => setState(() => isExpanded = !isExpanded),
+                              onTap: () =>
+                                  setState(() => isExpanded = !isExpanded),
                               child: Container(
                                 padding: const EdgeInsets.all(2),
                                 decoration: BoxDecoration(
-                                  color: isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                                  color: isDarkMode
+                                      ? const Color(0xFF0F172A)
+                                      : const Color(0xFFF8FAFC),
                                   shape: BoxShape.circle,
                                   border: Border.all(color: borderColor),
                                 ),
-                                child: Icon(isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, color: const Color(0xFF94A3B8), size: 20),
+                                child: Icon(
+                                    isExpanded
+                                        ? Icons.keyboard_arrow_up
+                                        : Icons.keyboard_arrow_down,
+                                    color: const Color(0xFF94A3B8),
+                                    size: 20),
                               ),
                             ),
                           ]
                         ],
                       ),
-              ).animate().fadeIn(delay: 200.ms, duration: 400.ms).slideY(begin: 0.1),
+              )
+                  .animate()
+                  .fadeIn(delay: 200.ms, duration: 400.ms)
+                  .slideY(begin: 0.1),
 
               const SizedBox(height: 20),
 
@@ -448,7 +1065,10 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
                   borderRadius: BorderRadius.circular(40),
                   border: Border.all(color: borderColor),
                   boxShadow: [
-                    BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 15, offset: const Offset(0, 5))
+                    BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.03),
+                        blurRadius: 15,
+                        offset: const Offset(0, 5))
                   ],
                 ),
                 child: Column(
@@ -456,16 +1076,34 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text("Examination Hub", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: textColorPrimary, fontStyle: FontStyle.italic)),
+                        Text("Examination Hub",
+                            style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                                color: textColorPrimary,
+                                fontStyle: FontStyle.italic)),
                         Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: isDarkMode ? const Color(0xFF3B0764) : Colors.white,
+                            color: isDarkMode
+                                ? const Color(0xFF3B0764)
+                                : Colors.white,
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: isDarkMode ? const Color(0xFF581C87) : const Color(0xFFF1F5F9)),
-                            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 5)],
+                            border: Border.all(
+                                color: isDarkMode
+                                    ? const Color(0xFF581C87)
+                                    : const Color(0xFFF1F5F9)),
+                            boxShadow: [
+                              BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.02),
+                                  blurRadius: 5)
+                            ],
                           ),
-                          child: Icon(Icons.school, color: isDarkMode ? const Color(0xFFD8B4FE) : const Color(0xFF7E57C2), size: 22),
+                          child: Icon(Icons.school,
+                              color: isDarkMode
+                                  ? const Color(0xFFD8B4FE)
+                                  : const Color(0xFF7E57C2),
+                              size: 22),
                         ),
                       ],
                     ),
@@ -474,22 +1112,30 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
                       physics: const NeverScrollableScrollPhysics(),
                       shrinkWrap: true,
                       padding: EdgeInsets.zero,
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2, childAspectRatio: 2.8, crossAxisSpacing: 12, mainAxisSpacing: 12,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        childAspectRatio: 2.8,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 12,
                       ),
                       itemCount: examModules.length,
-                      itemBuilder: (context, i) => _buildExamModuleCard(examModules[i], isDarkMode),
+                      itemBuilder: (context, i) =>
+                          _buildExamModuleCard(examModules[i], isDarkMode),
                     ),
                   ],
                 ),
-              ).animate().fadeIn(delay: 300.ms, duration: 400.ms).slideY(begin: 0.1),
+              )
+                  .animate()
+                  .fadeIn(delay: 300.ms, duration: 400.ms)
+                  .slideY(begin: 0.1),
 
               const SizedBox(height: 140),
             ],
           ),
         ),
-      ), 
-    ); 
+      ),
+    );
   }
 
   // ==========================================================
@@ -499,25 +1145,26 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
   Widget _buildLargeModuleCard(Map<String, dynamic> m, bool isDarkMode) {
     Color bgColor = isDarkMode ? Color(m['darkBg']) : Color(m['bg']);
     Color iconBg = isDarkMode ? Color(m['darkIconBg']) : Color(m['iconBg']);
-    Color iconColor = isDarkMode ? Color(m['darkIconColor']) : Color(m['iconColor']);
-    Color textColor = isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
+    Color iconColor =
+        isDarkMode ? Color(m['darkIconColor']) : Color(m['iconColor']);
+    Color textColor =
+        isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
 
     return GestureDetector(
       onTap: () => context.go(m['path']),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 400),
-        height: 120, // Large card height
-        padding: const EdgeInsets.all(16), // Large card padding
+        height: 120,
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: bgColor,
-          borderRadius: BorderRadius.circular(40), // Large card border radius
+          borderRadius: BorderRadius.circular(40),
           border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
           boxShadow: [
             BoxShadow(
                 color: Colors.black.withValues(alpha: 0.02), blurRadius: 5)
           ],
         ),
-        // 🔥 Stack aur background circle hata diya. Direct Column rakha hai (Small card style)
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -525,7 +1172,7 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
             Text(
               m['title'],
               style: TextStyle(
-                  fontSize: 16, // Large font
+                  fontSize: 16,
                   fontWeight: FontWeight.w900,
                   color: textColor,
                   fontStyle: FontStyle.italic,
@@ -536,9 +1183,8 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
               child: Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                    color: iconBg,
-                    borderRadius: BorderRadius.circular(20)),
-                child: Icon(m['icon'], color: iconColor, size: 28), // Large icon
+                    color: iconBg, borderRadius: BorderRadius.circular(20)),
+                child: Icon(m['icon'], color: iconColor, size: 28),
               ),
             ),
           ],
@@ -550,11 +1196,22 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
   Widget _buildSmallModuleCard(Map<String, dynamic> m, bool isDarkMode) {
     Color bgColor = isDarkMode ? Color(m['darkBg']) : Color(m['bg']);
     Color iconBg = isDarkMode ? Color(m['darkIconBg']) : Color(m['iconBg']);
-    Color iconColor = isDarkMode ? Color(m['darkIconColor']) : Color(m['iconColor']);
-    Color textColor = isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
+    Color iconColor =
+        isDarkMode ? Color(m['darkIconColor']) : Color(m['iconColor']);
+    Color textColor =
+        isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
+
+    final bool isFeesTile = m['path'] == '/student/fees';
 
     return GestureDetector(
-      onTap: () => context.go(m['path']),
+      onTap: () async {
+        if (isFeesTile) {
+          await context.push(m['path']);
+          if (mounted) _fetchPendingFees(allowPopup: false);
+        } else {
+          context.go(m['path']);
+        }
+      },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 400),
         height: 100,
@@ -586,8 +1243,7 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
               child: Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                    color: iconBg,
-                    borderRadius: BorderRadius.circular(15)),
+                    color: iconBg, borderRadius: BorderRadius.circular(15)),
                 child: Icon(m['icon'], color: iconColor, size: 20),
               ),
             ),
@@ -597,24 +1253,22 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
     );
   }
 
- Widget _buildSubModuleItem(Map<String, dynamic> sm, Color textColor, Color bg, Color border, Color iconColor) {
+  Widget _buildSubModuleItem(Map<String, dynamic> sm, Color textColor, Color bg,
+      Color border, Color iconColor) {
     String formattedTitle = (sm['title'] as String).replaceFirst(' ', '\n');
-    
-    // 🔥 CHECK KAR RAHE HAIN KI YE ERP NOTICES WALA ITEM HAI YA NAHI 🔥
     bool isErpNotices = sm['title'] == 'ERP Notices';
 
     return GestureDetector(
       onTap: () async {
-        // Jab student ERP Notices par click karke andar jayega, tab wapas aate hi count 0 karne ke liye state update kar denge
         await context.push(sm['path']);
         if (isErpNotices) {
-          _fetchUnreadNoticesCount(); // Wapas aate hi badge gayab karne ke liye dubara count fetch hoga
+          _fetchUnreadNoticesCount();
         }
       },
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Stack( // 🔥 Stack lagaya hai taaki icon ke upar badge chipk sake
+          Stack(
             clipBehavior: Clip.none,
             children: [
               AnimatedContainer(
@@ -628,8 +1282,6 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
                 ),
                 child: Icon(sm['icon'], color: iconColor, size: 20),
               ),
-              
-              // 👇🔥 RED BADGE UI 🔥👇
               if (isErpNotices && unreadERPCount > 0)
                 Positioned(
                   top: -4,
@@ -653,9 +1305,13 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
                       ),
                       textAlign: TextAlign.center,
                     ),
-                  ).animate(onPlay: (c) => c.repeat(reverse: true)).scale(begin: const Offset(1, 1), end: const Offset(1.15, 1.15), duration: 600.ms),
+                  )
+                      .animate(onPlay: (c) => c.repeat(reverse: true))
+                      .scale(
+                          begin: const Offset(1, 1),
+                          end: const Offset(1.15, 1.15),
+                          duration: 600.ms),
                 ),
-              // 👆👆👆👆👆👆👆👆👆👆
             ],
           ),
           const SizedBox(height: 4),
@@ -681,8 +1337,10 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
   Widget _buildExamModuleCard(Map<String, dynamic> m, bool isDarkMode) {
     Color bgColor = isDarkMode ? Color(m['darkBg']) : Color(m['bg']);
     Color iconBg = isDarkMode ? Color(m['darkIconBg']) : Color(m['iconBg']);
-    Color iconColor = isDarkMode ? Color(m['darkIconColor']) : Color(m['iconColor']);
-    Color textColor = isDarkMode ? const Color(0xFFCBD5E1) : const Color(0xFF334155);
+    Color iconColor =
+        isDarkMode ? Color(m['darkIconColor']) : Color(m['iconColor']);
+    Color textColor =
+        isDarkMode ? const Color(0xFFCBD5E1) : const Color(0xFF334155);
 
     return GestureDetector(
       onTap: () => context.go(m['path']),
@@ -710,8 +1368,7 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
             Container(
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(15)),
+                  color: iconBg, borderRadius: BorderRadius.circular(15)),
               child: Icon(m['icon'], color: iconColor, size: 16),
             ),
           ],
@@ -743,8 +1400,9 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
     );
   }
 }
+
 // =========================================================
-// 🔥 THE PREMIUM APPLE-STYLE LIQUID BIRTHDAY DIALOG 🔥
+// BIRTHDAY DIALOG OVERLAY
 // =========================================================
 class BirthdayModalOverlay extends StatefulWidget {
   final String bdayName;
@@ -752,7 +1410,13 @@ class BirthdayModalOverlay extends StatefulWidget {
   final ConfettiController confettiController;
   final bool isDarkMode;
 
-  const BirthdayModalOverlay({super.key, required this.bdayName, required this.bdayWish, required this.confettiController, required this.isDarkMode});
+  const BirthdayModalOverlay({
+    super.key,
+    required this.bdayName,
+    required this.bdayWish,
+    required this.confettiController,
+    required this.isDarkMode,
+  });
 
   @override
   State<BirthdayModalOverlay> createState() => _BirthdayModalOverlayState();
@@ -773,7 +1437,7 @@ class _BirthdayModalOverlayState extends State<BirthdayModalOverlay> {
   void _handleThankYou() {
     setState(() => bdayPhase = 2);
     Future.delayed(const Duration(seconds: 3), () {
-      if (mounted) Navigator.pop(context); // Dialog band karega
+      if (mounted) Navigator.pop(context);
     });
   }
 
@@ -783,17 +1447,16 @@ class _BirthdayModalOverlayState extends State<BirthdayModalOverlay> {
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
-          // 🔥 FULL SCREEN GLASSMORPHISM BLUR 🔥
           Positioned.fill(
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
               child: Container(
-                color: widget.isDarkMode ? Colors.black.withOpacity(0.6) : Colors.white.withOpacity(0.6)
+                color: widget.isDarkMode
+                    ? Colors.black.withValues(alpha: 0.6)
+                    : Colors.white.withValues(alpha: 0.6),
               ),
             ).animate().fadeIn(duration: 1.seconds),
           ),
-
-          // CONFETTI CRACKERS (TOP CENTER)
           if (bdayPhase < 2)
             Align(
               alignment: Alignment.topCenter,
@@ -801,11 +1464,14 @@ class _BirthdayModalOverlayState extends State<BirthdayModalOverlay> {
                 confettiController: widget.confettiController,
                 blastDirectionality: BlastDirectionality.explosive,
                 shouldLoop: false,
-                colors: const [Colors.pinkAccent, Colors.orangeAccent, Colors.purpleAccent, Colors.blueAccent],
+                colors: const [
+                  Colors.pinkAccent,
+                  Colors.orangeAccent,
+                  Colors.purpleAccent,
+                  Colors.blueAccent
+                ],
               ),
             ),
-
-          // 🔥 EXACT CENTER LOCK FOR CONTENT 🔥
           Center(
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 800),
@@ -830,9 +1496,21 @@ class _BirthdayModalOverlayState extends State<BirthdayModalOverlay> {
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text("Hey ${widget.bdayName},", style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Colors.pinkAccent, letterSpacing: 3)),
+          Text("Hey ${widget.bdayName},",
+              style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w900,
+                  color: Colors.pinkAccent,
+                  letterSpacing: 3)),
           const SizedBox(height: 10),
-          const Text("Happy\nBirthday! 🎉", textAlign: TextAlign.center, style: TextStyle(fontSize: 55, fontWeight: FontWeight.w900, color: Colors.orangeAccent, fontStyle: FontStyle.italic, height: 1.1)),
+          const Text("Happy\nBirthday! 🎉",
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: 55,
+                  fontWeight: FontWeight.w900,
+                  color: Colors.orangeAccent,
+                  fontStyle: FontStyle.italic,
+                  height: 1.1)),
         ],
       );
     } else if (bdayPhase == 1) {
@@ -841,21 +1519,44 @@ class _BirthdayModalOverlayState extends State<BirthdayModalOverlay> {
         width: MediaQuery.of(context).size.width * 0.85,
         padding: const EdgeInsets.all(30),
         decoration: BoxDecoration(
-          color: widget.isDarkMode ? const Color(0xFF1E293B).withOpacity(0.8) : Colors.white.withOpacity(0.8),
+          color: widget.isDarkMode
+              ? const Color(0xFF1E293B).withValues(alpha: 0.85)
+              : Colors.white.withValues(alpha: 0.85),
           borderRadius: BorderRadius.circular(40),
-          border: Border.all(color: Colors.white.withOpacity(0.3), width: 2),
+          border:
+              Border.all(color: Colors.white.withValues(alpha: 0.3), width: 2),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.cake, size: 60, color: Colors.pinkAccent).animate(onPlay: (c) => c.repeat(reverse: true)).scale(begin: const Offset(1,1), end: const Offset(1.1,1.1), duration: 800.ms),
+            const Icon(Icons.cake, size: 60, color: Colors.pinkAccent)
+                .animate(onPlay: (c) => c.repeat(reverse: true))
+                .scale(
+                    begin: const Offset(1, 1),
+                    end: const Offset(1.1, 1.1),
+                    duration: 800.ms),
             const SizedBox(height: 20),
-            Text('"${widget.bdayWish}"', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: widget.isDarkMode ? Colors.white : Colors.black87, fontStyle: FontStyle.italic)),
+            Text('"${widget.bdayWish}"',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                    color: widget.isDarkMode ? Colors.white : Colors.black87,
+                    fontStyle: FontStyle.italic)),
             const SizedBox(height: 30),
             ElevatedButton(
               onPressed: _handleThankYou,
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.pinkAccent, padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30))),
-              child: const Text("THANK YOU ❤️", style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, letterSpacing: 2)),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.pinkAccent,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 40, vertical: 15),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30))),
+              child: const Text("THANK YOU ❤️",
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2)),
             )
           ],
         ),
@@ -866,8 +1567,17 @@ class _BirthdayModalOverlayState extends State<BirthdayModalOverlay> {
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text("Welcome back!", style: TextStyle(fontSize: 35, fontWeight: FontWeight.w900, color: widget.isDarkMode ? Colors.white : Colors.black87, fontStyle: FontStyle.italic)),
-          const Text("Enjoy your special day... ✨", style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Colors.pinkAccent)),
+          Text("Welcome back!",
+              style: TextStyle(
+                  fontSize: 35,
+                  fontWeight: FontWeight.w900,
+                  color: widget.isDarkMode ? Colors.white : Colors.black87,
+                  fontStyle: FontStyle.italic)),
+          const Text("Enjoy your special day... ✨",
+              style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                  color: Colors.pinkAccent)),
         ],
       );
     }

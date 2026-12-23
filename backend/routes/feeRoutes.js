@@ -536,13 +536,51 @@ router.get('/student-summary', protect, async (req, res) => {
         const extraChargesTotal = extraChargesData.totalExtra;
 
         let remainingOneTime = Math.max(0, oneTimeFixed - totalCombinedPayment);
+        let oneTimePaid = Math.min(oneTimeFixed, totalCombinedPayment);
         let surplusAfterOneTime = Math.max(0, totalCombinedPayment - oneTimeFixed);
 
         let remainingMonthly = Math.max(0, totalTargetMonthly - surplusAfterOneTime);
         let surplusAfterMonthly = Math.max(0, surplusAfterOneTime - totalTargetMonthly);
 
         let remainingExtra = Math.max(0, extraChargesTotal - surplusAfterMonthly);
+        let extraPaid = Math.min(extraChargesTotal, surplusAfterMonthly);
         let finalAdvance = Math.max(0, surplusAfterMonthly - extraChargesTotal);
+
+        // 🔥 MONTH-BY-MONTH BREAKDOWN (EXACT MATCH WITH remainingMonthly) 🔥
+        const carryForwardPaid = Math.min(carryForwardDues, surplusAfterOneTime);
+        const carryForwardPending = Math.max(0, carryForwardDues - carryForwardPaid);
+        let poolForMonths = Math.max(0, surplusAfterOneTime - carryForwardDues);
+
+        const monthlyBreakdown = [];
+        for (let i = 0; i < monthsElapsed; i++) {
+            const mDate = new Date(
+                effectiveStartDate.getFullYear(),
+                effectiveStartDate.getMonth() + (isLegacyStudent ? i + 1 : i),
+                1
+            );
+            const fullMonthName = mDate.toLocaleString('en-US', { month: 'long' });
+            const shortMonthName = mDate.toLocaleString('en-US', { month: 'short' });
+            const yr = mDate.getFullYear();
+
+            const paidForMonth = Math.min(monthlyUnit, poolForMonths);
+            poolForMonths = Math.max(0, poolForMonths - paidForMonth);
+            const pendingForMonth = Math.max(0, monthlyUnit - paidForMonth);
+
+            let mStatus = 'UNPAID';
+            if (monthlyUnit === 0 || pendingForMonth === 0) mStatus = 'PAID';
+            else if (paidForMonth > 0) mStatus = 'PARTIAL';
+
+            monthlyBreakdown.push({
+                label: `${shortMonthName} ${yr}`,
+                fullMonth: `${fullMonthName} ${yr}`,
+                month: fullMonthName,
+                year: yr,
+                expected: monthlyUnit,
+                paid: paidForMonth,
+                pending: pendingForMonth,
+                status: mStatus
+            });
+        }
 
         const pendingPayment = await Fee.findOne({ student: studentId, status: 'Pending', feeType: { $ne: 'Transport' }, gateway: { $ne: 'Eazypay' }, ...sessionFilter }).sort({ createdAt: -1 });
 
@@ -557,6 +595,8 @@ router.get('/student-summary', protect, async (req, res) => {
             return acc;
         }, {});
 
+        const totalBilledSession = totalTargetMonthly + oneTimeFixed + extraChargesTotal;
+
         res.json({
             studentName: student.name, enrollmentNo: student.enrollmentNo,
             fatherName: student.fatherName, mobile: student.phone, grade: student.grade,
@@ -569,9 +609,20 @@ router.get('/student-summary', protect, async (req, res) => {
             grandTotal: remainingMonthly + remainingOneTime + remainingExtra,
             monthlyOutstanding: remainingMonthly,
             oneTimeOutstanding: remainingOneTime,
+            oneTimeTotal: oneTimeFixed,
+            oneTimePaid,
             extraChargesOutstanding: remainingExtra,
             extraChargesTotal,
+            extraChargesPaid: extraPaid,
             extraChargesList: extraChargesData.items,
+            carryForwardDues,
+            carryForwardPending,
+            carryForwardAdvance,
+            totalBilledSession,
+            totalPaidSession: totalPaidCurrentSession,
+            monthlyBreakdown,
+            pendingMonthsCount: monthlyBreakdown.filter(m => m.pending > 0).length,
+            paidMonthsCount: monthlyBreakdown.filter(m => m.pending === 0).length,
             advanceBalance: finalAdvance,
             totalFeesStructure: monthlyUnit,
             feeStructureDetails: structureDetails,
@@ -1803,6 +1854,57 @@ router.get('/transport-summary', protect, async (req, res) => {
             remainingMonthly = Math.max(0, carryForwardDues - totalPaidCurrentSession); // Agar koi purana udhaar bacha hai toh hi dikhao
         }
 
+        // 🔥 MONTH-BY-MONTH TRANSPORT BREAKDOWN (PAID / PARTIAL / PENDING / EXEMPTED) 🔥
+        const carryForwardPaid = Math.min(carryForwardDues, totalCombinedPayment);
+        const carryForwardPending = isBusRemoved
+            ? remainingMonthly
+            : Math.max(0, carryForwardDues - carryForwardPaid);
+        let poolForMonths = Math.max(0, totalCombinedPayment - carryForwardDues);
+
+        const monthlyBreakdown = [];
+        let mCursor = new Date(tEffectiveStartDate.getFullYear(), tEffectiveStartDate.getMonth(), 1);
+        for (let i = 0; i < transportMonthsElapsed; i++) {
+            const fullMonthName = mCursor.toLocaleString('en-US', { month: 'long' });
+            const shortMonthName = mCursor.toLocaleString('en-US', { month: 'short' });
+            const yr = mCursor.getFullYear();
+            const isExempted = exemptedMonths.some(
+                ex => ex.monthIndex === mCursor.getMonth() && ex.year === yr
+            );
+
+            if (isExempted) {
+                monthlyBreakdown.push({
+                    label: `${shortMonthName} ${yr}`,
+                    fullMonth: `${fullMonthName} ${yr}`,
+                    month: fullMonthName,
+                    year: yr,
+                    expected: 0,
+                    paid: 0,
+                    pending: 0,
+                    status: 'EXEMPTED'
+                });
+            } else {
+                const paidForMonth = Math.min(transportMonthly, poolForMonths);
+                poolForMonths = Math.max(0, poolForMonths - paidForMonth);
+                const pendingForMonth = Math.max(0, transportMonthly - paidForMonth);
+
+                let mStatus = 'UNPAID';
+                if (transportMonthly === 0 || pendingForMonth === 0) mStatus = 'PAID';
+                else if (paidForMonth > 0) mStatus = 'PARTIAL';
+
+                monthlyBreakdown.push({
+                    label: `${shortMonthName} ${yr}`,
+                    fullMonth: `${fullMonthName} ${yr}`,
+                    month: fullMonthName,
+                    year: yr,
+                    expected: transportMonthly,
+                    paid: paidForMonth,
+                    pending: pendingForMonth,
+                    status: mStatus
+                });
+            }
+            mCursor.setMonth(mCursor.getMonth() + 1);
+        }
+
         const pendingPayment = await Fee.findOne({ student: studentId, status: 'Pending', gateway: { $ne: 'Eazypay' }, feeType: 'Transport', ...sessionFilter }).sort({ createdAt: -1 });
 
         const groupedHistory = verifiedPayments.reduce((acc, pay) => {
@@ -1825,10 +1927,19 @@ router.get('/transport-summary', protect, async (req, res) => {
             baseMonthlyRate: baseTransportMonthly,
             concessionInfo: transportConcessionInfo,
             currentMonth: calculationEndDate.toLocaleString('default', { month: 'long' }),
+            lastActivity: verifiedPayments.length > 0 ? verifiedPayments[0].date : null,
             grandTotal: remainingMonthly,
+            carryForwardDues,
+            carryForwardPending,
+            totalBilledSession: totalTargetMonthly,
+            totalPaidSession: totalPaidCurrentSession,
+            monthlyBreakdown,
+            pendingMonthsCount: monthlyBreakdown.filter(m => m.pending > 0).length,
+            paidMonthsCount: monthlyBreakdown.filter(m => m.status === 'PAID').length,
+            exemptedMonthsCount: monthlyBreakdown.filter(m => m.status === 'EXEMPTED').length,
             advanceBalance: finalAdvance,
             paymentHistory: groupedHistory,
-            targetSession, 
+            targetSession,
             isActiveSession: !isPastSession,
             pendingSignal: pendingPayment ? {
                 id: pendingPayment._id, amount: pendingPayment.amountPaid, screenshot: pendingPayment.paymentScreenshot, date: pendingPayment.date, status: pendingPayment.status

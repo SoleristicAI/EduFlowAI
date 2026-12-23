@@ -1,4 +1,4 @@
-package com.soleristicai.eduflowai 
+package com.soleristicai.eduflowai
 
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -31,20 +31,17 @@ class MainActivity : FlutterActivity() {
                                 pm.queryIntentActivities(intent, 0)
                             }
 
-                            val seen = HashSet<String>()
-                            val apps = ArrayList>()
-
-                            for (info in resolveInfos) {
-                                val pkg = info.activityInfo.packageName
-                                if (!seen.contains(pkg)) {
-                                    seen.add(pkg)
+                            val apps = resolveInfos
+                                .distinctBy { it.activityInfo.packageName }
+                                .map { info ->
+                                    val pkg = info.activityInfo.packageName
                                     val label = info.loadLabel(pm).toString()
-                                    apps.add(mapOf("name" to label, "packageName" to pkg))
+                                    mapOf("name" to label, "packageName" to pkg)
                                 }
-                            }
                             result.success(apps)
                         } catch (e: Exception) {
-                            result.success(emptyList>())
+                            val emptySample = mapOf("name" to "", "packageName" to "")
+                            result.success(listOf(emptySample).drop(1))
                         }
                     }
 
