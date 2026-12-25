@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/theme_provider.dart';
+import '../../../shared/widgets/global_sidebar_wrapper.dart';
 
 class FinanceDashboard extends ConsumerStatefulWidget {
   final String? searchQuery;
@@ -20,8 +20,6 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
   bool isLoading = true;
   bool isRefreshing = false;
   Timer? _pollingTimer;
-  DateTime? _lastPressedAt;
-
   Map<String, dynamic> stats = {
     'collectedToday': 0,
     'collectedMonth': 0,
@@ -340,49 +338,7 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-
-        final now = DateTime.now();
-        if (_lastPressedAt == null ||
-            now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
-          _lastPressedAt = now;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              elevation: 0,
-              backgroundColor: Colors.transparent,
-              duration: const Duration(seconds: 2),
-              behavior: SnackBarBehavior.floating,
-              margin: const EdgeInsets.only(bottom: 740, left: 35, right: 35),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(28),
-              ),
-              content: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.36),
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    width: 1.2,
-                  ),
-                ),
-                child: const Text(
-                  "Press BACK again to EXIT app",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    fontStyle: FontStyle.italic,
-                    color: Color(0xFFE2E8F0),
-                    fontSize: 10,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-              ),
-            ),
-          );
-        } else {
-          SystemNavigator.pop();
-        }
+        GlobalSidebarController.handleHomeBackPress(context, isDarkMode);
       },
       child: Container(
         color: Colors.transparent,

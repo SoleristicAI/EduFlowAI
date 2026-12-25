@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +10,8 @@ import 'package:confetti/confetti.dart';
 
 import '../../../core/theme/theme_provider.dart';
 import '../../../core/network/api_client.dart';
+
+import '../../../shared/widgets/global_sidebar_wrapper.dart';
 
 // Resets on fresh app launch & changes on new user login
 String? _lastFeeAlertSessionKey;
@@ -733,7 +734,6 @@ int pendingMonths = 0;
     },
   ];
 
-  DateTime? _lastPressedAt;
 
   @override
   Widget build(BuildContext context) {
@@ -773,51 +773,7 @@ int pendingMonths = 0;
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-
-        final now = DateTime.now();
-        if (_lastPressedAt == null ||
-            now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
-          _lastPressedAt = now;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              elevation: 0,
-              backgroundColor: Colors.transparent,
-              duration: const Duration(seconds: 2),
-              behavior: SnackBarBehavior.floating,
-              margin: const EdgeInsets.only(bottom: 740, left: 35, right: 35),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(28)),
-              content: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.36),
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.18), width: 1.2),
-                  boxShadow: [
-                    BoxShadow(
-                        color: Colors.white.withValues(alpha: 0.04),
-                        blurRadius: 25,
-                        spreadRadius: 2),
-                  ],
-                ),
-                child: const Text(
-                  "Press BACK again to EXIT app",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontStyle: FontStyle.italic,
-                      color: Color(0xFFE2E8F0),
-                      fontSize: 10,
-                      letterSpacing: 0.5),
-                ),
-              ),
-            ),
-          );
-        } else {
-          SystemNavigator.pop();
-        }
+        GlobalSidebarController.handleHomeBackPress(context, isDarkMode);
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 1000),
@@ -1215,7 +1171,7 @@ int pendingMonths = 0;
         isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
 
     return GestureDetector(
-      onTap: () => context.go(m['path']),
+      onTap: () => context.push(m['path']),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 400),
         height: 120,
@@ -1269,11 +1225,9 @@ int pendingMonths = 0;
 
     return GestureDetector(
       onTap: () async {
-        if (isFeesTile) {
-          await context.push(m['path']);
-          if (mounted) _fetchPendingFees(allowPopup: false);
-        } else {
-          context.go(m['path']);
+        await context.push(m['path']);
+        if (isFeesTile && mounted) {
+          _fetchPendingFees(allowPopup: false);
         }
       },
       child: AnimatedContainer(
@@ -1407,7 +1361,7 @@ int pendingMonths = 0;
         isDarkMode ? const Color(0xFFCBD5E1) : const Color(0xFF334155);
 
     return GestureDetector(
-      onTap: () => context.go(m['path']),
+      onTap: () => context.push(m['path']),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 400),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart'; // Added for SystemNavigator.pop()
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../../core/network/api_client.dart';
 import '../../../shared/widgets/custom_loader.dart';
 import '../../../core/theme/theme_provider.dart';
+
+import '../../../shared/widgets/global_sidebar_wrapper.dart';
 
 class LibrarianDashboard extends ConsumerStatefulWidget {
   const LibrarianDashboard({super.key});
@@ -17,7 +18,6 @@ class LibrarianDashboard extends ConsumerStatefulWidget {
 
 class _LibrarianDashboardState extends ConsumerState<LibrarianDashboard> {
   bool _loading = true;
-  DateTime? _lastPressedAt; // 🔥 Added for double-back exit
 
   Map<String, dynamic> _stats = {
     'totalBooks': 0,
@@ -84,39 +84,7 @@ class _LibrarianDashboardState extends ConsumerState<LibrarianDashboard> {
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-
-        final now = DateTime.now();
-        if (_lastPressedAt == null || now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
-          _lastPressedAt = now;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              elevation: 0,
-              backgroundColor: Colors.transparent,
-              duration: const Duration(seconds: 2),
-              behavior: SnackBarBehavior.floating,
-              margin: const EdgeInsets.only(bottom: 740, left: 35, right: 35),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-              content: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-                decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.85),
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(color: Colors.white.withOpacity(0.18), width: 1.2),
-                  boxShadow: [
-                    BoxShadow(color: Colors.white.withOpacity(0.04), blurRadius: 25, spreadRadius: 2),
-                  ],
-                ),
-                child: const Text(
-                  "Press BACK again to EXIT app",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: Color(0xFFE2E8F0), fontSize: 10, letterSpacing: 0.5),
-                ),
-              ),
-            ),
-          );
-        } else {
-          SystemNavigator.pop();
-        }
+        GlobalSidebarController.handleHomeBackPress(context, isDarkMode);
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 1000),

@@ -7,9 +7,42 @@ import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import android.graphics.Rect
+import android.os.Bundle
 
 class MainActivity : FlutterActivity() {
     private val UPI_CHANNEL = "com.eduflowai/upi"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        applyLeftEdgeGestureExclusion()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyLeftEdgeGestureExclusion()
+        }
+    }
+
+    private fun applyLeftEdgeGestureExclusion() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+
+        val decorView = window?.decorView ?: return
+        decorView.post {
+            val density = resources.displayMetrics.density
+            val screenHeight = decorView.height
+            if (screenHeight <= 0) return@post
+
+            val exclusionWidthPx = (48 * density).toInt()
+            val maxAllowedHeightPx = (200 * density).toInt()
+            val topPx = ((screenHeight - maxAllowedHeightPx) * 0.55f).toInt().coerceAtLeast(0)
+            val bottomPx = (topPx + maxAllowedHeightPx).coerceAtMost(screenHeight)
+
+            val leftEdgeRect = Rect(0, topPx, exclusionWidthPx, bottomPx)
+            decorView.systemGestureExclusionRects = listOf(leftEdgeRect)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

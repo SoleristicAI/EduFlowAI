@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:flutter/services.dart'; // 🔥 NEEDED FOR SYSTEM EXIT
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../../../shared/widgets/custom_loader.dart';
+
+import '../../../core/theme/theme_provider.dart';
+import '../../../shared/widgets/global_sidebar_wrapper.dart';
 
 class TransporterDashboard extends ConsumerStatefulWidget {
   const TransporterDashboard({super.key});
@@ -24,10 +26,6 @@ class _TransporterDashboardState extends ConsumerState<TransporterDashboard>
   int totalVehicles = 0;
   int totalRoutes = 0;
   int totalStudents = 0;
-
-  // 🔥 DOUBLE-BACK-PRESS EXIT STATE 🔥
-  DateTime? _lastPressedAt;
-
   bool isMenuOpen = false;
   late AnimationController _menuController;
   late Animation<double> _menuAnimation;
@@ -92,7 +90,7 @@ class _TransporterDashboardState extends ConsumerState<TransporterDashboard>
   @override
   Widget build(BuildContext context) {
     const accent = Color(0xFF42A5F5);
-
+final bool isDarkMode = ref.watch(themeProvider) == ThemeMode.dark;
     // 🔥 FIX 1: CustomLoader ko bounded height di taaki Infinite Height error na aaye
     if (isLoading) {
       return SizedBox(
@@ -106,51 +104,11 @@ class _TransporterDashboardState extends ConsumerState<TransporterDashboard>
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-
-        final now = DateTime.now();
-        if (_lastPressedAt == null ||
-            now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
-          _lastPressedAt = now;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              elevation: 0,
-              backgroundColor: Colors.transparent,
-              duration: const Duration(seconds: 2),
-              behavior: SnackBarBehavior.floating,
-              margin: const EdgeInsets.only(bottom: 100, left: 35, right: 35),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(28)),
-              content: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.8),
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.18), width: 1.2),
-                  boxShadow: [
-                    BoxShadow(
-                        color: Colors.white.withValues(alpha: 0.04),
-                        blurRadius: 25,
-                        spreadRadius: 2),
-                  ],
-                ),
-                child: const Text(
-                  "Press BACK again to EXIT app",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontStyle: FontStyle.italic,
-                      color: Color(0xFFE2E8F0),
-                      fontSize: 10,
-                      letterSpacing: 0.5),
-                ),
-              ),
-            ),
-          );
-        } else {
-          SystemNavigator.pop();
+        if (isMenuOpen) {
+          _toggleMenu();
+          return;
         }
+        GlobalSidebarController.handleHomeBackPress(context, isDarkMode);
       },
       // 🔥 FIX 2: SCAFFOLD HATA KAR CONSTRAINED BOX + STACK USE KIYA 🔥
       child: ConstrainedBox(

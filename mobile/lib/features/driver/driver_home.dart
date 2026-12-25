@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart'; // 🔥 API CLIENT IMPORTED
 import '../../../core/theme/theme_provider.dart';
 import '../../../shared/widgets/custom_loader.dart'; // 🔥 LOADER IMPORTED
+import '../../../shared/widgets/global_sidebar_wrapper.dart';
 import '../../../core/network/socket_service.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
@@ -360,8 +361,14 @@ void _toggleTrip(String type) async {
         ? Colors.redAccent
         : const Color(0xFF42A5F5); // Agar bus nahi hai toh laal rang
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        GlobalSidebarController.handleHomeBackPress(context, isDark);
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
       child: Column(
         children: [
           // --- LIVE STATUS CARD (NOW DYNAMIC) ---
@@ -658,6 +665,7 @@ void _toggleTrip(String type) async {
           const SizedBox(height: 100),
         ],
       ),
+    ),
     );
   }
 
