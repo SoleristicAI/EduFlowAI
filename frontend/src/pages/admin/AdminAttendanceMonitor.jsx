@@ -98,7 +98,9 @@ const AdminAttendanceMonitor = () => {
 
         const msg = mode === 'chronic'
             ? `Dear Parent of ${student.name} (Class ${student.grade}),\n\nThis is an attendance alert from ${data?.schoolName || 'School Administration'}. Your child's current attendance is *${student.percentage}%* (${student.presentDays}/${student.workingDays} days), which is below the required 75% norm. Kindly ensure regular attendance.`
-            : `Dear Parent of ${student.name} (Class ${student.grade}),\n\nGreetings from ${data?.schoolName || 'School Administration'}. Your child was marked *Absent* on ${formattedDate} without an approved leave application. Kindly inform the class teacher if everything is well.`;
+            : mode === 'late'
+                ? `Dear Parent of ${student.name} (Class ${student.grade}),\n\nGreetings from ${data?.schoolName || 'School Administration'}. Your child arrived *Late* to school on ${formattedDate} (attendance has been marked). Kindly ensure timely arrival going forward.`
+                : `Dear Parent of ${student.name} (Class ${student.grade}),\n\nGreetings from ${data?.schoolName || 'School Administration'}. Your child was marked *Absent* on ${formattedDate} without an approved leave application. Kindly inform the class teacher if everything is well.`;
 
         window.open(`https://wa.me/91${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
     };
@@ -242,19 +244,27 @@ const AdminAttendanceMonitor = () => {
                                 <motion.div
                                     initial={{ opacity: 0, y: 15 }}
                                     animate={{ opacity: 1, y: 0 }}
-                                    className="lg:col-span-7 relative overflow-hidden bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 text-white p-7 md:p-8 rounded-[2.5rem] shadow-xl shadow-orange-500/20 flex flex-col sm:flex-row items-center justify-between gap-6"
+                                    className={`lg:col-span-7 relative overflow-hidden bg-gradient-to-br text-white p-7 md:p-8 rounded-[2.5rem] shadow-xl flex flex-col sm:flex-row items-center justify-between gap-6 ${
+                                        summary.offDayType === 'PTM'
+                                            ? 'from-indigo-500 via-purple-600 to-violet-600 shadow-purple-500/20'
+                                            : 'from-amber-500 via-orange-500 to-rose-500 shadow-orange-500/20'
+                                    }`}
                                 >
                                     <div className="absolute -right-8 -top-8 opacity-15 pointer-events-none">
-                                        <Sun size={180} />
+                                        {summary.offDayType === 'PTM' ? <Users size={180} /> : <Sun size={180} />}
                                     </div>
 
                                     <div className="flex items-center gap-5 relative z-10">
                                         <div className="w-20 h-20 rounded-3xl bg-white/20 backdrop-blur-md border border-white/30 flex items-center justify-center shrink-0 shadow-lg">
-                                            <Sun size={40} />
+                                            {summary.offDayType === 'PTM' ? <Users size={38} /> : <Sun size={40} />}
                                         </div>
                                         <div>
                                             <span className="inline-block px-3 py-1 rounded-full bg-black/20 text-[10px] font-black uppercase tracking-[0.2em] not-italic mb-2">
-                                                {summary.isSunday ? 'Weekly Off • Sunday' : 'Declared Holiday'}
+                                                {summary.offDayType === 'PTM'
+                                                    ? 'PTM Day • Academic Calendar'
+                                                    : summary.isSunday
+                                                        ? 'Weekly Off • Sunday'
+                                                        : 'Declared Holiday'}
                                             </span>
                                             <h3 className="text-2xl md:text-3xl font-black tracking-tight leading-tight">
                                                 {summary.holidayTitle || 'Sunday Weekly Off'}
@@ -320,18 +330,22 @@ const AdminAttendanceMonitor = () => {
                                             </span>
                                         </div>
 
-                                        <div className="grid grid-cols-3 gap-3 not-italic">
+                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 not-italic">
                                             <div className="p-3.5 rounded-2xl bg-emerald-50/80 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20">
                                                 <p className="text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Present</p>
                                                 <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">{summary.presentCount || 0}</p>
+                                            </div>
+                                            <div className="p-3.5 rounded-2xl bg-amber-50/80 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20">
+                                                <p className="text-[10px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400">Late</p>
+                                                <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-0.5">{summary.lateCount || 0}</p>
                                             </div>
                                             <div className="p-3.5 rounded-2xl bg-rose-50/80 dark:bg-rose-500/10 border border-rose-100 dark:border-rose-500/20">
                                                 <p className="text-[10px] font-black uppercase tracking-wider text-rose-500">Absent</p>
                                                 <p className="text-2xl font-black text-rose-500 mt-0.5">{summary.absentCount || 0}</p>
                                             </div>
-                                            <div className="p-3.5 rounded-2xl bg-amber-50/80 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20">
-                                                <p className="text-[10px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400">On Leave</p>
-                                                <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-0.5">{summary.onLeaveCount || 0}</p>
+                                            <div className="p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/20">
+                                                <p className="text-[10px] font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400">On Leave</p>
+                                                <p className="text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-0.5">{summary.onLeaveCount || 0}</p>
                                             </div>
                                         </div>
                                     </div>
@@ -358,7 +372,7 @@ const AdminAttendanceMonitor = () => {
                                             <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Unmarked Classes</p>
                                             <p className="text-sm font-black text-slate-700 dark:text-slate-200">
                                                 {summary.isHolidayPaused
-                                                    ? 'Holiday • No Registers Due'
+                                                    ? `${summary.offDayType || 'Holiday'} • No Registers Due`
                                                     : (summary.unmarkedClassesCount || 0) > 0
                                                         ? 'Awaiting Teacher Entry'
                                                         : 'All Registers Submitted ✅'}
@@ -416,7 +430,7 @@ const AdminAttendanceMonitor = () => {
                         <div className="flex flex-wrap gap-2 bg-white dark:bg-slate-900 p-2 rounded-[2rem] border border-slate-200/80 dark:border-slate-800 shadow-sm">
                             {[
                                 { id: 'classes', label: 'Class-Wise Matrix', icon: Layers, count: data?.classMatrix?.length || 0 },
-                                { id: 'absentees', label: 'Absentees & Leave', icon: UserX, count: data?.absenteesList?.length || 0 },
+                                { id: 'absentees', label: 'Absent / Late / Leave', icon: UserX, count: data?.absenteesList?.length || 0 },
                                 { id: 'leaves', label: 'School Leave Hub', icon: FileText, count: summary.pendingLeavesCount || 0 },
                                 { id: 'chronic', label: 'Below 75% Radar', icon: TrendingDown, count: summary.lowAttendanceCount || 0 }
                             ].map(tab => {
@@ -543,18 +557,22 @@ const AdminAttendanceMonitor = () => {
                                                         />
                                                     </div>
 
-                                                    <div className="grid grid-cols-3 gap-2 text-center not-italic">
-                                                        <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10">
+                                                    <div className="grid grid-cols-4 gap-2 text-center not-italic">
+                                                        <div className="p-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10">
                                                             <p className="text-[9px] font-black uppercase text-emerald-600">Present</p>
                                                             <p className="text-base font-black text-emerald-600">{cls.present}</p>
                                                         </div>
-                                                        <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-500/10">
+                                                        <div className="p-2 rounded-xl bg-amber-50/70 dark:bg-amber-500/10">
+                                                            <p className="text-[9px] font-black uppercase text-amber-600">Late</p>
+                                                            <p className="text-base font-black text-amber-600">{cls.late || 0}</p>
+                                                        </div>
+                                                        <div className="p-2 rounded-xl bg-rose-50/70 dark:bg-rose-500/10">
                                                             <p className="text-[9px] font-black uppercase text-rose-500">Absent</p>
                                                             <p className="text-base font-black text-rose-500">{cls.absent}</p>
                                                         </div>
-                                                        <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-500/10">
-                                                            <p className="text-[9px] font-black uppercase text-amber-600">Leave</p>
-                                                            <p className="text-base font-black text-amber-600">{cls.onLeave}</p>
+                                                        <div className="p-2 rounded-xl bg-indigo-50/70 dark:bg-indigo-500/10">
+                                                            <p className="text-[9px] font-black uppercase text-indigo-600">Leave</p>
+                                                            <p className="text-base font-black text-indigo-600">{cls.onLeave}</p>
                                                         </div>
                                                     </div>
 
@@ -610,7 +628,7 @@ const AdminAttendanceMonitor = () => {
                                         />
                                     </div>
                                     <div className="flex gap-2 not-italic">
-                                        {['ALL', 'Absent', 'On Leave'].map(st => (
+                                        {['ALL', 'Absent', 'Late', 'On Leave'].map(st => (
                                             <button
                                                 key={st}
                                                 onClick={() => setAbsentStatusFilter(st)}
@@ -654,9 +672,11 @@ const AdminAttendanceMonitor = () => {
                                                                 {stu.name}
                                                             </h4>
                                                             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider not-italic ${
-                                                                stu.status === 'On Leave'
-                                                                    ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-600'
-                                                                    : 'bg-rose-100 dark:bg-rose-500/20 text-rose-600'
+                                                                stu.status === 'Late'
+                                                                    ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400'
+                                                                    : stu.status === 'On Leave'
+                                                                        ? 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400'
+                                                                        : 'bg-rose-100 dark:bg-rose-500/20 text-rose-600'
                                                             }`}>
                                                                 {stu.status}
                                                             </span>
@@ -667,15 +687,19 @@ const AdminAttendanceMonitor = () => {
                                                     </div>
                                                 </div>
 
-                                                {stu.status === 'Absent' ? (
+                                                {stu.status === 'Absent' || stu.status === 'Late' ? (
                                                     <button
-                                                        onClick={() => pingParentWhatsApp(stu, 'absent')}
-                                                        className="px-3.5 py-2.5 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500 hover:text-white rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all active:scale-95 shrink-0 not-italic"
+                                                        onClick={() => pingParentWhatsApp(stu, stu.status === 'Late' ? 'late' : 'absent')}
+                                                        className={`px-3.5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all active:scale-95 shrink-0 not-italic ${
+                                                            stu.status === 'Late'
+                                                                ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 hover:bg-amber-500 hover:text-white'
+                                                                : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500 hover:text-white'
+                                                        }`}
                                                     >
                                                         <MessageCircle size={13} /> Inform Parent
                                                     </button>
                                                 ) : (
-                                                    <span className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/10 text-amber-600 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shrink-0 not-italic">
+                                                    <span className="px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shrink-0 not-italic">
                                                         <Lock size={12} /> Approved
                                                     </span>
                                                 )}
@@ -903,11 +927,13 @@ const AdminAttendanceMonitor = () => {
                                         <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider not-italic ${
                                             stu.status === 'Present'
                                                 ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600'
-                                                : stu.status === 'Absent'
-                                                    ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-600'
-                                                    : stu.status === 'On Leave'
-                                                        ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-600'
-                                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                                                : stu.status === 'Late'
+                                                    ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400'
+                                                    : stu.status === 'Absent'
+                                                        ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-600'
+                                                        : stu.status === 'On Leave'
+                                                            ? 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400'
+                                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
                                         }`}>
                                             {stu.status}
                                         </span>

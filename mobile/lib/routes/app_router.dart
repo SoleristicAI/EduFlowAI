@@ -76,6 +76,7 @@ import '../features/librarian/screens/librarian_overdue_books.dart';
 import '../features/librarian/screens/librarian_settings.dart';
 import '../features/librarian/screens/librarian_reports.dart';
 import '../shared/widgets/layout_wrapper.dart';
+import '../shared/widgets/global_sidebar_wrapper.dart';
 import '../splash_screen.dart';
 
 final appRouter = GoRouter(
@@ -108,7 +109,7 @@ final appRouter = GoRouter(
         if (role == 'finance') return '/finance/dashboard';
         if (role == 'teacher') return '/teacher/home';
         if (role == 'transport_incharge') return '/transporter/dashboard';
-        if (role == 'driver') return '/driver/home'; 
+        if (role == 'driver') return '/driver/home';
         if (role == 'librarian') return '/librarian/dashboard';
 
         if (isGoingToLogin) return '/'; // Student
@@ -129,437 +130,373 @@ final appRouter = GoRouter(
       builder: (context, state) => const LoginScreen(),
     ),
 
-    GoRoute(
-      path: '/attendance',
-      builder: (context, state) => const StudentAttendance(),
-    ),
-
-    GoRoute(
-      path: '/timetable',
-      builder: (context, state) => const StudentTimetable(),
-    ),
-
-    GoRoute(
-      path: '/student/fees',
-      builder: (context, state) => const StudentFees(),
-    ),
-
-    GoRoute(
-      path: '/student/checkout',
-      builder: (context, state) {
-        final extra = (state.extra as Map<String, dynamic>?) ?? {};
-        return StudentCheckout(
-          feeType: extra['feeType'] ?? 'Academic',
-        );
-      },
-    ),
-
-    GoRoute(
-      path: '/student/payment-methods',
-      builder: (context, state) {
-        final extra = (state.extra as Map<String, dynamic>?) ?? {};
-        return StudentPaymentMethods(
-          feeType: extra['feeType'] ?? 'Academic',
-          payableAmount: (extra['payableAmount'] as num?)?.toDouble() ?? 0,
-          fullOutstanding: (extra['fullOutstanding'] as num?)?.toDouble() ?? 0,
-          paymentNote: extra['paymentNote'] ?? 'Fee Payment',
-        );
-      },
-    ),
-
-    GoRoute(
-      path: '/class-diary',
-      builder: (context, state) => const ClassDiary(),
-    ),
-
-    GoRoute(
-      path: '/notice-feed',
-      builder: (context, state) => const NoticeFeed(),
-    ),
-
-    GoRoute(
-      path: '/performance',
-      builder: (context, state) => const StudentPerformance(),
-    ),
-
-    GoRoute(
-      path: '/mentors',
-      builder: (context, state) => const Mentorship(),
-    ),
-
-    GoRoute(
-      path: '/holidays',
-      builder: (context, state) => const StudentAcademicCalendar(),
-    ),
-
-    GoRoute(
-      path: '/my-subjects',
-      builder: (context, state) => const StudentMySubjects(),
-    ),
-
-    GoRoute(
-      path: '/live-classes',
-      builder: (context, state) => const StudentLiveClass(),
-    ),
-
-    GoRoute(
-      path: '/erp-notices',
-      builder: (context, state) => const StudentErpNotices(),
-    ),
-
-    GoRoute(
-      path: '/feedback',
-      builder: (context, state) => const StudentFeedback(),
-    ),
-
-    GoRoute(
-      path: '/settings',
-      builder: (context, state) => const StudentSettings(),
-    ),
-
-    GoRoute(
-      path: '/change-password',
-      builder: (context, state) => const ChangePassword(),
-    ),
-
-    GoRoute(
-      path: '/library',
-      builder: (context, state) => const StudentLibraryScreen(),
-    ),
-
-    GoRoute(
-      path: '/transport',
-      builder: (context, state) => const StudentTransportScreen(),
-    ),
-
-    GoRoute(
-      path: '/assignments',
-      builder: (context, state) => const StudentAssignments(),
-    ),
-
-    GoRoute(
-      path: '/leave',
-      builder: (context, state) => const StudentLeaveRequest(),
-    ),
-
-    GoRoute(
-      path: '/student/leave-history',
-      builder: (context, state) => const StudentLeaveHistory(),
-    ),
-
-    GoRoute(
-      path: '/syllabus',
-      builder: (context, state) => const StudentSyllabus(),
-    ),
-
-    GoRoute(
-      path: '/exam-datesheet',
-      builder: (context, state) => const StudentDatesheet(),
-    ),
-
-    GoRoute(
-      path: '/exam-results',
-      builder: (context, state) => const StudentExamResult(),
-    ),
-
-    GoRoute(
-      path: '/admit-card',
-      builder: (context, state) => const StudentAdmitCard(),
-    ),
-
-    GoRoute(
-      path: '/support',
-      builder: (context, state) => const StudentSupport(),
-    ),
-
-    GoRoute(
-      path: '/my-account',
-      builder: (context, state) => const MyAccount(),
-    ),
-
-    GoRoute(
-      path: '/teacher/home',
-      builder: (context, state) {
-        return LayoutWrapper(
-          role: 'teacher',
-          childBuilder: (query) => TeacherHome(searchQuery: query),
-        );
-      },
-    ),
-
-    GoRoute(
-      path: '/teacher/attendance',
-      builder: (context, state) => const TeacherAttendance(),
-    ),
-
-    GoRoute(
-      path: '/teacher/leave-requests',
-      builder: (context, state) => const TeacherLeaveRequests(),
-    ),
-
-    GoRoute(
-      path: '/teacher/timetable',
-      builder: (context, state) => const TeacherTimetable(),
-    ),
-
-    GoRoute(
-      path: '/teacher/notices',
-      builder: (context, state) => const TeacherNotices(),
-    ),
-
-    GoRoute(
-      path: '/teacher/support',
-      builder: (context, state) => const TeacherSupport(),
-    ),
-
-    GoRoute(
-      path: '/teacher/students',
-      builder: (context, state) => const TeacherStudentList(),
-    ),
-
-    GoRoute(
-      path: '/teacher/calendar',
-      builder: (context, state) => const TeacherAcademicCalendar(),
-    ),
-
-    GoRoute(
-      path: '/teacher/live-class',
-      builder: (context, state) => const TeacherLiveClass(),
-    ),
-
-    GoRoute(
-      path: '/teacher/datesheet',
-      builder: (context, state) => const TeacherDatesheet(),
-    ),
-
-    GoRoute(
-      path: '/teacher/results',
-      builder: (context, state) => const TeacherUploadResult(),
-    ),
-
-    GoRoute(
-      path: '/teacher/upload-syllabus',
-      builder: (context, state) => const TeacherUploadSyllabus(),
-    ),
-
-    GoRoute(
-      path: '/teacher/assignments',
-      builder: (context, state) => const TeacherAssignments(),
-    ),
-
-    GoRoute(
-      path: '/finance/dashboard',
-      builder: (context, state) {
-        return LayoutWrapper(
-          role: 'finance',
-          childBuilder: (query) => FinanceDashboard(searchQuery: query),
-        );
-      },
-    ),
-
-    GoRoute(
-      path: '/finance/add-payment',
-      builder: (context, state) => const FinanceAddPayment(),
-    ),
-
-    GoRoute(
-      path: '/finance/receipt/:id',
-      builder: (context, state) {
-        final id = state.pathParameters['id']!;
-        return FinanceFeeReceipt(receiptId: id);
-      },
-    ),
-
-    GoRoute(
-      path: '/finance/reports',
-      builder: (context, state) => const FinanceFeeReports(),
-    ),
-
-    GoRoute(
-      path: '/finance/fee-setup',
-      builder: (context, state) => const FinanceFeeSetup(),
-    ),
-
-    GoRoute(
-      path: '/finance/fees-notice',
-      builder: (context, state) => const FinanceFeesNotice(),
-    ),
-
-    GoRoute(
-      path: '/finance/fees-tracker',
-      builder: (context, state) => const FinanceFeesTracker(),
-    ),
-
-    GoRoute(
-      path: '/finance/student-ledger/:id',
-      builder: (context, state) {
-        final id = state.pathParameters['id']!;
-        return FinanceStudentLedger(studentId: id);
-      },
-    ),
-
-    GoRoute(
-      path: '/finance/transport-ledger/:studentId',
-      builder: (context, state) {
-        final studentId = state.pathParameters['studentId']!;
-        return FinanceTransportLedger(studentId: studentId);
-      },
-    ),
-
-    GoRoute(
-      path: '/finance/gateway',
-      builder: (context, state) => const FinanceGateway(),
-    ),
-    
-    GoRoute(
-      path: '/finance/concessions',
-      builder: (context, state) {
-        final studentId = state.uri.queryParameters['studentId'];
-        return FinanceConcessions(initialStudentId: studentId);
-      },
-    ),
-
-    GoRoute(
-      path: '/finance/extra-charges',
-      builder: (context, state) {
-        final studentId = state.uri.queryParameters['studentId'];
-        return FinanceExtraCharges(initialStudentId: studentId);
-      },
-    ),
-
-    GoRoute(
-      path: '/finance/alumni-dues',
-      builder: (context, state) => const FinanceAlumniDues(),
-    ),
-
-    GoRoute(
-      path: '/transporter/dashboard',
-      builder: (context, state) {
-        return const LayoutWrapper(
-          role:
-              'transport_incharge', // 🔥 Is role ki wajah se Bottom Nav automatically HIDE ho jayega
-          child:
-              TransporterDashboard(), // 🔥 Iski wajah se premium Navbar automatically AA jayega
-        );
-      },
-    ),
-
-    GoRoute(
-      path: '/transporter/manage',
-      builder: (context, state) => const ManageFleetScreen(),
-    ),
-
-    GoRoute(
-      path: '/driver/home',
-      builder: (context, state) {
-        return const LayoutWrapper(
-          role:
-              'driver', // 🔥 Ye role pass hote hi LayoutWrapper BottomNav hide kar dega
-          child: DriverHome(), // 🔥 Yahan se Driver ka UI render hoga
-        );
-      },
-    ),
-
-    GoRoute(
-      path: '/transport/live-tracking',
-      builder: (context, state) {
-        final extra = state.extra as Map<String, dynamic>?; // Argument lenge
-        return LiveTrackingScreen(
-          vehicleId: extra?['vehicleId'] ?? '',
-          vehicleNumber: extra?['vehicleNumber'] ?? 'Unknown',
-        );
-      },
-    ),
-
-    GoRoute(
-      path: '/transport/assign',
-      builder: (context, state) => const AssignTransportScreen(),
-    ),
-
-    GoRoute(
-      path: '/transport/route-students',
-      builder: (context, state) => const RouteStudentsScreen(),
-    ),
-
-    GoRoute(
-      path: '/driver/bus-attendance',
-      builder: (context, state) {
-        final extra = state.extra as Map<String, dynamic>;
-        return BusAttendanceScreen(extraData: extra);
-      },
-    ),
-
-    GoRoute(
-      path: '/transport/attendance-viewer',
-      builder: (context, state) => const RouteAttendanceViewerScreen(),
-    ),
-
-    GoRoute(
-      path: '/transport/exemptions',
-      builder: (context, state) => const TransportExemptionsScreen(),
-    ),
-
-    GoRoute(
-      path: '/student/transport-fees',
-      builder: (context, state) => const StudentTransportFees(),
-    ),
-
-    GoRoute(
-      path: '/librarian/dashboard',
-      builder: (context, state) {
-        return const LayoutWrapper(
-          role: 'librarian', 
-          child: LibrarianDashboard(), 
-        );
-      },
-    ),
-
-    GoRoute(
-      path: '/library/issue-return',
-      builder: (context, state) => const LibrarianIssueReturn(),
-    ),
-
-    GoRoute(
-      path: '/library/catalogue',
-      builder: (context, state) => const LibrarianBookCatalogue(),
-    ),
-
-    GoRoute(
-      path: '/library/members',
-      builder: (context, state) => const LibrarianMembers(),
-    ),
-
-    GoRoute(
-      path: '/library/overdue',
-      builder: (context, state) => const LibrarianOverdueBooks(),
-    ),
-
-    GoRoute(
-      path: '/library/settings',
-      builder: (context, state) => const LibrarianSettings(),
-    ),
-
-    GoRoute(
-      path: '/library/reports',
-      builder: (context, state) => const LibrarianReports(),
-    ),
-
-    GoRoute(
-      path: '/',
-      builder: (context, state) {
-        return LayoutWrapper(
-          role: 'student',
-          childBuilder: (query) => StudentHome(searchQuery: query),
-        );
-      },
-    ),
-
-    GoRoute(
-      path: '/superadmin/dashboard',
-      builder: (context, state) => const LayoutWrapper(
-        role: 'superadmin',
-        child: Center(child: Text('Super Admin Hub')),
-      ),
-    ),
+    ShellRoute(
+      builder: (context, state, child) => GlobalSidebarWrapper(child: child),
+      routes: [
+        GoRoute(
+          path: '/attendance',
+          builder: (context, state) => const StudentAttendance(),
+        ),
+        GoRoute(
+          path: '/timetable',
+          builder: (context, state) => const StudentTimetable(),
+        ),
+        GoRoute(
+          path: '/student/fees',
+          builder: (context, state) => const StudentFees(),
+        ),
+        GoRoute(
+          path: '/student/checkout',
+          builder: (context, state) {
+            final extra = (state.extra as Map<String, dynamic>?) ?? {};
+            return StudentCheckout(
+              feeType: extra['feeType'] ?? 'Academic',
+            );
+          },
+        ),
+        GoRoute(
+          path: '/student/payment-methods',
+          builder: (context, state) {
+            final extra = (state.extra as Map<String, dynamic>?) ?? {};
+            return StudentPaymentMethods(
+              feeType: extra['feeType'] ?? 'Academic',
+              payableAmount: (extra['payableAmount'] as num?)?.toDouble() ?? 0,
+              fullOutstanding:
+                  (extra['fullOutstanding'] as num?)?.toDouble() ?? 0,
+              paymentNote: extra['paymentNote'] ?? 'Fee Payment',
+            );
+          },
+        ),
+        GoRoute(
+          path: '/class-diary',
+          builder: (context, state) => const ClassDiary(),
+        ),
+        GoRoute(
+          path: '/notice-feed',
+          builder: (context, state) => const NoticeFeed(),
+        ),
+        GoRoute(
+          path: '/performance',
+          builder: (context, state) => const StudentPerformance(),
+        ),
+        GoRoute(
+          path: '/mentors',
+          builder: (context, state) => const Mentorship(),
+        ),
+        GoRoute(
+          path: '/holidays',
+          builder: (context, state) => const StudentAcademicCalendar(),
+        ),
+        GoRoute(
+          path: '/my-subjects',
+          builder: (context, state) => const StudentMySubjects(),
+        ),
+        GoRoute(
+          path: '/live-classes',
+          builder: (context, state) => const StudentLiveClass(),
+        ),
+        GoRoute(
+          path: '/erp-notices',
+          builder: (context, state) => const StudentErpNotices(),
+        ),
+        GoRoute(
+          path: '/feedback',
+          builder: (context, state) => const StudentFeedback(),
+        ),
+        GoRoute(
+          path: '/settings',
+          builder: (context, state) => const StudentSettings(),
+        ),
+        GoRoute(
+          path: '/change-password',
+          builder: (context, state) => const ChangePassword(),
+        ),
+        GoRoute(
+          path: '/library',
+          builder: (context, state) => const StudentLibraryScreen(),
+        ),
+        GoRoute(
+          path: '/transport',
+          builder: (context, state) => const StudentTransportScreen(),
+        ),
+        GoRoute(
+          path: '/assignments',
+          builder: (context, state) => const StudentAssignments(),
+        ),
+        GoRoute(
+          path: '/leave',
+          builder: (context, state) => const StudentLeaveRequest(),
+        ),
+        GoRoute(
+          path: '/student/leave-history',
+          builder: (context, state) => const StudentLeaveHistory(),
+        ),
+        GoRoute(
+          path: '/syllabus',
+          builder: (context, state) => const StudentSyllabus(),
+        ),
+        GoRoute(
+          path: '/exam-datesheet',
+          builder: (context, state) => const StudentDatesheet(),
+        ),
+        GoRoute(
+          path: '/exam-results',
+          builder: (context, state) => const StudentExamResult(),
+        ),
+        GoRoute(
+          path: '/admit-card',
+          builder: (context, state) => const StudentAdmitCard(),
+        ),
+        GoRoute(
+          path: '/support',
+          builder: (context, state) => const StudentSupport(),
+        ),
+        GoRoute(
+          path: '/my-account',
+          builder: (context, state) => const MyAccount(),
+        ),
+        GoRoute(
+          path: '/teacher/home',
+          builder: (context, state) {
+            return LayoutWrapper(
+              role: 'teacher',
+              childBuilder: (query) => TeacherHome(searchQuery: query),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/teacher/attendance',
+          builder: (context, state) => const TeacherAttendance(),
+        ),
+        GoRoute(
+          path: '/teacher/leave-requests',
+          builder: (context, state) => const TeacherLeaveRequests(),
+        ),
+        GoRoute(
+          path: '/teacher/timetable',
+          builder: (context, state) => const TeacherTimetable(),
+        ),
+        GoRoute(
+          path: '/teacher/notices',
+          builder: (context, state) => const TeacherNotices(),
+        ),
+        GoRoute(
+          path: '/teacher/support',
+          builder: (context, state) => const TeacherSupport(),
+        ),
+        GoRoute(
+          path: '/teacher/students',
+          builder: (context, state) => const TeacherStudentList(),
+        ),
+        GoRoute(
+          path: '/teacher/calendar',
+          builder: (context, state) => const TeacherAcademicCalendar(),
+        ),
+        GoRoute(
+          path: '/teacher/live-class',
+          builder: (context, state) => const TeacherLiveClass(),
+        ),
+        GoRoute(
+          path: '/teacher/datesheet',
+          builder: (context, state) => const TeacherDatesheet(),
+        ),
+        GoRoute(
+          path: '/teacher/results',
+          builder: (context, state) => const TeacherUploadResult(),
+        ),
+        GoRoute(
+          path: '/teacher/upload-syllabus',
+          builder: (context, state) => const TeacherUploadSyllabus(),
+        ),
+        GoRoute(
+          path: '/teacher/assignments',
+          builder: (context, state) => const TeacherAssignments(),
+        ),
+        GoRoute(
+          path: '/finance/dashboard',
+          builder: (context, state) {
+            return LayoutWrapper(
+              role: 'finance',
+              childBuilder: (query) => FinanceDashboard(searchQuery: query),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/finance/add-payment',
+          builder: (context, state) => const FinanceAddPayment(),
+        ),
+        GoRoute(
+          path: '/finance/receipt/:id',
+          builder: (context, state) {
+            final id = state.pathParameters['id']!;
+            return FinanceFeeReceipt(receiptId: id);
+          },
+        ),
+        GoRoute(
+          path: '/finance/reports',
+          builder: (context, state) => const FinanceFeeReports(),
+        ),
+        GoRoute(
+          path: '/finance/fee-setup',
+          builder: (context, state) => const FinanceFeeSetup(),
+        ),
+        GoRoute(
+          path: '/finance/fees-notice',
+          builder: (context, state) => const FinanceFeesNotice(),
+        ),
+        GoRoute(
+          path: '/finance/fees-tracker',
+          builder: (context, state) => const FinanceFeesTracker(),
+        ),
+        GoRoute(
+          path: '/finance/student-ledger/:id',
+          builder: (context, state) {
+            final id = state.pathParameters['id']!;
+            return FinanceStudentLedger(studentId: id);
+          },
+        ),
+        GoRoute(
+          path: '/finance/transport-ledger/:studentId',
+          builder: (context, state) {
+            final studentId = state.pathParameters['studentId']!;
+            return FinanceTransportLedger(studentId: studentId);
+          },
+        ),
+        GoRoute(
+          path: '/finance/gateway',
+          builder: (context, state) => const FinanceGateway(),
+        ),
+        GoRoute(
+          path: '/finance/concessions',
+          builder: (context, state) {
+            final studentId = state.uri.queryParameters['studentId'];
+            return FinanceConcessions(initialStudentId: studentId);
+          },
+        ),
+        GoRoute(
+          path: '/finance/extra-charges',
+          builder: (context, state) {
+            final studentId = state.uri.queryParameters['studentId'];
+            return FinanceExtraCharges(initialStudentId: studentId);
+          },
+        ),
+        GoRoute(
+          path: '/finance/alumni-dues',
+          builder: (context, state) => const FinanceAlumniDues(),
+        ),
+        GoRoute(
+          path: '/transporter/dashboard',
+          builder: (context, state) {
+            return const LayoutWrapper(
+              role:
+                  'transport_incharge', // 🔥 Is role ki wajah se Bottom Nav automatically HIDE ho jayega
+              child:
+                  TransporterDashboard(), // 🔥 Iski wajah se premium Navbar automatically AA jayega
+            );
+          },
+        ),
+        GoRoute(
+          path: '/transporter/manage',
+          builder: (context, state) => const ManageFleetScreen(),
+        ),
+        GoRoute(
+          path: '/driver/home',
+          builder: (context, state) {
+            return const LayoutWrapper(
+              role:
+                  'driver', // 🔥 Ye role pass hote hi LayoutWrapper BottomNav hide kar dega
+              child: DriverHome(), // 🔥 Yahan se Driver ka UI render hoga
+            );
+          },
+        ),
+        GoRoute(
+          path: '/transport/live-tracking',
+          builder: (context, state) {
+            final extra =
+                state.extra as Map<String, dynamic>?; // Argument lenge
+            return LiveTrackingScreen(
+              vehicleId: extra?['vehicleId'] ?? '',
+              vehicleNumber: extra?['vehicleNumber'] ?? 'Unknown',
+            );
+          },
+        ),
+        GoRoute(
+          path: '/transport/assign',
+          builder: (context, state) => const AssignTransportScreen(),
+        ),
+        GoRoute(
+          path: '/transport/route-students',
+          builder: (context, state) => const RouteStudentsScreen(),
+        ),
+        GoRoute(
+          path: '/driver/bus-attendance',
+          builder: (context, state) {
+            final extra = state.extra as Map<String, dynamic>;
+            return BusAttendanceScreen(extraData: extra);
+          },
+        ),
+        GoRoute(
+          path: '/transport/attendance-viewer',
+          builder: (context, state) => const RouteAttendanceViewerScreen(),
+        ),
+        GoRoute(
+          path: '/transport/exemptions',
+          builder: (context, state) => const TransportExemptionsScreen(),
+        ),
+        GoRoute(
+          path: '/student/transport-fees',
+          builder: (context, state) => const StudentTransportFees(),
+        ),
+        GoRoute(
+          path: '/librarian/dashboard',
+          builder: (context, state) {
+            return const LayoutWrapper(
+              role: 'librarian',
+              child: LibrarianDashboard(),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/library/issue-return',
+          builder: (context, state) => const LibrarianIssueReturn(),
+        ),
+        GoRoute(
+          path: '/library/catalogue',
+          builder: (context, state) => const LibrarianBookCatalogue(),
+        ),
+        GoRoute(
+          path: '/library/members',
+          builder: (context, state) => const LibrarianMembers(),
+        ),
+        GoRoute(
+          path: '/library/overdue',
+          builder: (context, state) => const LibrarianOverdueBooks(),
+        ),
+        GoRoute(
+          path: '/library/settings',
+          builder: (context, state) => const LibrarianSettings(),
+        ),
+        GoRoute(
+          path: '/library/reports',
+          builder: (context, state) => const LibrarianReports(),
+        ),
+        GoRoute(
+          path: '/',
+          builder: (context, state) {
+            return LayoutWrapper(
+              role: 'student',
+              childBuilder: (query) => StudentHome(searchQuery: query),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/superadmin/dashboard',
+          builder: (context, state) => const LayoutWrapper(
+            role: 'superadmin',
+            child: Center(child: Text('Super Admin Hub')),
+          ),
+        ),
+      ], // 👈 ShellRoute routes close
+    ), // 👈 ShellRoute close
   ],
 );

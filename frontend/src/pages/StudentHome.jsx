@@ -14,6 +14,22 @@ import API from '../api';
 // Resets automatically on page refresh & changes on every fresh login
 let lastFeeAlertToken = null;
 
+const getFeeCacheKey = (u) => {
+  const id = u?.enrollmentNo || u?._id;
+  return id ? `student_fee_cache_${id}` : null;
+};
+
+const readCachedFeeStatus = (u) => {
+  const key = getFeeCacheKey(u);
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
 const StudentHome = ({ user, searchQuery }) => {
   const navigate = useNavigate();
 
@@ -29,13 +45,18 @@ const StudentHome = ({ user, searchQuery }) => {
   const [unreadERP, setUnreadERP] = useState(0);
 
   // --- PENDING FEE ALERT STATES ---
-  const [feeStatus, setFeeStatus] = useState({
-    loaded: false,
-    academicDue: 0,
-    transportDue: 0,
-    totalDue: 0,
-    pendingMonths: 0,
-    hasPendingVerification: false
+  const [feeStatus, setFeeStatus] = useState(() => {
+    const cached = readCachedFeeStatus(user);
+    return (
+      cached || {
+        loaded: false,
+        academicDue: 0,
+        transportDue: 0,
+        totalDue: 0,
+        pendingMonths: 0,
+        hasPendingVerification: false
+      }
+    );
   });
   const [showFeePopup, setShowFeePopup] = useState(false);
 
@@ -108,17 +129,26 @@ const StudentHome = ({ user, searchQuery }) => {
 
         const hasPendingVerification = Boolean(acadData.pendingSignal || transData.pendingSignal);
 
-        setFeeStatus({
+        const nextStatus = {
           loaded: true,
           academicDue,
           transportDue,
           totalDue,
           pendingMonths: acadPendingMonths,
           hasPendingVerification
-        });
+        };
+
+        setFeeStatus(nextStatus);
+
+        const cacheKey = getFeeCacheKey(user);
+        if (cacheKey) {
+          try {
+            sessionStorage.setItem(cacheKey, JSON.stringify(nextStatus));
+          } catch {}
+        }
 
         // Show alert modal once per login / page refresh if fees are due
-        const currentTokenKey = localStorage.getItem('token') || user?.enrollmentNo || 'session';
+        const currentTokenKey = user?.token || user?.enrollmentNo || 'session';
         if (totalDue > 0 && lastFeeAlertToken !== currentTokenKey) {
           lastFeeAlertToken = currentTokenKey;
           setShowFeePopup(true);
@@ -262,9 +292,7 @@ const StudentHome = ({ user, searchQuery }) => {
 
         {/* COMPACT PENDING FEES CARD (ONLY VISIBLE WHILE FEES ARE DUE) */}
         {feeStatus.loaded && feeStatus.totalDue > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
+          <div
             onClick={() => navigate(feeTargetPath)}
             className="cursor-pointer bg-gradient-to-r from-rose-50 via-white to-amber-50/70 border border-rose-200/90 rounded-[1.8rem] px-4 py-3.5 shadow-sm hover:shadow-md active:scale-[0.99] transition-all flex items-center justify-between gap-3"
           >
@@ -301,7 +329,7 @@ const StudentHome = ({ user, searchQuery }) => {
             <div className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-black flex items-center gap-1 shadow-sm shrink-0">
               Pay <ArrowRight size={13} />
             </div>
-          </motion.div>
+          </div>
         )}
 
         {/* TOP ROW */}

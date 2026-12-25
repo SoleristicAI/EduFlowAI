@@ -35,8 +35,10 @@ const createEmptyDashboardCache = () => ({
     attendancePulse: {
         attendancePercentage: 0,
         presentCount: 0,
+        lateCount: 0,
         absentCount: 0,
         onLeaveCount: 0,
+        offDayType: null,
         markedClassesCount: 0,
         totalClasses: 0,
         unmarkedClasses: [],
@@ -70,7 +72,7 @@ const AdminHome = ({ onSupportClick }) => {
     const isCacheReady = adminDashboardCache.loaded && adminDashboardCache.userKey === currentAdminKey;
     const [isRefreshingDashboard, setIsRefreshingDashboard] = useState(false);
 
-   // Data States (Initialized from Memory Cache)
+    // Data States (Initialized from Memory Cache)
     const [activeSession, setActiveSession] = useState(() =>
         isCacheReady ? adminDashboardCache.activeSession : 'Loading...'
     );
@@ -86,7 +88,7 @@ const AdminHome = ({ onSupportClick }) => {
         isCacheReady ? adminDashboardCache.hasLogo : null
     );
 
-   // Chart States
+    // Chart States
     const [chartData, setChartData] = useState(() =>
         isCacheReady
             ? adminDashboardCache.chartData
@@ -98,7 +100,7 @@ const AdminHome = ({ onSupportClick }) => {
     const [showLogoutModal, setShowLogoutModal] = useState(false);
 
     // 🔥 UPCOMING ACADEMIC CALENDAR STATES 🔥
-   const [upcomingEvents, setUpcomingEvents] = useState(() =>
+    const [upcomingEvents, setUpcomingEvents] = useState(() =>
         isCacheReady ? adminDashboardCache.upcomingEvents : []
     );
     const [eventFilter, setEventFilter] = useState('ALL');
@@ -196,7 +198,7 @@ const AdminHome = ({ onSupportClick }) => {
                         setSchoolLogoImg(logoData.logo);
                         setHasLogo(true);
                     }
-                } catch (_) {}
+                } catch (_) { }
             }
             return;
         }
@@ -486,589 +488,453 @@ const AdminHome = ({ onSupportClick }) => {
         };
     }, [searchMenuQuery, hasStandardFeatures, hasTransportAccess, hasLibraryAccess]);
 
-  return (
+    return (
         <div className="w-full min-h-full bg-[#F4F7FB] dark:bg-[#0B1120] font-sans transition-colors duration-300">
 
             {/* --- DASHBOARD CONTENT --- */}
             <div className="p-6 lg:p-8 space-y-7">
 
-                    {/* PAGE TITLE & QUICK ACTION BUTTONS */}
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                        <div>
-                            <div className="flex items-center gap-2.5">
-                                <h1 className="text-2xl md:text-3xl font-black tracking-tight text-slate-800 dark:text-white">
-                                    Admin Dashboard
-                                </h1>
-                                <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 dark:bg-[#42A5F5]/15 text-[#42A5F5] text-[10px] font-black uppercase tracking-wider">
-                                    <Sparkles size={11} /> Control Center
-                                </span>
-                            </div>
-                            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">
-                                Dashboard / Executive Overview • {todayFormatted}
-                            </p>
+                {/* PAGE TITLE & QUICK ACTION BUTTONS */}
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                    <div>
+                        <div className="flex items-center gap-2.5">
+                            <h1 className="text-2xl md:text-3xl font-black tracking-tight text-slate-800 dark:text-white">
+                                Admin Dashboard
+                            </h1>
+                            <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 dark:bg-[#42A5F5]/15 text-[#42A5F5] text-[10px] font-black uppercase tracking-wider">
+                                <Sparkles size={11} /> Control Center
+                            </span>
                         </div>
-
-                        <div className="flex flex-wrap gap-2.5">
-                            <button
-                                onClick={() => navigate('/admin/add-student')}
-                                className="bg-gradient-to-r from-[#42A5F5] to-blue-600 hover:brightness-105 text-white px-5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] shadow-lg shadow-blue-500/25 active:scale-95 transition-all flex items-center gap-2"
-                            >
-                                <PlusCircle size={16} /> Add New Student
-                            </button>
-
-                            <button
-                                onClick={() => navigate('/admin/school-logo')}
-                                className="bg-white dark:bg-[#131C31] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] transition-all active:scale-95 border border-slate-200/80 dark:border-slate-700 flex items-center gap-2 shadow-sm"
-                            >
-                                <ImageIcon size={16} className={hasLogo === false ? "text-rose-500" : hasLogo === true ? "text-emerald-500" : "text-[#42A5F5]"} />
-                                {hasLogo === false ? 'Upload Logo' : hasLogo === true ? 'Update Logo' : 'School Logo'}
-                            </button>
-
-                            <button
-                                onClick={() => navigate('/admin/fees')}
-                                className="bg-white dark:bg-[#131C31] hover:bg-blue-50 dark:hover:bg-slate-800 text-slate-700 dark:text-white hover:text-[#42A5F5] px-5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] transition-all active:scale-95 border border-slate-200/80 dark:border-slate-700 flex items-center gap-2 shadow-sm"
-                            >
-                                <Wallet size={15} className="text-[#42A5F5]" /> Fees Details
-                            </button>
-                            <button
-                                onClick={() => loadDashboardData({ force: true })}
-                                disabled={isRefreshingDashboard}
-                                title="Refresh Dashboard Data"
-                                className="bg-white dark:bg-[#131C31] hover:bg-blue-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-200 hover:text-[#42A5F5] px-3.5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] transition-all active:scale-95 border border-slate-200/80 dark:border-slate-700 flex items-center gap-1.5 shadow-sm disabled:opacity-60"
-                            >
-                                <RefreshCw size={15} className={isRefreshingDashboard ? 'animate-spin text-[#42A5F5]' : 'text-[#42A5F5]'} />
-                                <span className="hidden sm:inline">{isRefreshingDashboard ? 'Syncing' : 'Refresh'}</span>
-                            </button>
-                        </div>
+                        <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">
+                            Dashboard / Executive Overview • {todayFormatted}
+                        </p>
                     </div>
 
-                    {/* 🔥 EXECUTIVE WELCOME BANNER 🔥 */}
-                    <div className="bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#0F2544] rounded-[2.25rem] p-8 md:p-10 text-white relative overflow-hidden shadow-2xl shadow-slate-900/15 border border-slate-700/60">
-                        {/* Ambient Mesh Orbs */}
-                        <div className="absolute -top-16 right-8 w-72 h-72 bg-[#42A5F5]/25 rounded-full blur-3xl pointer-events-none"></div>
-                        <div className="absolute -bottom-20 left-1/3 w-64 h-64 bg-indigo-500/15 rounded-full blur-3xl pointer-events-none"></div>
-                        <div className="absolute -bottom-10 right-32 w-40 h-40 border-[16px] border-[#42A5F5]/15 rounded-3xl rotate-12 pointer-events-none"></div>
-                        <div className="absolute top-8 right-16 w-8 h-8 border-[3px] border-amber-400/50 rounded-full pointer-events-none"></div>
+                    <div className="flex flex-wrap gap-2.5">
+                        <button
+                            onClick={() => navigate('/admin/add-student')}
+                            className="bg-gradient-to-r from-[#42A5F5] to-blue-600 hover:brightness-105 text-white px-5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] shadow-lg shadow-blue-500/25 active:scale-95 transition-all flex items-center gap-2"
+                        >
+                            <PlusCircle size={16} /> Add New Student
+                        </button>
 
+                        <button
+                            onClick={() => navigate('/admin/school-logo')}
+                            className="bg-white dark:bg-[#131C31] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] transition-all active:scale-95 border border-slate-200/80 dark:border-slate-700 flex items-center gap-2 shadow-sm"
+                        >
+                            <ImageIcon size={16} className={hasLogo === false ? "text-rose-500" : hasLogo === true ? "text-emerald-500" : "text-[#42A5F5]"} />
+                            {hasLogo === false ? 'Upload Logo' : hasLogo === true ? 'Update Logo' : 'School Logo'}
+                        </button>
+
+                        <button
+                            onClick={() => navigate('/admin/fees')}
+                            className="bg-white dark:bg-[#131C31] hover:bg-blue-50 dark:hover:bg-slate-800 text-slate-700 dark:text-white hover:text-[#42A5F5] px-5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] transition-all active:scale-95 border border-slate-200/80 dark:border-slate-700 flex items-center gap-2 shadow-sm"
+                        >
+                            <Wallet size={15} className="text-[#42A5F5]" /> Fees Details
+                        </button>
+                        <button
+                            onClick={() => loadDashboardData({ force: true })}
+                            disabled={isRefreshingDashboard}
+                            title="Refresh Dashboard Data"
+                            className="bg-white dark:bg-[#131C31] hover:bg-blue-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-200 hover:text-[#42A5F5] px-3.5 py-2.5 rounded-xl font-black tracking-wider uppercase text-[11px] transition-all active:scale-95 border border-slate-200/80 dark:border-slate-700 flex items-center gap-1.5 shadow-sm disabled:opacity-60"
+                        >
+                            <RefreshCw size={15} className={isRefreshingDashboard ? 'animate-spin text-[#42A5F5]' : 'text-[#42A5F5]'} />
+                            <span className="hidden sm:inline">{isRefreshingDashboard ? 'Syncing' : 'Refresh'}</span>
+                        </button>
+                    </div>
+                </div>
+
+                {/* 🔥 EXECUTIVE WELCOME BANNER 🔥 */}
+                <div className="bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#0F2544] rounded-[2.25rem] p-8 md:p-10 text-white relative overflow-hidden shadow-2xl shadow-slate-900/15 border border-slate-700/60">
+                    {/* Ambient Mesh Orbs */}
+                    <div className="absolute -top-16 right-8 w-72 h-72 bg-[#42A5F5]/25 rounded-full blur-3xl pointer-events-none"></div>
+                    <div className="absolute -bottom-20 left-1/3 w-64 h-64 bg-indigo-500/15 rounded-full blur-3xl pointer-events-none"></div>
+                    <div className="absolute -bottom-10 right-32 w-40 h-40 border-[16px] border-[#42A5F5]/15 rounded-3xl rotate-12 pointer-events-none"></div>
+                    <div className="absolute top-8 right-16 w-8 h-8 border-[3px] border-amber-400/50 rounded-full pointer-events-none"></div>
+
+                    <div className="relative z-10">
+                        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 backdrop-blur-md text-[11px] font-black uppercase tracking-widest text-blue-200 mb-4">
+                            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                            {greetingText} • {todayFormatted}
+                        </div>
+
+                        <h2 className="text-3xl md:text-4xl font-black tracking-tight mb-2 italic capitalize">
+                            Welcome Back, {adminName} 👋
+                        </h2>
+                        <p className="text-blue-200/90 font-semibold tracking-wide text-sm md:text-base max-w-xl">
+                            Have a productive day managing your campus operations, staff, and live financial metrics.
+                        </p>
+
+                        <div className="mt-8 pt-5 border-t border-white/10 flex flex-wrap justify-between items-center gap-4 text-[11px] font-black uppercase tracking-widest text-slate-300">
+                            <p className="flex items-center gap-2">
+                                <Zap size={14} className="text-[#42A5F5]" /> Secured Admin Session • {activeSession}
+                            </p>
+                            <p className="flex items-center gap-2 text-emerald-300">
+                                <CheckCircle size={14} className="text-emerald-400" /> All Systems Operational
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                {/* MISSING LOGO ALERT */}
+                {hasLogo === false && (
+                    <motion.div
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 rounded-2xl p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm"
+                    >
+                        <div className="flex items-center gap-4">
+                            <div className="p-3 bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-400 rounded-xl shrink-0">
+                                <Megaphone size={22} />
+                            </div>
+                            <div>
+                                <h4 className="font-black text-rose-800 dark:text-rose-300 uppercase tracking-widest text-xs">Upload School Logo</h4>
+                                <p className="text-xs font-bold text-rose-600/90 dark:text-rose-400 mt-1">
+                                    Your institution logo is missing from invoices, receipts, and reports.
+                                </p>
+                            </div>
+                        </div>
+                        <button
+                            onClick={() => navigate('/admin/school-logo')}
+                            className="bg-rose-600 hover:bg-rose-700 text-white px-5 py-2.5 rounded-xl font-black uppercase tracking-widest text-[11px] shadow-lg shadow-rose-500/25 active:scale-95 transition-all shrink-0"
+                        >
+                            Upload Now
+                        </button>
+                    </motion.div>
+                )}
+
+                {/* 🔥 EXECUTIVE KPI STATS CARDS (3-COLUMN) 🔥 */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    {/* Card 1: Total Students */}
+                    <motion.div
+                        whileHover={{ y: -4 }}
+                        className="relative overflow-hidden bg-white dark:bg-[#131C31] rounded-[2rem] p-6 md:p-7 border border-slate-200/70 dark:border-slate-800 shadow-sm hover:shadow-xl hover:border-blue-200 dark:hover:border-blue-500/30 flex items-center gap-5 transition-all"
+                    >
+                        <div className="absolute -right-5 -bottom-5 text-blue-500/[0.04] dark:text-blue-400/[0.05] pointer-events-none">
+                            <Users size={110} />
+                        </div>
+                        <div className="w-16 h-16 bg-gradient-to-br from-blue-50 to-blue-100/80 dark:from-blue-500/20 dark:to-blue-600/10 ring-1 ring-blue-200/60 dark:ring-blue-500/20 rounded-2xl flex items-center justify-center text-[#42A5F5] shrink-0">
+                            <Users size={30} />
+                        </div>
                         <div className="relative z-10">
-                            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 backdrop-blur-md text-[11px] font-black uppercase tracking-widest text-blue-200 mb-4">
-                                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                                {greetingText} • {todayFormatted}
+                            <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Total Students</p>
+                            <h3 className="text-4xl font-black text-slate-800 dark:text-white leading-none mt-1.5">
+                                {(liveStats.students || 0).toLocaleString()}
+                            </h3>
+                            <p className="text-[11px] font-bold text-[#42A5F5] mt-1.5">Active Enrolled</p>
+                        </div>
+                    </motion.div>
+
+                    {/* Card 2: Total Teachers */}
+                    <motion.div
+                        whileHover={{ y: -4 }}
+                        className="relative overflow-hidden bg-white dark:bg-[#131C31] rounded-[2rem] p-6 md:p-7 border border-slate-200/70 dark:border-slate-800 shadow-sm hover:shadow-xl hover:border-emerald-200 dark:hover:border-emerald-500/30 flex items-center gap-5 transition-all"
+                    >
+                        <div className="absolute -right-5 -bottom-5 text-emerald-500/[0.04] dark:text-emerald-400/[0.05] pointer-events-none">
+                            <Bot size={110} />
+                        </div>
+                        <div className="w-16 h-16 bg-gradient-to-br from-emerald-50 to-emerald-100/80 dark:from-emerald-500/20 dark:to-emerald-600/10 ring-1 ring-emerald-200/60 dark:ring-emerald-500/20 rounded-2xl flex items-center justify-center text-emerald-500 shrink-0">
+                            <Bot size={30} />
+                        </div>
+                        <div className="relative z-10">
+                            <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Total Teachers</p>
+                            <h3 className="text-4xl font-black text-slate-800 dark:text-white leading-none mt-1.5">
+                                {(liveStats.teachers || 0).toLocaleString()}
+                            </h3>
+                            <p className="text-[11px] font-bold text-emerald-500 mt-1.5">Teaching Faculty</p>
+                        </div>
+                    </motion.div>
+
+                    {/* Card 3: Total Staff (Dark Mode Fixed + Upgraded) */}
+                    <motion.div
+                        whileHover={{ y: -4 }}
+                        onClick={openStaffSpotlight}
+                        className="group cursor-pointer relative overflow-hidden bg-white dark:bg-[#131C31] rounded-[2rem] p-6 md:p-7 border border-slate-200/70 dark:border-slate-800 shadow-sm hover:shadow-xl hover:border-amber-300 dark:hover:border-amber-500/40 flex items-center gap-5 transition-all"
+                    >
+                        <div className="absolute -right-5 -bottom-5 text-amber-500/[0.05] dark:text-amber-400/[0.05] pointer-events-none">
+                            <UserCheck size={110} />
+                        </div>
+                        <div className="w-16 h-16 bg-gradient-to-br from-amber-50 to-amber-100/80 dark:from-amber-500/20 dark:to-amber-600/10 ring-1 ring-amber-200/60 dark:ring-amber-500/20 rounded-2xl flex items-center justify-center text-amber-500 shrink-0">
+                            <UserCheck size={30} />
+                        </div>
+                        <div className="relative z-10 flex-1">
+                            <div className="flex items-center justify-between">
+                                <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Total Staff</p>
+                                <ArrowUpRight size={15} className="text-amber-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                             </div>
+                            <h3 className="text-4xl font-black text-slate-800 dark:text-white leading-none mt-1.5">
+                                {(liveStats.staff || 0).toLocaleString()}
+                            </h3>
+                            <p className="text-[11px] font-bold text-amber-500 mt-1.5">Click to View Profiles</p>
+                        </div>
+                    </motion.div>
+                </div>
 
-                            <h2 className="text-3xl md:text-4xl font-black tracking-tight mb-2 italic capitalize">
-                                Welcome Back, {adminName} 👋
-                            </h2>
-                            <p className="text-blue-200/90 font-semibold tracking-wide text-sm md:text-base max-w-xl">
-                                Have a productive day managing your campus operations, staff, and live financial metrics.
-                            </p>
-
-                            <div className="mt-8 pt-5 border-t border-white/10 flex flex-wrap justify-between items-center gap-4 text-[11px] font-black uppercase tracking-widest text-slate-300">
-                                <p className="flex items-center gap-2">
-                                    <Zap size={14} className="text-[#42A5F5]" /> Secured Admin Session • {activeSession}
-                                </p>
-                                <p className="flex items-center gap-2 text-emerald-300">
-                                    <CheckCircle size={14} className="text-emerald-400" /> All Systems Operational
+                {/* 🔥 MASTER REVENUE CHART & PENDING DUES 🔥 */}
+                <div className="bg-white dark:bg-[#131C31] rounded-[2.25rem] p-6 md:p-8 shadow-sm border border-slate-200/70 dark:border-slate-800">
+                    {/* Header & Controls */}
+                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
+                        <div className="flex items-center gap-3.5">
+                            <div className="p-3 rounded-2xl bg-blue-50 dark:bg-[#42A5F5]/15 text-[#42A5F5]">
+                                <Activity size={22} />
+                            </div>
+                            <div>
+                                <h3 className="text-xl font-black italic uppercase text-slate-800 dark:text-white tracking-tight">
+                                    Financial Trajectory
+                                </h3>
+                                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
+                                    Current Session: {activeSession}
                                 </p>
                             </div>
                         </div>
-                    </div>
 
-                    {/* MISSING LOGO ALERT */}
-                    {hasLogo === false && (
-                        <motion.div
-                            initial={{ opacity: 0, y: 10 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 rounded-2xl p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm"
-                        >
-                            <div className="flex items-center gap-4">
-                                <div className="p-3 bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-400 rounded-xl shrink-0">
-                                    <Megaphone size={22} />
-                                </div>
-                                <div>
-                                    <h4 className="font-black text-rose-800 dark:text-rose-300 uppercase tracking-widest text-xs">Upload School Logo</h4>
-                                    <p className="text-xs font-bold text-rose-600/90 dark:text-rose-400 mt-1">
-                                        Your institution logo is missing from invoices, receipts, and reports.
-                                    </p>
-                                </div>
-                            </div>
-                            <button
-                                onClick={() => navigate('/admin/school-logo')}
-                                className="bg-rose-600 hover:bg-rose-700 text-white px-5 py-2.5 rounded-xl font-black uppercase tracking-widest text-[11px] shadow-lg shadow-rose-500/25 active:scale-95 transition-all shrink-0"
+                        {/* CUSTOM ANIMATED DROPDOWN FILTER */}
+                        <div className="relative group z-10" ref={chartFilterRef}>
+                            <div
+                                onClick={() => setIsChartFilterOpen(!isChartFilterOpen)}
+                                className="flex items-center justify-between w-full md:w-56 bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold uppercase tracking-widest text-[11px] py-3 pl-5 pr-4 rounded-xl outline-none cursor-pointer hover:border-[#42A5F5] transition-all shadow-sm"
                             >
-                                Upload Now
-                            </button>
-                        </motion.div>
-                    )}
-
-                    {/* 🔥 EXECUTIVE KPI STATS CARDS (3-COLUMN) 🔥 */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                        {/* Card 1: Total Students */}
-                        <motion.div
-                            whileHover={{ y: -4 }}
-                            className="relative overflow-hidden bg-white dark:bg-[#131C31] rounded-[2rem] p-6 md:p-7 border border-slate-200/70 dark:border-slate-800 shadow-sm hover:shadow-xl hover:border-blue-200 dark:hover:border-blue-500/30 flex items-center gap-5 transition-all"
-                        >
-                            <div className="absolute -right-5 -bottom-5 text-blue-500/[0.04] dark:text-blue-400/[0.05] pointer-events-none">
-                                <Users size={110} />
-                            </div>
-                            <div className="w-16 h-16 bg-gradient-to-br from-blue-50 to-blue-100/80 dark:from-blue-500/20 dark:to-blue-600/10 ring-1 ring-blue-200/60 dark:ring-blue-500/20 rounded-2xl flex items-center justify-center text-[#42A5F5] shrink-0">
-                                <Users size={30} />
-                            </div>
-                            <div className="relative z-10">
-                                <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Total Students</p>
-                                <h3 className="text-4xl font-black text-slate-800 dark:text-white leading-none mt-1.5">
-                                    {(liveStats.students || 0).toLocaleString()}
-                                </h3>
-                                <p className="text-[11px] font-bold text-[#42A5F5] mt-1.5">Active Enrolled</p>
-                            </div>
-                        </motion.div>
-
-                        {/* Card 2: Total Teachers */}
-                        <motion.div
-                            whileHover={{ y: -4 }}
-                            className="relative overflow-hidden bg-white dark:bg-[#131C31] rounded-[2rem] p-6 md:p-7 border border-slate-200/70 dark:border-slate-800 shadow-sm hover:shadow-xl hover:border-emerald-200 dark:hover:border-emerald-500/30 flex items-center gap-5 transition-all"
-                        >
-                            <div className="absolute -right-5 -bottom-5 text-emerald-500/[0.04] dark:text-emerald-400/[0.05] pointer-events-none">
-                                <Bot size={110} />
-                            </div>
-                            <div className="w-16 h-16 bg-gradient-to-br from-emerald-50 to-emerald-100/80 dark:from-emerald-500/20 dark:to-emerald-600/10 ring-1 ring-emerald-200/60 dark:ring-emerald-500/20 rounded-2xl flex items-center justify-center text-emerald-500 shrink-0">
-                                <Bot size={30} />
-                            </div>
-                            <div className="relative z-10">
-                                <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Total Teachers</p>
-                                <h3 className="text-4xl font-black text-slate-800 dark:text-white leading-none mt-1.5">
-                                    {(liveStats.teachers || 0).toLocaleString()}
-                                </h3>
-                                <p className="text-[11px] font-bold text-emerald-500 mt-1.5">Teaching Faculty</p>
-                            </div>
-                        </motion.div>
-
-                        {/* Card 3: Total Staff (Dark Mode Fixed + Upgraded) */}
-                        <motion.div
-                            whileHover={{ y: -4 }}
-                            onClick={openStaffSpotlight}
-                            className="group cursor-pointer relative overflow-hidden bg-white dark:bg-[#131C31] rounded-[2rem] p-6 md:p-7 border border-slate-200/70 dark:border-slate-800 shadow-sm hover:shadow-xl hover:border-amber-300 dark:hover:border-amber-500/40 flex items-center gap-5 transition-all"
-                        >
-                            <div className="absolute -right-5 -bottom-5 text-amber-500/[0.05] dark:text-amber-400/[0.05] pointer-events-none">
-                                <UserCheck size={110} />
-                            </div>
-                            <div className="w-16 h-16 bg-gradient-to-br from-amber-50 to-amber-100/80 dark:from-amber-500/20 dark:to-amber-600/10 ring-1 ring-amber-200/60 dark:ring-amber-500/20 rounded-2xl flex items-center justify-center text-amber-500 shrink-0">
-                                <UserCheck size={30} />
-                            </div>
-                            <div className="relative z-10 flex-1">
-                                <div className="flex items-center justify-between">
-                                    <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Total Staff</p>
-                                    <ArrowUpRight size={15} className="text-amber-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                                </div>
-                                <h3 className="text-4xl font-black text-slate-800 dark:text-white leading-none mt-1.5">
-                                    {(liveStats.staff || 0).toLocaleString()}
-                                </h3>
-                                <p className="text-[11px] font-bold text-amber-500 mt-1.5">Click to View Profiles</p>
-                            </div>
-                        </motion.div>
-                    </div>
-
-                    {/* 🔥 MASTER REVENUE CHART & PENDING DUES 🔥 */}
-                    <div className="bg-white dark:bg-[#131C31] rounded-[2.25rem] p-6 md:p-8 shadow-sm border border-slate-200/70 dark:border-slate-800">
-                        {/* Header & Controls */}
-                        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
-                            <div className="flex items-center gap-3.5">
-                                <div className="p-3 rounded-2xl bg-blue-50 dark:bg-[#42A5F5]/15 text-[#42A5F5]">
-                                    <Activity size={22} />
-                                </div>
-                                <div>
-                                    <h3 className="text-xl font-black italic uppercase text-slate-800 dark:text-white tracking-tight">
-                                        Financial Trajectory
-                                    </h3>
-                                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
-                                        Current Session: {activeSession}
-                                    </p>
-                                </div>
+                                <span>{chartFilter === 'monthly' ? 'Monthly Collection' : "Today's Collection"}</span>
+                                <motion.div animate={{ rotate: isChartFilterOpen ? 180 : 0 }} transition={{ duration: 0.2 }}>
+                                    <ChevronDown size={16} className="text-[#42A5F5]" />
+                                </motion.div>
                             </div>
 
-                            {/* CUSTOM ANIMATED DROPDOWN FILTER */}
-                            <div className="relative group z-10" ref={chartFilterRef}>
-                                <div
-                                    onClick={() => setIsChartFilterOpen(!isChartFilterOpen)}
-                                    className="flex items-center justify-between w-full md:w-56 bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold uppercase tracking-widest text-[11px] py-3 pl-5 pr-4 rounded-xl outline-none cursor-pointer hover:border-[#42A5F5] transition-all shadow-sm"
-                                >
-                                    <span>{chartFilter === 'monthly' ? 'Monthly Collection' : "Today's Collection"}</span>
-                                    <motion.div animate={{ rotate: isChartFilterOpen ? 180 : 0 }} transition={{ duration: 0.2 }}>
-                                        <ChevronDown size={16} className="text-[#42A5F5]" />
-                                    </motion.div>
-                                </div>
-
-                                <AnimatePresence>
-                                    {isChartFilterOpen && (
-                                        <motion.div
-                                            initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                                            exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                                            transition={{ duration: 0.15 }}
-                                            className="absolute right-0 mt-2 w-full bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 shadow-2xl rounded-xl overflow-hidden z-50 p-1.5"
+                            <AnimatePresence>
+                                {isChartFilterOpen && (
+                                    <motion.div
+                                        initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                                        exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                                        transition={{ duration: 0.15 }}
+                                        className="absolute right-0 mt-2 w-full bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 shadow-2xl rounded-xl overflow-hidden z-50 p-1.5"
+                                    >
+                                        <div
+                                            onClick={() => { setChartFilter('monthly'); setIsChartFilterOpen(false); }}
+                                            className={`px-4 py-3 text-[11px] font-bold uppercase tracking-widest cursor-pointer rounded-lg transition-all active:scale-95 ${chartFilter === 'monthly'
+                                                ? 'bg-blue-50 dark:bg-[#42A5F5]/15 text-[#42A5F5]'
+                                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                                }`}
                                         >
-                                            <div
-                                                onClick={() => { setChartFilter('monthly'); setIsChartFilterOpen(false); }}
-                                                className={`px-4 py-3 text-[11px] font-bold uppercase tracking-widest cursor-pointer rounded-lg transition-all active:scale-95 ${chartFilter === 'monthly'
-                                                    ? 'bg-blue-50 dark:bg-[#42A5F5]/15 text-[#42A5F5]'
-                                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                                                    }`}
-                                            >
-                                                Monthly Collection
-                                            </div>
-                                            <div
-                                                onClick={() => { setChartFilter('daily'); setIsChartFilterOpen(false); }}
-                                                className={`px-4 py-3 text-[11px] font-bold uppercase tracking-widest cursor-pointer rounded-lg transition-all active:scale-95 mt-1 ${chartFilter === 'daily'
-                                                    ? 'bg-blue-50 dark:bg-[#42A5F5]/15 text-[#42A5F5]'
-                                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                                                    }`}
-                                            >
-                                                Today's Collection
-                                            </div>
-                                        </motion.div>
-                                    )}
-                                </AnimatePresence>
-                            </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-                            {/* Summary Left Panel */}
-                            <div className="lg:col-span-1 space-y-4">
-                                <div className="p-5 bg-gradient-to-br from-blue-50/90 to-white dark:from-blue-950/30 dark:to-[#0F172A] border border-blue-100 dark:border-blue-800/40 rounded-2xl">
-                                    <p className="text-[10px] font-black text-blue-500 dark:text-blue-300 uppercase tracking-widest mb-1.5">
-                                        Total Collected (Acad + Bus)
-                                    </p>
-                                    <h4 className="text-2xl font-black text-[#42A5F5]">
-                                        ₹{(chartData.totalCombined || 0).toLocaleString()}
-                                    </h4>
-                                </div>
-
-                                <div
-                                    onClick={() => navigate('/admin/fees')}
-                                    className="group cursor-pointer p-5 bg-gradient-to-br from-rose-50/90 to-white dark:from-rose-950/30 dark:to-[#0F172A] border border-rose-100 dark:border-rose-800/40 hover:border-rose-300 rounded-2xl transition-all"
-                                >
-                                    <div className="flex items-center justify-between mb-1.5">
-                                        <p className="text-[10px] font-black text-rose-500 dark:text-rose-300 uppercase tracking-widest">
-                                            Overall Pending Dues
-                                        </p>
-                                        <ArrowUpRight size={14} className="text-rose-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                                    </div>
-                                    <h4 className="text-2xl font-black text-rose-500">
-                                        ₹{(chartData.totalPending || 0).toLocaleString()}
-                                    </h4>
-                                </div>
-
-                                <div
-                                    onClick={openDefaulterSpotlight}
-                                    className="group cursor-pointer p-5 bg-gradient-to-br from-amber-50/90 to-white dark:from-amber-950/30 dark:to-[#0F172A] border border-amber-100 dark:border-amber-800/40 hover:border-amber-300 rounded-2xl flex items-center justify-between transition-all"
-                                >
-                                    <div>
-                                        <p className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest mb-1.5">
-                                            Defaulter Students
-                                        </p>
-                                        <h4 className="text-2xl font-black text-amber-600 dark:text-amber-400">
-                                            {chartData.defaulterCount || 0}
-                                        </h4>
-                                    </div>
-                                    <div className="p-2.5 rounded-xl bg-amber-100/80 dark:bg-amber-500/15 text-amber-500 group-hover:scale-105 transition-transform">
-                                        <Users size={22} />
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* The Actual Bar Chart (With Vertical Blue Gradient) */}
-                            <div className="lg:col-span-3 h-72 bg-slate-50/60 dark:bg-[#0B1120]/60 rounded-3xl p-4 border border-slate-100 dark:border-slate-800/70">
-                                {chartData[chartFilter]?.length > 0 ? (
-                                    <ResponsiveContainer width="100%" height="100%">
-                                        <BarChart data={chartData[chartFilter]} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                                            <defs>
-                                                <linearGradient id="revenueBarGradient" x1="0" y1="0" x2="0" y2="1">
-                                                    <stop offset="0%" stopColor="#42A5F5" stopOpacity={1} />
-                                                    <stop offset="100%" stopColor="#2563EB" stopOpacity={0.8} />
-                                                </linearGradient>
-                                            </defs>
-                                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDarkMode ? '#1E293B' : '#E2E8F0'} />
-                                            <XAxis
-                                                dataKey="name"
-                                                axisLine={false}
-                                                tickLine={false}
-                                                tick={{ fill: isDarkMode ? '#94A3B8' : '#64748B', fontSize: 11, fontWeight: 'bold' }}
-                                                dy={10}
-                                            />
-                                            <YAxis
-                                                axisLine={false}
-                                                tickLine={false}
-                                                tick={{ fill: isDarkMode ? '#94A3B8' : '#64748B', fontSize: 11, fontWeight: 'bold' }}
-                                                tickFormatter={(val) => `₹${val >= 1000 ? (val / 1000) + 'k' : val}`}
-                                            />
-                                            <Tooltip
-                                                cursor={{ fill: isDarkMode ? '#1E293B' : '#EFF6FF' }}
-                                                formatter={(value) => [`₹${Number(value || 0).toLocaleString('en-IN')}`, 'Collected']}
-                                                contentStyle={{
-                                                    borderRadius: '1rem',
-                                                    border: isDarkMode ? '1px solid #334155' : '1px solid #E2E8F0',
-                                                    boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
-                                                    backgroundColor: isDarkMode ? '#1E293B' : '#FFF',
-                                                    color: isDarkMode ? '#FFF' : '#0F172A',
-                                                    fontWeight: 'bold'
-                                                }}
-                                            />
-                                            <Bar dataKey="amount" fill="url(#revenueBarGradient)" radius={[8, 8, 2, 2]} maxBarSize={42} />
-                                        </BarChart>
-                                    </ResponsiveContainer>
-                                ) : (
-                                    <div className="w-full h-full flex flex-col items-center justify-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
-                                        <Activity size={32} className="text-slate-300 dark:text-slate-600 mb-2" />
-                                        <p className="text-sm font-bold text-slate-400">No Revenue Data for Selected Timeline</p>
-                                    </div>
+                                            Monthly Collection
+                                        </div>
+                                        <div
+                                            onClick={() => { setChartFilter('daily'); setIsChartFilterOpen(false); }}
+                                            className={`px-4 py-3 text-[11px] font-bold uppercase tracking-widest cursor-pointer rounded-lg transition-all active:scale-95 mt-1 ${chartFilter === 'daily'
+                                                ? 'bg-blue-50 dark:bg-[#42A5F5]/15 text-[#42A5F5]'
+                                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                                }`}
+                                        >
+                                            Today's Collection
+                                        </div>
+                                    </motion.div>
                                 )}
-                            </div>
+                            </AnimatePresence>
                         </div>
                     </div>
 
-                    {/* 🔥 TODAY'S LIVE ATTENDANCE & LEAVES PULSE (WITH SUNDAY / HOLIDAY MODE) 🔥 */}
-                    <div className="bg-white dark:bg-[#131C31] rounded-[2.25rem] p-6 md:p-8 shadow-sm border border-slate-200/70 dark:border-slate-800">
-                        {/* Header */}
-                        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-                            <div className="flex items-center gap-3.5">
-                                <div className={`p-3 rounded-2xl ${attendancePulse.isHolidayPaused
-                                    ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-500'
-                                    : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-500'
-                                    }`}>
-                                    {attendancePulse.isHolidayPaused ? <Sun size={22} /> : <ClipboardCheck size={22} />}
-                                </div>
-                                <div>
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                        <h3 className="text-xl font-black italic uppercase text-slate-800 dark:text-white tracking-tight">
-                                            Today's Attendance Pulse
-                                        </h3>
-                                        {attendancePulse.isHolidayPaused ? (
-                                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100/80 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px] font-black uppercase tracking-wider">
-                                                <Sun size={11} /> {attendancePulse.isSunday ? 'Sunday Off' : 'Holiday'}
-                                            </span>
-                                        ) : (
-                                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-black uppercase tracking-wider">
-                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Live
-                                            </span>
-                                        )}
-                                    </div>
-                                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
-                                        {attendancePulse.isHolidayPaused
-                                            ? `${todayFormatted} • ${attendancePulse.holidayTitle || 'Campus Closed'}`
-                                            : `${todayFormatted} • ${attendancePulse.markedClassesCount} of ${attendancePulse.totalClasses} Classes Marked`}
-                                    </p>
-                                </div>
+                    <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+                        {/* Summary Left Panel */}
+                        <div className="lg:col-span-1 space-y-4">
+                            <div className="p-5 bg-gradient-to-br from-blue-50/90 to-white dark:from-blue-950/30 dark:to-[#0F172A] border border-blue-100 dark:border-blue-800/40 rounded-2xl">
+                                <p className="text-[10px] font-black text-blue-500 dark:text-blue-300 uppercase tracking-widest mb-1.5">
+                                    Total Collected (Acad + Bus)
+                                </p>
+                                <h4 className="text-2xl font-black text-[#42A5F5]">
+                                    ₹{(chartData.totalCombined || 0).toLocaleString()}
+                                </h4>
                             </div>
 
-                            <button
-                                onClick={() => navigate('/admin/attendance-monitor')}
-                                className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#42A5F5] to-blue-600 hover:brightness-105 text-white text-[11px] font-black uppercase tracking-widest shadow-md shadow-blue-500/20 transition-all active:scale-95"
+                            <div
+                                onClick={() => navigate('/admin/fees')}
+                                className="group cursor-pointer p-5 bg-gradient-to-br from-rose-50/90 to-white dark:from-rose-950/30 dark:to-[#0F172A] border border-rose-100 dark:border-rose-800/40 hover:border-rose-300 rounded-2xl transition-all"
                             >
-                                Full Attendance Monitor <ArrowUpRight size={15} />
-                            </button>
+                                <div className="flex items-center justify-between mb-1.5">
+                                    <p className="text-[10px] font-black text-rose-500 dark:text-rose-300 uppercase tracking-widest">
+                                        Overall Pending Dues
+                                    </p>
+                                    <ArrowUpRight size={14} className="text-rose-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                                </div>
+                                <h4 className="text-2xl font-black text-rose-500">
+                                    ₹{(chartData.totalPending || 0).toLocaleString()}
+                                </h4>
+                            </div>
+
+                            <div
+                                onClick={openDefaulterSpotlight}
+                                className="group cursor-pointer p-5 bg-gradient-to-br from-amber-50/90 to-white dark:from-amber-950/30 dark:to-[#0F172A] border border-amber-100 dark:border-amber-800/40 hover:border-amber-300 rounded-2xl flex items-center justify-between transition-all"
+                            >
+                                <div>
+                                    <p className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest mb-1.5">
+                                        Defaulter Students
+                                    </p>
+                                    <h4 className="text-2xl font-black text-amber-600 dark:text-amber-400">
+                                        {chartData.defaulterCount || 0}
+                                    </h4>
+                                </div>
+                                <div className="p-2.5 rounded-xl bg-amber-100/80 dark:bg-amber-500/15 text-amber-500 group-hover:scale-105 transition-transform">
+                                    <Users size={22} />
+                                </div>
+                            </div>
                         </div>
 
-                        {/* Layout: Holiday Banner vs Live Working Day Pulse */}
-                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-                            {attendancePulse.isHolidayPaused ? (
-                                /* 🌴 SUNDAY / HOLIDAY CALM BANNER (Spans Left + Middle) */
-                                <div className="lg:col-span-9 relative overflow-hidden p-6 md:p-7 rounded-3xl bg-gradient-to-br from-amber-50/90 via-orange-50/60 to-rose-50/60 dark:from-amber-950/25 dark:via-slate-900 dark:to-[#0B1120] border border-amber-200/70 dark:border-amber-500/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
-                                    <div className="absolute -right-6 -bottom-6 text-amber-500/10 pointer-events-none">
-                                        <Sun size={140} />
-                                    </div>
-
-                                    <div className="flex items-center gap-5 relative z-10">
-                                        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-lg shadow-amber-500/25 shrink-0">
-                                            <Sun size={32} />
-                                        </div>
-                                        <div>
-                                            <span className="inline-block px-2.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-black uppercase tracking-widest mb-1.5">
-                                                No Attendance Scheduled Today
-                                            </span>
-                                            <h4 className="text-xl md:text-2xl font-black text-slate-800 dark:text-white tracking-tight">
-                                                {attendancePulse.holidayTitle || 'Sunday Weekly Off'}
-                                            </h4>
-                                            <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1 max-w-lg">
-                                                {attendancePulse.holidaySubtitle || 'Campus is closed today. Attendance registers will resume automatically on the next working day.'}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    <button
-                                        onClick={() => navigate('/admin/attendance-monitor')}
-                                        className="relative z-10 px-4 py-3 rounded-2xl bg-white dark:bg-[#131C31] border border-amber-200 dark:border-amber-500/30 hover:border-[#42A5F5] text-slate-700 dark:text-slate-200 text-[11px] font-black uppercase tracking-wider shadow-sm flex items-center gap-1.5 shrink-0 transition-all active:scale-95"
-                                    >
-                                        Check Past Dates <ArrowUpRight size={14} className="text-[#42A5F5]" />
-                                    </button>
-                                </div>
+                        {/* The Actual Bar Chart (With Vertical Blue Gradient) */}
+                        <div className="lg:col-span-3 h-72 bg-slate-50/60 dark:bg-[#0B1120]/60 rounded-3xl p-4 border border-slate-100 dark:border-slate-800/70">
+                            {chartData[chartFilter]?.length > 0 ? (
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <BarChart data={chartData[chartFilter]} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                                        <defs>
+                                            <linearGradient id="revenueBarGradient" x1="0" y1="0" x2="0" y2="1">
+                                                <stop offset="0%" stopColor="#42A5F5" stopOpacity={1} />
+                                                <stop offset="100%" stopColor="#2563EB" stopOpacity={0.8} />
+                                            </linearGradient>
+                                        </defs>
+                                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDarkMode ? '#1E293B' : '#E2E8F0'} />
+                                        <XAxis
+                                            dataKey="name"
+                                            axisLine={false}
+                                            tickLine={false}
+                                            tick={{ fill: isDarkMode ? '#94A3B8' : '#64748B', fontSize: 11, fontWeight: 'bold' }}
+                                            dy={10}
+                                        />
+                                        <YAxis
+                                            axisLine={false}
+                                            tickLine={false}
+                                            tick={{ fill: isDarkMode ? '#94A3B8' : '#64748B', fontSize: 11, fontWeight: 'bold' }}
+                                            tickFormatter={(val) => `₹${val >= 1000 ? (val / 1000) + 'k' : val}`}
+                                        />
+                                        <Tooltip
+                                            cursor={{ fill: isDarkMode ? '#1E293B' : '#EFF6FF' }}
+                                            formatter={(value) => [`₹${Number(value || 0).toLocaleString('en-IN')}`, 'Collected']}
+                                            contentStyle={{
+                                                borderRadius: '1rem',
+                                                border: isDarkMode ? '1px solid #334155' : '1px solid #E2E8F0',
+                                                boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+                                                backgroundColor: isDarkMode ? '#1E293B' : '#FFF',
+                                                color: isDarkMode ? '#FFF' : '#0F172A',
+                                                fontWeight: 'bold'
+                                            }}
+                                        />
+                                        <Bar dataKey="amount" fill="url(#revenueBarGradient)" radius={[8, 8, 2, 2]} maxBarSize={42} />
+                                    </BarChart>
+                                </ResponsiveContainer>
                             ) : (
-                                <>
-                                    {/* Left: Percentage Ring + Present/Absent/Leave */}
-                                    <div
-                                        onClick={() => navigate('/admin/attendance-monitor?tab=classes')}
-                                        className="lg:col-span-5 cursor-pointer group p-5 rounded-3xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 hover:border-[#42A5F5]/60 flex items-center gap-5 transition-all"
-                                    >
-                                        <div className="relative w-24 h-24 shrink-0 flex items-center justify-center">
-                                            <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
-                                                <circle cx="50" cy="50" r="40" fill="none" stroke="currentColor" strokeWidth="10" className="text-slate-200 dark:text-slate-800" />
-                                                <circle
-                                                    cx="50" cy="50" r="40" fill="none" stroke="currentColor" strokeWidth="10"
-                                                    strokeLinecap="round"
-                                                    strokeDasharray={251.3}
-                                                    strokeDashoffset={251.3 - (251.3 * Math.min(100, attendancePulse.attendancePercentage || 0)) / 100}
-                                                    className={`transition-all duration-700 ${
-                                                        (attendancePulse.attendancePercentage || 0) >= 80 ? 'text-emerald-500'
-                                                            : (attendancePulse.attendancePercentage || 0) >= 60 ? 'text-amber-500'
-                                                                : 'text-rose-500'
-                                                    }`}
-                                                />
-                                            </svg>
-                                            <span className="absolute text-lg font-black text-slate-800 dark:text-white">
-                                                {attendancePulse.attendancePercentage || 0}%
-                                            </span>
-                                        </div>
-
-                                        <div className="flex-1 grid grid-cols-3 gap-2 text-center">
-                                            <div className="p-2.5 rounded-xl bg-white dark:bg-[#131C31] border border-emerald-100 dark:border-emerald-500/20">
-                                                <p className="text-[9px] font-black uppercase text-emerald-500">Present</p>
-                                                <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">{attendancePulse.presentCount || 0}</p>
-                                            </div>
-                                            <div
-                                                onClick={(e) => { e.stopPropagation(); navigate('/admin/attendance-monitor?tab=absentees'); }}
-                                                className="p-2.5 rounded-xl bg-white dark:bg-[#131C31] border border-rose-100 dark:border-rose-500/20 hover:border-rose-400 transition-all"
-                                            >
-                                                <p className="text-[9px] font-black uppercase text-rose-500">Absent</p>
-                                                <p className="text-lg font-black text-rose-500">{attendancePulse.absentCount || 0}</p>
-                                            </div>
-                                            <div
-                                                onClick={(e) => { e.stopPropagation(); navigate('/admin/attendance-monitor?tab=absentees'); }}
-                                                className="p-2.5 rounded-xl bg-white dark:bg-[#131C31] border border-amber-100 dark:border-amber-500/20 hover:border-amber-400 transition-all"
-                                            >
-                                                <p className="text-[9px] font-black uppercase text-amber-500">Leave</p>
-                                                <p className="text-lg font-black text-amber-500">{attendancePulse.onLeaveCount || 0}</p>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Middle: Class Submission Progress + Unmarked Pills */}
-                                    <div
-                                        onClick={() => navigate('/admin/attendance-monitor?tab=classes')}
-                                        className="lg:col-span-4 cursor-pointer p-5 rounded-3xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 hover:border-[#42A5F5]/60 space-y-3 transition-all"
-                                    >
-                                        <div className="flex items-center justify-between text-xs font-black uppercase tracking-wider">
-                                            <span className="text-slate-500 dark:text-slate-400">Register Submission</span>
-                                            <span className="text-[#42A5F5]">
-                                                {attendancePulse.markedClassesCount || 0} / {attendancePulse.totalClasses || 0}
-                                            </span>
-                                        </div>
-
-                                        <div className="w-full h-2.5 bg-slate-200/80 dark:bg-slate-800 rounded-full overflow-hidden">
-                                            <div
-                                                style={{
-                                                    width: `${attendancePulse.totalClasses > 0 ? Math.round((attendancePulse.markedClassesCount / attendancePulse.totalClasses) * 100) : 0}%`
-                                                }}
-                                                className="h-full bg-gradient-to-r from-[#42A5F5] to-emerald-500 rounded-full transition-all duration-700"
-                                            />
-                                        </div>
-
-                                        {(attendancePulse.unmarkedClasses || []).length > 0 ? (
-                                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                                                <span className="text-[10px] font-black uppercase tracking-wider text-rose-500 mr-1">Pending:</span>
-                                                {attendancePulse.unmarkedClasses.slice(0, 4).map(cls => (
-                                                    <span key={cls} className="px-2 py-0.5 rounded-md bg-rose-100/80 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-[10px] font-black uppercase">
-                                                        {cls}
-                                                    </span>
-                                                ))}
-                                                {attendancePulse.unmarkedClasses.length > 4 && (
-                                                    <span className="text-[10px] font-black text-slate-400">
-                                                        +{attendancePulse.unmarkedClasses.length - 4} more
-                                                    </span>
-                                                )}
-                                            </div>
-                                        ) : (
-                                            <p className="text-xs font-black text-emerald-500 uppercase tracking-wider pt-1 flex items-center gap-1.5">
-                                                <CheckCircle size={14} /> All Classes Submitted Today
-                                            </p>
-                                        )}
-                                    </div>
-                                </>
+                                <div className="w-full h-full flex flex-col items-center justify-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
+                                    <Activity size={32} className="text-slate-300 dark:text-slate-600 mb-2" />
+                                    <p className="text-sm font-bold text-slate-400">No Revenue Data for Selected Timeline</p>
+                                </div>
                             )}
-
-                            {/* Right: Quick Action Redirect Tiles (Always Active — Even on Sunday!) */}
-                            <div className="lg:col-span-3 grid grid-cols-2 lg:grid-cols-1 gap-3">
-                                <div
-                                    onClick={() => navigate('/admin/attendance-monitor?tab=leaves')}
-                                    className="cursor-pointer group p-3.5 px-4 rounded-2xl bg-blue-50/70 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 hover:border-[#42A5F5] flex items-center justify-between transition-all"
-                                >
-                                    <div>
-                                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Pending Leaves</p>
-                                        <p className="text-xl font-black text-[#42A5F5] mt-0.5">{attendancePulse.pendingLeavesCount || 0}</p>
-                                    </div>
-                                    <ArrowUpRight size={16} className="text-[#42A5F5] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                                </div>
-
-                                <div
-                                    onClick={() => navigate('/admin/attendance-monitor?tab=chronic')}
-                                    className="cursor-pointer group p-3.5 px-4 rounded-2xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 hover:border-amber-400 flex items-center justify-between transition-all"
-                                >
-                                    <div>
-                                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Below 75% Alert</p>
-                                        <p className="text-xl font-black text-amber-600 dark:text-amber-400 mt-0.5">{attendancePulse.lowAttendanceCount || 0}</p>
-                                    </div>
-                                    <ArrowUpRight size={16} className="text-amber-500 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                                </div>
-                            </div>
                         </div>
                     </div>
+                </div>
 
-                    {/* 🔥 ACADEMIC PERFORMANCE & CLASS TOPPERS PULSE (REDIRECTS TO DEEP INSIGHTS) 🔥 */}
-                    <div className="bg-white dark:bg-[#131C31] rounded-[2.25rem] p-6 md:p-8 shadow-sm border border-slate-200/70 dark:border-slate-800">
-                        {/* Header */}
-                        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-                            <div className="flex items-center gap-3.5">
-                                <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/15 text-amber-500">
-                                    <Trophy size={22} />
-                                </div>
-                                <div>
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                        <h3 className="text-xl font-black italic uppercase text-slate-800 dark:text-white tracking-tight">
-                                            Academic Performance & Toppers
-                                        </h3>
-                                        <span className="px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] font-black uppercase tracking-wider">
-                                            {academicPulse.overview?.totalPublishedExams || 0} Exams Published
-                                        </span>
-                                    </div>
-                                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
-                                        Session {activeSession} • Overall Merit, Class Health & Top Scholars
-                                    </p>
-                                </div>
+                {/* 🔥 TODAY'S LIVE ATTENDANCE & LEAVES PULSE (WITH SUNDAY / HOLIDAY MODE) 🔥 */}
+                <div className="bg-white dark:bg-[#131C31] rounded-[2.25rem] p-6 md:p-8 shadow-sm border border-slate-200/70 dark:border-slate-800">
+                    {/* Header */}
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                        <div className="flex items-center gap-3.5">
+                            <div className={`p-3 rounded-2xl ${attendancePulse.isHolidayPaused
+                                ? attendancePulse.offDayType === 'PTM'
+                                    ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-500'
+                                    : 'bg-amber-50 dark:bg-amber-500/15 text-amber-500'
+                                : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-500'
+                                }`}>
+                                {attendancePulse.isHolidayPaused
+                                    ? (attendancePulse.offDayType === 'PTM' ? <Users size={22} /> : <Sun size={22} />)
+                                    : <ClipboardCheck size={22} />}
                             </div>
-
-                            <button
-                                onClick={() => navigate('/admin/academic-performance')}
-                                className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-105 text-white text-[11px] font-black uppercase tracking-widest shadow-md shadow-amber-500/20 transition-all active:scale-95"
-                            >
-                                Full Academic Insights <ArrowUpRight size={15} />
-                            </button>
+                            <div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <h3 className="text-xl font-black italic uppercase text-slate-800 dark:text-white tracking-tight">
+                                        Today's Attendance Pulse
+                                    </h3>
+                                    {attendancePulse.isHolidayPaused ? (
+                                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${attendancePulse.offDayType === 'PTM'
+                                            ? 'bg-indigo-100/80 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400'
+                                            : 'bg-amber-100/80 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400'
+                                            }`}>
+                                            {attendancePulse.offDayType === 'PTM' ? <Users size={11} /> : <Sun size={11} />}
+                                            {attendancePulse.offDayType === 'PTM'
+                                                ? 'PTM Day'
+                                                : attendancePulse.isSunday ? 'Sunday Off' : 'Holiday'}
+                                        </span>
+                                    ) : (
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-black uppercase tracking-wider">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Live
+                                        </span>
+                                    )}
+                                </div>
+                                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
+                                    {attendancePulse.isHolidayPaused
+                                        ? `${todayFormatted} • ${attendancePulse.holidayTitle || 'Campus Closed'}`
+                                        : `${todayFormatted} • ${attendancePulse.markedClassesCount} of ${attendancePulse.totalClasses} Classes Marked`}
+                                </p>
+                            </div>
                         </div>
 
-                        {(academicPulse.overview?.totalPublishedExams || 0) === 0 ? (
-                            <div className="py-10 px-6 rounded-3xl border-2 border-dashed border-slate-200 dark:border-slate-800 text-center">
-                                <Trophy size={34} className="mx-auto text-slate-300 dark:text-slate-600 mb-2.5" />
-                                <p className="text-sm font-black text-slate-600 dark:text-slate-300 uppercase tracking-wider">
-                                    No Exam Results Published Yet for {activeSession}
-                                </p>
-                                <p className="text-xs font-semibold text-slate-400 mt-1">
-                                    As soon as class teachers publish report cards, campus toppers & class averages will sync here automatically.
-                                </p>
+                        <button
+                            onClick={() => navigate('/admin/attendance-monitor')}
+                            className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#42A5F5] to-blue-600 hover:brightness-105 text-white text-[11px] font-black uppercase tracking-widest shadow-md shadow-blue-500/20 transition-all active:scale-95"
+                        >
+                            Full Attendance Monitor <ArrowUpRight size={15} />
+                        </button>
+                    </div>
+
+                    {/* Layout: Holiday Banner vs Live Working Day Pulse */}
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                        {attendancePulse.isHolidayPaused ? (
+                            /* 🌴 SUNDAY / HOLIDAY / PTM CALM BANNER (Spans Left + Middle) */
+                            <div className={`lg:col-span-9 relative overflow-hidden p-6 md:p-7 rounded-3xl bg-gradient-to-br border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5 ${
+                                attendancePulse.offDayType === 'PTM'
+                                    ? 'from-indigo-50/90 via-purple-50/60 to-blue-50/60 dark:from-indigo-950/25 dark:via-slate-900 dark:to-[#0B1120] border-indigo-200/70 dark:border-indigo-500/20'
+                                    : 'from-amber-50/90 via-orange-50/60 to-rose-50/60 dark:from-amber-950/25 dark:via-slate-900 dark:to-[#0B1120] border-amber-200/70 dark:border-amber-500/20'
+                            }`}>
+                                <div className={`absolute -right-6 -bottom-6 pointer-events-none ${
+                                    attendancePulse.offDayType === 'PTM' ? 'text-indigo-500/10' : 'text-amber-500/10'
+                                }`}>
+                                    {attendancePulse.offDayType === 'PTM' ? <Users size={140} /> : <Sun size={140} />}
+                                </div>
+
+                                <div className="flex items-center gap-5 relative z-10">
+                                    <div className={`w-16 h-16 rounded-2xl bg-gradient-to-br text-white flex items-center justify-center shadow-lg shrink-0 ${
+                                        attendancePulse.offDayType === 'PTM'
+                                            ? 'from-indigo-500 to-purple-600 shadow-indigo-500/25'
+                                            : 'from-amber-400 to-orange-500 shadow-amber-500/25'
+                                    }`}>
+                                        {attendancePulse.offDayType === 'PTM' ? <Users size={30} /> : <Sun size={32} />}
+                                    </div>
+                                    <div>
+                                        <span className={`inline-block px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-widest mb-1.5 ${
+                                            attendancePulse.offDayType === 'PTM'
+                                                ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                        }`}>
+                                            {attendancePulse.offDayType === 'PTM'
+                                                ? 'PTM Scheduled • Attendance Paused'
+                                                : 'No Attendance Scheduled Today'}
+                                        </span>
+                                        <h4 className="text-xl md:text-2xl font-black text-slate-800 dark:text-white tracking-tight">
+                                            {attendancePulse.holidayTitle || 'Sunday Weekly Off'}
+                                        </h4>
+                                        <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1 max-w-lg">
+                                            {attendancePulse.holidaySubtitle || 'Campus is closed today. Attendance registers will resume automatically on the next working day.'}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <button
+                                    onClick={() => navigate('/admin/attendance-monitor')}
+                                    className="relative z-10 px-4 py-3 rounded-2xl bg-white dark:bg-[#131C31] border border-amber-200 dark:border-amber-500/30 hover:border-[#42A5F5] text-slate-700 dark:text-slate-200 text-[11px] font-black uppercase tracking-wider shadow-sm flex items-center gap-1.5 shrink-0 transition-all active:scale-95"
+                                >
+                                    Check Past Dates <ArrowUpRight size={14} className="text-[#42A5F5]" />
+                                </button>
                             </div>
                         ) : (
-                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-
-                                {/* Left: School Average Ring + Pass Rate & Attention */}
+                            <>
+                                {/* Left: Percentage Ring + Present/Absent/Leave */}
                                 <div
-                                    onClick={() => navigate('/admin/academic-performance?tab=classes')}
-                                    className="lg:col-span-4 cursor-pointer p-5 rounded-3xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 hover:border-[#42A5F5]/60 flex items-center gap-5 transition-all"
+                                    onClick={() => navigate('/admin/attendance-monitor?tab=classes')}
+                                    className="lg:col-span-5 cursor-pointer group p-5 rounded-3xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 hover:border-[#42A5F5]/60 flex items-center gap-5 transition-all"
                                 >
                                     <div className="relative w-24 h-24 shrink-0 flex items-center justify-center">
                                         <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
@@ -1077,280 +943,447 @@ const AdminHome = ({ onSupportClick }) => {
                                                 cx="50" cy="50" r="40" fill="none" stroke="currentColor" strokeWidth="10"
                                                 strokeLinecap="round"
                                                 strokeDasharray={251.3}
-                                                strokeDashoffset={251.3 - (251.3 * Math.min(100, academicPulse.overview?.schoolAverage || 0)) / 100}
-                                                className="text-[#42A5F5] transition-all duration-700"
+                                                strokeDashoffset={251.3 - (251.3 * Math.min(100, attendancePulse.attendancePercentage || 0)) / 100}
+                                                className={`transition-all duration-700 ${(attendancePulse.attendancePercentage || 0) >= 80 ? 'text-emerald-500'
+                                                    : (attendancePulse.attendancePercentage || 0) >= 60 ? 'text-amber-500'
+                                                        : 'text-rose-500'
+                                                    }`}
                                             />
                                         </svg>
-                                        <div className="absolute text-center">
-                                            <span className="text-lg font-black text-slate-800 dark:text-white leading-none block">
-                                                {academicPulse.overview?.schoolAverage || 0}%
-                                            </span>
-                                            <span className="text-[8px] font-black uppercase text-slate-400">Avg</span>
-                                        </div>
+                                        <span className="absolute text-lg font-black text-slate-800 dark:text-white">
+                                            {attendancePulse.attendancePercentage || 0}%
+                                        </span>
                                     </div>
 
-                                    <div className="flex-1 space-y-2.5">
-                                        <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#131C31] border border-emerald-100 dark:border-emerald-500/20 flex items-center justify-between">
-                                            <span className="text-[10px] font-black uppercase text-slate-500">Pass Rate</span>
-                                            <span className="text-sm font-black text-emerald-500">{academicPulse.overview?.passRate || 0}%</span>
+                                    <div className="flex-1 grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                                        <div className="p-2.5 rounded-xl bg-white dark:bg-[#131C31] border border-emerald-100 dark:border-emerald-500/20">
+                                            <p className="text-[9px] font-black uppercase text-emerald-500">Present</p>
+                                            <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">{attendancePulse.presentCount || 0}</p>
                                         </div>
                                         <div
-                                            onClick={(e) => { e.stopPropagation(); navigate('/admin/academic-performance?tab=attention'); }}
-                                            className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#131C31] border border-rose-100 dark:border-rose-500/20 hover:border-rose-400 flex items-center justify-between transition-all"
+                                            onClick={(e) => { e.stopPropagation(); navigate('/admin/attendance-monitor?tab=absentees'); }}
+                                            className="p-2.5 rounded-xl bg-white dark:bg-[#131C31] border border-amber-100 dark:border-amber-500/20 hover:border-amber-400 transition-all"
                                         >
-                                            <span className="text-[10px] font-black uppercase text-slate-500">Below 40%</span>
-                                            <span className="text-sm font-black text-rose-500">{academicPulse.overview?.needsAttentionCount || 0}</span>
+                                            <p className="text-[9px] font-black uppercase text-amber-500">Late</p>
+                                            <p className="text-lg font-black text-amber-600 dark:text-amber-400">{attendancePulse.lateCount || 0}</p>
+                                        </div>
+                                        <div
+                                            onClick={(e) => { e.stopPropagation(); navigate('/admin/attendance-monitor?tab=absentees'); }}
+                                            className="p-2.5 rounded-xl bg-white dark:bg-[#131C31] border border-rose-100 dark:border-rose-500/20 hover:border-rose-400 transition-all"
+                                        >
+                                            <p className="text-[9px] font-black uppercase text-rose-500">Absent</p>
+                                            <p className="text-lg font-black text-rose-500">{attendancePulse.absentCount || 0}</p>
+                                        </div>
+                                        <div
+                                            onClick={(e) => { e.stopPropagation(); navigate('/admin/attendance-monitor?tab=absentees'); }}
+                                            className="p-2.5 rounded-xl bg-white dark:bg-[#131C31] border border-indigo-100 dark:border-indigo-500/20 hover:border-indigo-400 transition-all"
+                                        >
+                                            <p className="text-[9px] font-black uppercase text-indigo-500">Leave</p>
+                                            <p className="text-lg font-black text-indigo-600 dark:text-indigo-400">{attendancePulse.onLeaveCount || 0}</p>
                                         </div>
                                     </div>
                                 </div>
 
-                                {/* Middle: Top 3 Campus Scholars */}
-                                <div className="lg:col-span-5 p-5 rounded-3xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 flex flex-col justify-between">
-                                    <div className="flex items-center justify-between mb-3">
-                                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                                            Campus Top 3 Rankers
-                                        </span>
-                                        <button
-                                            onClick={() => navigate('/admin/academic-performance?tab=toppers')}
-                                            className="text-[10px] font-black uppercase tracking-wider text-[#42A5F5] hover:underline"
-                                        >
-                                            All Class Toppers →
-                                        </button>
-                                    </div>
-
-                                    <div className="space-y-2">
-                                        {(academicPulse.schoolToppers || []).slice(0, 3).map((stu, idx) => (
-                                            <div
-                                                key={`${stu.studentId}-${stu.grade}`}
-                                                onClick={() => navigate('/admin/academic-performance?tab=toppers')}
-                                                className="cursor-pointer p-2.5 px-3 rounded-2xl bg-white dark:bg-[#131C31] border border-slate-100 dark:border-slate-800 hover:border-amber-300 flex items-center justify-between gap-3 transition-all"
-                                            >
-                                                <div className="flex items-center gap-3 min-w-0">
-                                                    <span className={`w-7 h-7 rounded-lg font-black text-[11px] flex items-center justify-center shrink-0 ${
-                                                        idx === 0 ? 'bg-amber-400 text-slate-900'
-                                                            : idx === 1 ? 'bg-slate-200 text-slate-700'
-                                                                : 'bg-orange-200 text-orange-800'
-                                                    }`}>
-                                                        #{idx + 1}
-                                                    </span>
-                                                    <div className="min-w-0">
-                                                        <p className="text-xs font-black text-slate-800 dark:text-white capitalize truncate">
-                                                            {stu.name}
-                                                        </p>
-                                                        <p className="text-[10px] font-bold text-slate-400 uppercase">
-                                                            Class {stu.grade}
-                                                        </p>
-                                                    </div>
-                                                </div>
-                                                <span className="text-sm font-black text-emerald-500 shrink-0">
-                                                    {stu.percentage}%
-                                                </span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-
-                                {/* Right: Top Classes Quick Snapshot */}
+                                {/* Middle: Class Submission Progress + Unmarked Pills */}
                                 <div
-                                    onClick={() => navigate('/admin/academic-performance?tab=classes')}
-                                    className="lg:col-span-3 cursor-pointer p-5 rounded-3xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 hover:border-[#42A5F5]/60 flex flex-col justify-between transition-all"
+                                    onClick={() => navigate('/admin/attendance-monitor?tab=classes')}
+                                    className="lg:col-span-4 cursor-pointer p-5 rounded-3xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 hover:border-[#42A5F5]/60 space-y-3 transition-all"
                                 >
-                                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-3 block">
-                                        Class Averages
-                                    </span>
-
-                                    <div className="space-y-3">
-                                        {(academicPulse.classAnalytics || [])
-                                            .filter(c => c.evaluatedStudents > 0)
-                                            .slice(0, 4)
-                                            .map(cls => (
-                                                <div key={cls.grade} className="space-y-1">
-                                                    <div className="flex justify-between text-[11px] font-black uppercase">
-                                                        <span className="text-slate-700 dark:text-slate-200">Class {cls.grade}</span>
-                                                        <span className="text-[#42A5F5]">{cls.classAverage}%</span>
-                                                    </div>
-                                                    <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                                                        <div
-                                                            style={{ width: `${cls.classAverage}%` }}
-                                                            className="h-full bg-gradient-to-r from-[#42A5F5] to-blue-600 rounded-full"
-                                                        />
-                                                    </div>
-                                                </div>
-                                            ))}
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-                    </div>
-
-                    {/* 🔥 UPCOMING ACADEMIC SCHEDULE (HOLIDAYS, EXAMS, PTMs & EVENTS) 🔥 */}
-                    <div className="bg-white dark:bg-[#131C31] rounded-[2.25rem] p-6 md:p-8 shadow-sm border border-slate-200/70 dark:border-slate-800">
-                        {/* Header & Filter Pills */}
-                        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6">
-                            <div className="flex items-center gap-3.5">
-                                <div className="p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-500">
-                                    <Calendar size={22} />
-                                </div>
-                                <div>
-                                    <div className="flex items-center gap-2">
-                                        <h3 className="text-xl font-black italic uppercase text-slate-800 dark:text-white tracking-tight">
-                                            Upcoming Schedule
-                                        </h3>
-                                        <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/15 text-indigo-500 text-[10px] font-black uppercase tracking-wider">
-                                            {upcomingEvents.length} Upcoming
+                                    <div className="flex items-center justify-between text-xs font-black uppercase tracking-wider">
+                                        <span className="text-slate-500 dark:text-slate-400">Register Submission</span>
+                                        <span className="text-[#42A5F5]">
+                                            {attendancePulse.markedClassesCount || 0} / {attendancePulse.totalClasses || 0}
                                         </span>
                                     </div>
-                                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
-                                        Holidays, Exams, PTMs & Campus Events • {activeSession}
-                                    </p>
+
+                                    <div className="w-full h-2.5 bg-slate-200/80 dark:bg-slate-800 rounded-full overflow-hidden">
+                                        <div
+                                            style={{
+                                                width: `${attendancePulse.totalClasses > 0 ? Math.round((attendancePulse.markedClassesCount / attendancePulse.totalClasses) * 100) : 0}%`
+                                            }}
+                                            className="h-full bg-gradient-to-r from-[#42A5F5] to-emerald-500 rounded-full transition-all duration-700"
+                                        />
+                                    </div>
+
+                                    {(attendancePulse.unmarkedClasses || []).length > 0 ? (
+                                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                            <span className="text-[10px] font-black uppercase tracking-wider text-rose-500 mr-1">Pending:</span>
+                                            {attendancePulse.unmarkedClasses.slice(0, 4).map(cls => (
+                                                <span key={cls} className="px-2 py-0.5 rounded-md bg-rose-100/80 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-[10px] font-black uppercase">
+                                                    {cls}
+                                                </span>
+                                            ))}
+                                            {attendancePulse.unmarkedClasses.length > 4 && (
+                                                <span className="text-[10px] font-black text-slate-400">
+                                                    +{attendancePulse.unmarkedClasses.length - 4} more
+                                                </span>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <p className="text-xs font-black text-emerald-500 uppercase tracking-wider pt-1 flex items-center gap-1.5">
+                                            <CheckCircle size={14} /> All Classes Submitted Today
+                                        </p>
+                                    )}
                                 </div>
+                            </>
+                        )}
+
+                        {/* Right: Quick Action Redirect Tiles (Always Active — Even on Sunday!) */}
+                        <div className="lg:col-span-3 grid grid-cols-2 lg:grid-cols-1 gap-3">
+                            <div
+                                onClick={() => navigate('/admin/attendance-monitor?tab=leaves')}
+                                className="cursor-pointer group p-3.5 px-4 rounded-2xl bg-blue-50/70 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 hover:border-[#42A5F5] flex items-center justify-between transition-all"
+                            >
+                                <div>
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Pending Leaves</p>
+                                    <p className="text-xl font-black text-[#42A5F5] mt-0.5">{attendancePulse.pendingLeavesCount || 0}</p>
+                                </div>
+                                <ArrowUpRight size={16} className="text-[#42A5F5] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-between lg:justify-end">
-                                {/* Category Filter Pills */}
-                                <div className="flex flex-wrap gap-1.5 bg-slate-100/80 dark:bg-[#0B1120] p-1.5 rounded-2xl border border-slate-200/60 dark:border-slate-800">
-                                    {['ALL', 'Holiday', 'Exam', 'PTM', 'Event'].map((type) => (
-                                        <button
-                                            key={type}
-                                            onClick={() => setEventFilter(type)}
-                                            className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${eventFilter === type
-                                                ? 'bg-[#42A5F5] text-white shadow-sm'
-                                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
-                                                }`}
-                                        >
-                                            {type === 'ALL' ? 'All' : type}
-                                        </button>
-                                    ))}
+                            <div
+                                onClick={() => navigate('/admin/attendance-monitor?tab=chronic')}
+                                className="cursor-pointer group p-3.5 px-4 rounded-2xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 hover:border-amber-400 flex items-center justify-between transition-all"
+                            >
+                                <div>
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Below 75% Alert</p>
+                                    <p className="text-xl font-black text-amber-600 dark:text-amber-400 mt-0.5">{attendancePulse.lowAttendanceCount || 0}</p>
                                 </div>
+                                <ArrowUpRight size={16} className="text-amber-500 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
 
-                                <button
-                                    onClick={() => navigate('/admin/academic-calendar')}
-                                    className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-[#42A5F5] text-slate-700 dark:text-slate-200 hover:text-white text-[11px] font-black uppercase tracking-wider transition-all active:scale-95"
-                                >
-                                    Manage Calendar <ArrowUpRight size={14} />
-                                </button>
+                {/* 🔥 ACADEMIC PERFORMANCE & CLASS TOPPERS PULSE (REDIRECTS TO DEEP INSIGHTS) 🔥 */}
+                <div className="bg-white dark:bg-[#131C31] rounded-[2.25rem] p-6 md:p-8 shadow-sm border border-slate-200/70 dark:border-slate-800">
+                    {/* Header */}
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                        <div className="flex items-center gap-3.5">
+                            <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/15 text-amber-500">
+                                <Trophy size={22} />
+                            </div>
+                            <div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <h3 className="text-xl font-black italic uppercase text-slate-800 dark:text-white tracking-tight">
+                                        Academic Performance & Toppers
+                                    </h3>
+                                    <span className="px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] font-black uppercase tracking-wider">
+                                        {academicPulse.overview?.totalPublishedExams || 0} Exams Published
+                                    </span>
+                                </div>
+                                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
+                                    Session {activeSession} • Overall Merit, Class Health & Top Scholars
+                                </p>
                             </div>
                         </div>
 
-                        {/* Upcoming Events Grid */}
-                        {(() => {
-                            const filtered = eventFilter === 'ALL'
-                                ? upcomingEvents
-                                : upcomingEvents.filter(ev => ev.eventType === eventFilter);
-
-                            const typeStyles = {
-                                Holiday: {
-                                    dateBox: 'bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-100 dark:border-rose-500/20',
-                                    badge: 'bg-rose-100/80 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400'
-                                },
-                                Exam: {
-                                    dateBox: 'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-100 dark:border-amber-500/20',
-                                    badge: 'bg-amber-100/80 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400'
-                                },
-                                PTM: {
-                                    dateBox: 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-100 dark:border-indigo-500/20',
-                                    badge: 'bg-indigo-100/80 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400'
-                                },
-                                Event: {
-                                    dateBox: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-100 dark:border-emerald-500/20',
-                                    badge: 'bg-emerald-100/80 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-                                }
-                            };
-
-                            if (filtered.length === 0) {
-                                return (
-                                    <div className="py-12 px-6 rounded-3xl border-2 border-dashed border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center text-center">
-                                        <Calendar size={34} className="text-slate-300 dark:text-slate-600 mb-3" />
-                                        <p className="text-sm font-black text-slate-600 dark:text-slate-300 uppercase tracking-wider">
-                                            No Upcoming {eventFilter === 'ALL' ? 'Events' : `${eventFilter}s`} Scheduled
-                                        </p>
-                                        <p className="text-xs font-semibold text-slate-400 mt-1">
-                                            Add single events or import the full session schedule via CSV.
-                                        </p>
-                                        <button
-                                            onClick={() => navigate('/admin/academic-calendar')}
-                                            className="mt-4 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#42A5F5] hover:bg-blue-600 text-white text-[11px] font-black uppercase tracking-widest shadow-md shadow-blue-500/20 transition-all active:scale-95"
-                                        >
-                                            <Plus size={14} /> Open Calendar Hub
-                                        </button>
-                                    </div>
-                                );
-                            }
-
-                            return (
-                                <>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                                        {filtered.slice(0, 6).map((ev) => {
-                                            const style = typeStyles[ev.eventType] || typeStyles.Event;
-                                            const dayNum = String(ev.parsedDate.getDate()).padStart(2, '0');
-                                            const monthShort = ev.parsedDate.toLocaleDateString('en-IN', { month: 'short' });
-                                            const weekdayShort = ev.parsedDate.toLocaleDateString('en-IN', { weekday: 'short' });
-
-                                            const countdownLabel =
-                                                ev.daysLeft === 0 ? 'Today' :
-                                                ev.daysLeft === 1 ? 'Tomorrow' :
-                                                `In ${ev.daysLeft} Days`;
-
-                                            return (
-                                                <motion.div
-                                                    key={ev._id}
-                                                    whileHover={{ y: -3 }}
-                                                    onClick={() => setSelectedEvent(ev)}
-                                                    className="cursor-pointer group p-4 rounded-2xl bg-slate-50/70 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 hover:border-[#42A5F5]/60 hover:bg-white dark:hover:bg-[#1E293B]/60 hover:shadow-md flex items-start gap-4 transition-all"
-                                                >
-                                                    {/* Date Tile */}
-                                                    <div className={`w-16 py-2.5 rounded-2xl border flex flex-col items-center justify-center shrink-0 ${style.dateBox}`}>
-                                                        <span className="text-[10px] font-black uppercase tracking-widest leading-none">
-                                                            {monthShort}
-                                                        </span>
-                                                        <span className="text-2xl font-black leading-tight mt-0.5">
-                                                            {dayNum}
-                                                        </span>
-                                                        <span className="text-[9px] font-bold uppercase opacity-75">
-                                                            {weekdayShort}
-                                                        </span>
-                                                    </div>
-
-                                                    {/* Event Info */}
-                                                    <div className="min-w-0 flex-1">
-                                                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                                                            <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider ${style.badge}`}>
-                                                                {ev.eventType}
-                                                            </span>
-                                                            <span className={`inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider ${ev.daysLeft <= 2 ? 'text-rose-500' : 'text-slate-400'}`}>
-                                                                <Clock size={10} /> {countdownLabel}
-                                                            </span>
-                                                        </div>
-
-                                                        <h4 className="text-sm font-black text-slate-800 dark:text-white capitalize truncate group-hover:text-[#42A5F5] transition-colors">
-                                                            {ev.title}
-                                                        </h4>
-
-                                                        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1 line-clamp-2 leading-relaxed">
-                                                            {ev.description || `Scheduled on ${ev.date}`}
-                                                        </p>
-                                                    </div>
-                                                </motion.div>
-                                            );
-                                        })}
-                                    </div>
-
-                                    {filtered.length > 6 && (
-                                        <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800/80 flex justify-center">
-                                            <button
-                                                onClick={() => navigate('/admin/academic-calendar')}
-                                                className="text-xs font-black uppercase tracking-widest text-[#42A5F5] hover:text-blue-600 flex items-center gap-1.5 transition-colors"
-                                            >
-                                                View All {filtered.length} Upcoming Events <ArrowUpRight size={14} />
-                                            </button>
-                                        </div>
-                                    )}
-                                </>
-                            );
-                        })()}
+                        <button
+                            onClick={() => navigate('/admin/academic-performance')}
+                            className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-105 text-white text-[11px] font-black uppercase tracking-widest shadow-md shadow-amber-500/20 transition-all active:scale-95"
+                        >
+                            Full Academic Insights <ArrowUpRight size={15} />
+                        </button>
                     </div>
 
+                    {(academicPulse.overview?.totalPublishedExams || 0) === 0 ? (
+                        <div className="py-10 px-6 rounded-3xl border-2 border-dashed border-slate-200 dark:border-slate-800 text-center">
+                            <Trophy size={34} className="mx-auto text-slate-300 dark:text-slate-600 mb-2.5" />
+                            <p className="text-sm font-black text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                                No Exam Results Published Yet for {activeSession}
+                            </p>
+                            <p className="text-xs font-semibold text-slate-400 mt-1">
+                                As soon as class teachers publish report cards, campus toppers & class averages will sync here automatically.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+
+                            {/* Left: School Average Ring + Pass Rate & Attention */}
+                            <div
+                                onClick={() => navigate('/admin/academic-performance?tab=classes')}
+                                className="lg:col-span-4 cursor-pointer p-5 rounded-3xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 hover:border-[#42A5F5]/60 flex items-center gap-5 transition-all"
+                            >
+                                <div className="relative w-24 h-24 shrink-0 flex items-center justify-center">
+                                    <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
+                                        <circle cx="50" cy="50" r="40" fill="none" stroke="currentColor" strokeWidth="10" className="text-slate-200 dark:text-slate-800" />
+                                        <circle
+                                            cx="50" cy="50" r="40" fill="none" stroke="currentColor" strokeWidth="10"
+                                            strokeLinecap="round"
+                                            strokeDasharray={251.3}
+                                            strokeDashoffset={251.3 - (251.3 * Math.min(100, academicPulse.overview?.schoolAverage || 0)) / 100}
+                                            className="text-[#42A5F5] transition-all duration-700"
+                                        />
+                                    </svg>
+                                    <div className="absolute text-center">
+                                        <span className="text-lg font-black text-slate-800 dark:text-white leading-none block">
+                                            {academicPulse.overview?.schoolAverage || 0}%
+                                        </span>
+                                        <span className="text-[8px] font-black uppercase text-slate-400">Avg</span>
+                                    </div>
+                                </div>
+
+                                <div className="flex-1 space-y-2.5">
+                                    <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#131C31] border border-emerald-100 dark:border-emerald-500/20 flex items-center justify-between">
+                                        <span className="text-[10px] font-black uppercase text-slate-500">Pass Rate</span>
+                                        <span className="text-sm font-black text-emerald-500">{academicPulse.overview?.passRate || 0}%</span>
+                                    </div>
+                                    <div
+                                        onClick={(e) => { e.stopPropagation(); navigate('/admin/academic-performance?tab=attention'); }}
+                                        className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#131C31] border border-rose-100 dark:border-rose-500/20 hover:border-rose-400 flex items-center justify-between transition-all"
+                                    >
+                                        <span className="text-[10px] font-black uppercase text-slate-500">Below 40%</span>
+                                        <span className="text-sm font-black text-rose-500">{academicPulse.overview?.needsAttentionCount || 0}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Middle: Top 3 Campus Scholars */}
+                            <div className="lg:col-span-5 p-5 rounded-3xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 flex flex-col justify-between">
+                                <div className="flex items-center justify-between mb-3">
+                                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                        Campus Top 3 Rankers
+                                    </span>
+                                    <button
+                                        onClick={() => navigate('/admin/academic-performance?tab=toppers')}
+                                        className="text-[10px] font-black uppercase tracking-wider text-[#42A5F5] hover:underline"
+                                    >
+                                        All Class Toppers →
+                                    </button>
+                                </div>
+
+                                <div className="space-y-2">
+                                    {(academicPulse.schoolToppers || []).slice(0, 3).map((stu, idx) => (
+                                        <div
+                                            key={`${stu.studentId}-${stu.grade}`}
+                                            onClick={() => navigate('/admin/academic-performance?tab=toppers')}
+                                            className="cursor-pointer p-2.5 px-3 rounded-2xl bg-white dark:bg-[#131C31] border border-slate-100 dark:border-slate-800 hover:border-amber-300 flex items-center justify-between gap-3 transition-all"
+                                        >
+                                            <div className="flex items-center gap-3 min-w-0">
+                                                <span className={`w-7 h-7 rounded-lg font-black text-[11px] flex items-center justify-center shrink-0 ${idx === 0 ? 'bg-amber-400 text-slate-900'
+                                                    : idx === 1 ? 'bg-slate-200 text-slate-700'
+                                                        : 'bg-orange-200 text-orange-800'
+                                                    }`}>
+                                                    #{idx + 1}
+                                                </span>
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-black text-slate-800 dark:text-white capitalize truncate">
+                                                        {stu.name}
+                                                    </p>
+                                                    <p className="text-[10px] font-bold text-slate-400 uppercase">
+                                                        Class {stu.grade}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <span className="text-sm font-black text-emerald-500 shrink-0">
+                                                {stu.percentage}%
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Right: Top Classes Quick Snapshot */}
+                            <div
+                                onClick={() => navigate('/admin/academic-performance?tab=classes')}
+                                className="lg:col-span-3 cursor-pointer p-5 rounded-3xl bg-slate-50/80 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 hover:border-[#42A5F5]/60 flex flex-col justify-between transition-all"
+                            >
+                                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-3 block">
+                                    Class Averages
+                                </span>
+
+                                <div className="space-y-3">
+                                    {(academicPulse.classAnalytics || [])
+                                        .filter(c => c.evaluatedStudents > 0)
+                                        .slice(0, 4)
+                                        .map(cls => (
+                                            <div key={cls.grade} className="space-y-1">
+                                                <div className="flex justify-between text-[11px] font-black uppercase">
+                                                    <span className="text-slate-700 dark:text-slate-200">Class {cls.grade}</span>
+                                                    <span className="text-[#42A5F5]">{cls.classAverage}%</span>
+                                                </div>
+                                                <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                                                    <div
+                                                        style={{ width: `${cls.classAverage}%` }}
+                                                        className="h-full bg-gradient-to-r from-[#42A5F5] to-blue-600 rounded-full"
+                                                    />
+                                                </div>
+                                            </div>
+                                        ))}
+                                </div>
+                            </div>
+                        </div>
+                    )}
                 </div>
+
+                {/* 🔥 UPCOMING ACADEMIC SCHEDULE (HOLIDAYS, EXAMS, PTMs & EVENTS) 🔥 */}
+                <div className="bg-white dark:bg-[#131C31] rounded-[2.25rem] p-6 md:p-8 shadow-sm border border-slate-200/70 dark:border-slate-800">
+                    {/* Header & Filter Pills */}
+                    <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6">
+                        <div className="flex items-center gap-3.5">
+                            <div className="p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-500">
+                                <Calendar size={22} />
+                            </div>
+                            <div>
+                                <div className="flex items-center gap-2">
+                                    <h3 className="text-xl font-black italic uppercase text-slate-800 dark:text-white tracking-tight">
+                                        Upcoming Schedule
+                                    </h3>
+                                    <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/15 text-indigo-500 text-[10px] font-black uppercase tracking-wider">
+                                        {upcomingEvents.length} Upcoming
+                                    </span>
+                                </div>
+                                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
+                                    Holidays, Exams, PTMs & Campus Events • {activeSession}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-between lg:justify-end">
+                            {/* Category Filter Pills */}
+                            <div className="flex flex-wrap gap-1.5 bg-slate-100/80 dark:bg-[#0B1120] p-1.5 rounded-2xl border border-slate-200/60 dark:border-slate-800">
+                                {['ALL', 'Holiday', 'Exam', 'PTM', 'Event'].map((type) => (
+                                    <button
+                                        key={type}
+                                        onClick={() => setEventFilter(type)}
+                                        className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${eventFilter === type
+                                            ? 'bg-[#42A5F5] text-white shadow-sm'
+                                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+                                            }`}
+                                    >
+                                        {type === 'ALL' ? 'All' : type}
+                                    </button>
+                                ))}
+                            </div>
+
+                            <button
+                                onClick={() => navigate('/admin/academic-calendar')}
+                                className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-[#42A5F5] text-slate-700 dark:text-slate-200 hover:text-white text-[11px] font-black uppercase tracking-wider transition-all active:scale-95"
+                            >
+                                Manage Calendar <ArrowUpRight size={14} />
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Upcoming Events Grid */}
+                    {(() => {
+                        const filtered = eventFilter === 'ALL'
+                            ? upcomingEvents
+                            : upcomingEvents.filter(ev => ev.eventType === eventFilter);
+
+                        const typeStyles = {
+                            Holiday: {
+                                dateBox: 'bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-100 dark:border-rose-500/20',
+                                badge: 'bg-rose-100/80 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400'
+                            },
+                            Exam: {
+                                dateBox: 'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-100 dark:border-amber-500/20',
+                                badge: 'bg-amber-100/80 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400'
+                            },
+                            PTM: {
+                                dateBox: 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-100 dark:border-indigo-500/20',
+                                badge: 'bg-indigo-100/80 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400'
+                            },
+                            Event: {
+                                dateBox: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-100 dark:border-emerald-500/20',
+                                badge: 'bg-emerald-100/80 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                            }
+                        };
+
+                        if (filtered.length === 0) {
+                            return (
+                                <div className="py-12 px-6 rounded-3xl border-2 border-dashed border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center text-center">
+                                    <Calendar size={34} className="text-slate-300 dark:text-slate-600 mb-3" />
+                                    <p className="text-sm font-black text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                                        No Upcoming {eventFilter === 'ALL' ? 'Events' : `${eventFilter}s`} Scheduled
+                                    </p>
+                                    <p className="text-xs font-semibold text-slate-400 mt-1">
+                                        Add single events or import the full session schedule via CSV.
+                                    </p>
+                                    <button
+                                        onClick={() => navigate('/admin/academic-calendar')}
+                                        className="mt-4 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#42A5F5] hover:bg-blue-600 text-white text-[11px] font-black uppercase tracking-widest shadow-md shadow-blue-500/20 transition-all active:scale-95"
+                                    >
+                                        <Plus size={14} /> Open Calendar Hub
+                                    </button>
+                                </div>
+                            );
+                        }
+
+                        return (
+                            <>
+                                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                                    {filtered.slice(0, 6).map((ev) => {
+                                        const style = typeStyles[ev.eventType] || typeStyles.Event;
+                                        const dayNum = String(ev.parsedDate.getDate()).padStart(2, '0');
+                                        const monthShort = ev.parsedDate.toLocaleDateString('en-IN', { month: 'short' });
+                                        const weekdayShort = ev.parsedDate.toLocaleDateString('en-IN', { weekday: 'short' });
+
+                                        const countdownLabel =
+                                            ev.daysLeft === 0 ? 'Today' :
+                                                ev.daysLeft === 1 ? 'Tomorrow' :
+                                                    `In ${ev.daysLeft} Days`;
+
+                                        return (
+                                            <motion.div
+                                                key={ev._id}
+                                                whileHover={{ y: -3 }}
+                                                onClick={() => setSelectedEvent(ev)}
+                                                className="cursor-pointer group p-4 rounded-2xl bg-slate-50/70 dark:bg-[#0B1120]/70 border border-slate-200/70 dark:border-slate-800 hover:border-[#42A5F5]/60 hover:bg-white dark:hover:bg-[#1E293B]/60 hover:shadow-md flex items-start gap-4 transition-all"
+                                            >
+                                                {/* Date Tile */}
+                                                <div className={`w-16 py-2.5 rounded-2xl border flex flex-col items-center justify-center shrink-0 ${style.dateBox}`}>
+                                                    <span className="text-[10px] font-black uppercase tracking-widest leading-none">
+                                                        {monthShort}
+                                                    </span>
+                                                    <span className="text-2xl font-black leading-tight mt-0.5">
+                                                        {dayNum}
+                                                    </span>
+                                                    <span className="text-[9px] font-bold uppercase opacity-75">
+                                                        {weekdayShort}
+                                                    </span>
+                                                </div>
+
+                                                {/* Event Info */}
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                                                        <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider ${style.badge}`}>
+                                                            {ev.eventType}
+                                                        </span>
+                                                        <span className={`inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider ${ev.daysLeft <= 2 ? 'text-rose-500' : 'text-slate-400'}`}>
+                                                            <Clock size={10} /> {countdownLabel}
+                                                        </span>
+                                                    </div>
+
+                                                    <h4 className="text-sm font-black text-slate-800 dark:text-white capitalize truncate group-hover:text-[#42A5F5] transition-colors">
+                                                        {ev.title}
+                                                    </h4>
+
+                                                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1 line-clamp-2 leading-relaxed">
+                                                        {ev.description || `Scheduled on ${ev.date}`}
+                                                    </p>
+                                                </div>
+                                            </motion.div>
+                                        );
+                                    })}
+                                </div>
+
+                                {filtered.length > 6 && (
+                                    <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800/80 flex justify-center">
+                                        <button
+                                            onClick={() => navigate('/admin/academic-calendar')}
+                                            className="text-xs font-black uppercase tracking-widest text-[#42A5F5] hover:text-blue-600 flex items-center gap-1.5 transition-colors"
+                                        >
+                                            View All {filtered.length} Upcoming Events <ArrowUpRight size={14} />
+                                        </button>
+                                    </div>
+                                )}
+                            </>
+                        );
+                    })()}
+                </div>
+
+            </div>
 
             {/* 🔥 FULL-SCREEN DEFAULTER SPOTLIGHT MODAL (ONE BY ONE VIEWER) 🔥 */}
             <AnimatePresence>
@@ -1418,8 +1451,8 @@ const AdminHome = ({ onSupportClick }) => {
                                     const transportDue = std.transportPending || 0;
                                     const statusTag =
                                         std.pendingMonths === 0 ? 'One-Time Fee Due' :
-                                        std.pendingMonths === 1 ? '1 Month Pending' :
-                                        `${std.pendingMonths} Months Pending`;
+                                            std.pendingMonths === 1 ? '1 Month Pending' :
+                                                `${std.pendingMonths} Months Pending`;
 
                                     return (
                                         <AnimatePresence mode="wait">
@@ -1595,8 +1628,8 @@ const AdminHome = ({ onSupportClick }) => {
 
                     const countdownText =
                         selectedEvent.daysLeft === 0 ? 'Happening Today!' :
-                        selectedEvent.daysLeft === 1 ? 'Starts Tomorrow' :
-                        `In ${selectedEvent.daysLeft} Days`;
+                            selectedEvent.daysLeft === 1 ? 'Starts Tomorrow' :
+                                `In ${selectedEvent.daysLeft} Days`;
 
                     // Multi-day duration string ko clean alag nikalo agar description mein ho
                     const rawDesc = selectedEvent.description || '';
@@ -1855,11 +1888,10 @@ const AdminHome = ({ onSupportClick }) => {
                                             <button
                                                 key={role}
                                                 onClick={() => { setStaffRoleFilter(role); setCurrentStaffIdx(0); }}
-                                                className={`px-3.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
-                                                    staffRoleFilter === role
-                                                        ? 'bg-[#42A5F5] text-white shadow-sm'
-                                                        : 'bg-white dark:bg-[#131C31] text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:border-[#42A5F5]'
-                                                }`}
+                                                className={`px-3.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${staffRoleFilter === role
+                                                    ? 'bg-[#42A5F5] text-white shadow-sm'
+                                                    : 'bg-white dark:bg-[#131C31] text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:border-[#42A5F5]'
+                                                    }`}
                                             >
                                                 {role === 'ALL' ? `All (${staffList.length})` : (roleMeta[role]?.label || role)}
                                             </button>

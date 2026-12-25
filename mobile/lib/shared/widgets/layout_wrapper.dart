@@ -3,9 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart'; // 🔥 NAYA IMPORT FOR
 import 'package:go_router/go_router.dart';
 import 'navbar.dart';
 import 'bottom_nav.dart';
-import 'sidebar.dart';
-import 'dart:ui';
+import 'global_sidebar_wrapper.dart';
 import '../../../core/theme/theme_provider.dart'; // 🔥 APNA GLOBAL THEME PROVIDER
+
+import '../../features/student/screens/student_home.dart';
 
 // 🔥 ConsumerStatefulWidget so it listens to theme changes
 class LayoutWrapper extends ConsumerStatefulWidget {
@@ -23,7 +24,6 @@ class LayoutWrapper extends ConsumerStatefulWidget {
 
 class _LayoutWrapperState extends ConsumerState<LayoutWrapper> {
   String searchQuery = "";
-  bool isSidebarOpen = false;
 
   @override
   void initState() {
@@ -54,27 +54,39 @@ class _LayoutWrapperState extends ConsumerState<LayoutWrapper> {
       // Ab scroll karne par Navbar upar gayab hoga, aur top se neeche nahi khichega!
       body: Stack(
         children: [
-          CustomScrollView(
-            physics: const ClampingScrollPhysics(),
-            slivers: [
-              SliverToBoxAdapter(
-                child: Navbar(
-                  searchQuery: searchQuery,
-                  onSearchChanged: (val) => setState(() => searchQuery = val),
-                  onSupportClick: () {},
-                  onMenuClick: () {
-                    setState(() {
-                      isSidebarOpen = true;
-                    });
-                  },
+          RefreshIndicator(
+            color: const Color(0xFF42A5F5),
+            backgroundColor:
+                isDarkMode ? const Color(0xFF1E293B) : Colors.white,
+            edgeOffset: MediaQuery.of(context).padding.top,
+            notificationPredicate: (notification) =>
+                studentHomeRefreshHandler != null &&
+                defaultScrollNotificationPredicate(notification),
+            onRefresh: () async {
+              if (studentHomeRefreshHandler != null) {
+                await studentHomeRefreshHandler!();
+              }
+            },
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: ClampingScrollPhysics(),
+              ),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Navbar(
+                    searchQuery: searchQuery,
+                    onSearchChanged: (val) => setState(() => searchQuery = val),
+                    onSupportClick: () {},
+                    onMenuClick: () => GlobalSidebarController.open(),
+                  ),
                 ),
-              ),
-              SliverToBoxAdapter(
-                child: widget.childBuilder != null
-                    ? widget.childBuilder!(searchQuery)
-                    : widget.child!,
-              ),
-            ],
+                SliverToBoxAdapter(
+                  child: widget.childBuilder != null
+                      ? widget.childBuilder!(searchQuery)
+                      : widget.child!,
+                ),
+              ],
+            ),
           ),
 
           if ((widget.role == 'student' || widget.role == 'teacher') && isMobile)
@@ -82,45 +94,21 @@ class _LayoutWrapperState extends ConsumerState<LayoutWrapper> {
               left: 0,
               right: 0,
               bottom: 0,
-              child: IgnorePointer(
-                ignoring: isSidebarOpen,
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 300),
-                  opacity: isSidebarOpen ? 0.3 : 1,
-                  child: const BottomNav(),
-                ),
-              ),
-            ),
-
-          // Blur Overlay
-          if (isSidebarOpen)
-            Positioned.fill(
-              child: GestureDetector(
-                onTap: () {
-                  setState(() {
-                    isSidebarOpen = false;
-                  });
+              child: ValueListenableBuilder<bool>(
+                valueListenable: GlobalSidebarController.isOpenNotifier,
+                builder: (context, isOpen, child) {
+                  return IgnorePointer(
+                    ignoring: isOpen,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 300),
+                      opacity: isOpen ? 0.3 : 1,
+                      child: child,
+                    ),
+                  );
                 },
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 400),
-                    // Dark mode ke liye overlay color adjust kar sakte hain, abhi standard hai
-                    color: Colors.black.withValues(alpha: isDarkMode ? 0.3 : 0.15), 
-                  ),
-                ),
+                child: const BottomNav(),
               ),
             ),
-
-          // Premium Smooth Sidebar
-          AnimatedPositioned(
-            duration: const Duration(milliseconds: 650),
-            curve: Curves.easeOutExpo,
-            left: isSidebarOpen ? 0 : -MediaQuery.of(context).size.width * 0.72,
-            top: 0,
-            bottom: 0,
-            child: const Sidebar(),
-          ),
         ],
       ),
     );

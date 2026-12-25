@@ -316,7 +316,7 @@ class _BottomNavState extends ConsumerState<BottomNav> {
     bool isFeed = currentRoute.contains('/notice-feed');
 
     final role = user?['role'] ?? 'student';
-    
+
     // 🔥 BOTTOM NAV BIRTHDAY CHECK 🔥
     final today = DateTime.now();
     bool isBirthday = false;
@@ -327,126 +327,182 @@ class _BottomNavState extends ConsumerState<BottomNav> {
       } catch (e) {}
     }
 
-    // 🔥 GLOBAL THEME SE DARK MODE CHECK KAR RAHE HAIN 🔥
     final themeMode = ref.watch(themeProvider);
     final bool isDarkMode = themeMode == ThemeMode.dark;
 
     final Color navBg = isDarkMode ? const Color(0xFF0F172A) : Colors.white;
-    final Color borderTop = isDarkMode ? const Color(0xFF1E293B) : Colors.grey.shade100;
-    final Color shadowColor = isDarkMode ? Colors.black.withOpacity(0.5) : Colors.black.withOpacity(0.06);
+    final Color borderTop =
+        isDarkMode ? const Color(0xFF1E293B) : Colors.grey.shade200;
+    final Color shadowColor = isDarkMode
+        ? Colors.black.withValues(alpha: 0.45)
+        : Colors.black.withValues(alpha: 0.06);
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 400),
-      height: 90, // Perfect compact height
-      decoration: BoxDecoration(
-        color: navBg, // 🔥 Dynamic
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(40)),
-        boxShadow: [
-          BoxShadow(
-              color: shadowColor, // 🔥 Dynamic
-              blurRadius: 40,
-              offset: const Offset(0, -10)) 
-        ],
-        border: Border(top: BorderSide(color: borderTop)), // 🔥 Dynamic
-      ),
-      
-      padding: const EdgeInsets.only(left: 40, right: 40, bottom: 10, top: 5),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final double safeBottom = MediaQuery.of(context).padding.bottom;
+    const double barContentHeight = 58;
+    const double floatOverhang = 18;
+    final double barHeight = barContentHeight + safeBottom;
+
+    return SizedBox(
+      height: barHeight + floatOverhang,
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        clipBehavior: Clip.none,
         children: [
-          // --- HOME NAV ITEM ---
-         _buildNavItem(Icons.home_filled, "HOME", isHome, isDarkMode, isBirthday, () => context.go('/')),
-
-          // --- CENTER FLOATING BUTTON ---
-          Transform.translate(
-            offset: const Offset(0, -30),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                GestureDetector(
-                  onTap: () => _showSchoolModal(context, isDarkMode), // 🔥 Pass theme state
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      // Glow
-                      Container(
-                        width: 50, height: 50,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                                color: (isBirthday ? const Color(0xFFE11D48) : const Color(0xFF42A5F5)).withOpacity(0.4),
-                                blurRadius: 15,
-                                spreadRadius: 5)
-                          ],
-                        ),
-                      ),
-                      // Button
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          gradient: isBirthday 
-                              ? const LinearGradient(colors: [Color(0xFFF43F5E), Color(0xFFFB923C)])
-                              : null,
-                          color: isBirthday ? null : const Color(0xFF42A5F5),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: navBg, width: 3),
-                          boxShadow: [
-                            BoxShadow(
-                                color: (isBirthday ? const Color(0xFFE11D48) : const Color(0xFF42A5F5)).withOpacity(0.4),
-                                blurRadius: 15,
-                                offset: const Offset(0, 10))
-                          ],
-                        ),
-                        child: const Icon(Icons.school, color: Colors.white, size: 24),
-                      ),
-                    ],
-                  ),
+          // --- SLEEK COMPACT BAR ---
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 400),
+            height: barHeight,
+            padding: EdgeInsets.only(
+              left: 24,
+              right: 24,
+              bottom: safeBottom,
+            ),
+            decoration: BoxDecoration(
+              color: navBg,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(28)),
+              boxShadow: [
+                BoxShadow(
+                  color: shadowColor,
+                  blurRadius: 24,
+                  offset: const Offset(0, -6),
                 ),
-                const SizedBox(height: 11),
-                Text(
-                  "DETAILS",
-                  style: TextStyle(
-                    fontSize: 7,
-                    fontWeight: FontWeight.w900,
-                    color: isDarkMode ? const Color(0xFF64748B) : Colors.grey, // 🔥 Dynamic
-                    letterSpacing: 1.5,
-                    fontStyle: FontStyle.italic,
-                  ),
+              ],
+              border: Border(top: BorderSide(color: borderTop)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                // --- HOME NAV ITEM ---
+                _buildNavItem(
+                  Icons.home_filled,
+                  "HOME",
+                  isHome,
+                  isDarkMode,
+                  isBirthday,
+                  () => context.go('/'),
+                ),
+
+                // Center button ke liye clean empty space (zero overflow)
+                const SizedBox(width: 80),
+
+                // --- FEED NAV ITEM ---
+                _buildNavItem(
+                  Icons.campaign,
+                  "FEED",
+                  isFeed,
+                  isDarkMode,
+                  isBirthday,
+                  () => context.go('/notice-feed'),
                 ),
               ],
             ),
           ),
 
-          // --- FEED NAV ITEM ---
-         _buildNavItem(Icons.campaign, "FEED", isFeed, isDarkMode, isBirthday, () => context.go('/notice-feed')),
+          // --- CENTER FLOATING BUTTON (100% TAPPABLE, ZERO OVERFLOW) ---
+          Positioned(
+            top: 2,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _showSchoolModal(context, isDarkMode),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        gradient: isBirthday
+                            ? const LinearGradient(colors: [
+                                Color(0xFFF43F5E),
+                                Color(0xFFFB923C),
+                              ])
+                            : null,
+                        color: isBirthday ? null : const Color(0xFF42A5F5),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: navBg, width: 3),
+                        boxShadow: [
+                          BoxShadow(
+                            color: (isBirthday
+                                    ? const Color(0xFFE11D48)
+                                    : const Color(0xFF42A5F5))
+                                .withValues(alpha: 0.38),
+                            blurRadius: 12,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.school,
+                        color: Colors.white,
+                        size: 21,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      "DETAILS",
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 8.5,
+                        height: 1.0,
+                        fontWeight: FontWeight.w900,
+                        color: isDarkMode
+                            ? const Color(0xFF94A3B8)
+                            : Colors.grey.shade600,
+                        letterSpacing: 1.2,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 
-// 🔥 UPDATE: Added birthday color support
-  Widget _buildNavItem(IconData icon, String label, bool isActive, bool isDarkMode, bool isBirthday, VoidCallback onTap) {
-    final Color inactiveColor = isDarkMode ? const Color(0xFF64748B) : Colors.grey.shade400;
-    final Color activeColor = isBirthday ? const Color(0xFFE11D48) : const Color(0xFF42A5F5); // 🔥 Dynamic Rose/Blue
+  Widget _buildNavItem(
+    IconData icon,
+    String label,
+    bool isActive,
+    bool isDarkMode,
+    bool isBirthday,
+    VoidCallback onTap,
+  ) {
+    final Color inactiveColor =
+        isDarkMode ? const Color(0xFF64748B) : Colors.grey.shade400;
+    final Color activeColor =
+        isBirthday ? const Color(0xFFE11D48) : const Color(0xFF42A5F5);
 
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 24, color: isActive ? activeColor : inactiveColor),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w900,
-              color: isActive ? activeColor : inactiveColor,
-              letterSpacing: -0.5,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 22, color: isActive ? activeColor : inactiveColor),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 9.5,
+                height: 1.0,
+                fontWeight: FontWeight.w900,
+                color: isActive ? activeColor : inactiveColor,
+                letterSpacing: -0.3,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

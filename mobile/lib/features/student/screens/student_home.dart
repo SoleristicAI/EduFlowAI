@@ -14,6 +14,9 @@ import '../../../core/network/api_client.dart';
 
 // Resets on fresh app launch & changes on new user login
 String? _lastFeeAlertSessionKey;
+String? _cachedFeeUserKey;
+Map<String, dynamic>? _cachedFeeSnapshot;
+Future<void> Function()? studentHomeRefreshHandler;
 
 class StudentHome extends ConsumerStatefulWidget {
   final String searchQuery;
@@ -51,14 +54,54 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
     super.initState();
     _confettiController =
         ConfettiController(duration: const Duration(seconds: 5));
+
+    // 1. Instant sync hydrate from memory cache (zero flicker on module back)
+    final String? memKey =
+        (widget.user?['enrollmentNo'] ?? widget.user?['_id'])?.toString();
+    if (_cachedFeeSnapshot != null &&
+        (memKey == null || memKey == _cachedFeeUserKey)) {
+      _applyFeeSnapshot(_cachedFeeSnapshot!, triggerSetState: false);
+    }
+
+    // 2. Register pull-to-refresh hook for parent scroll view
+    studentHomeRefreshHandler = _handlePullRefresh;
+
     _fetchUnreadNoticesCount();
     _initAlerts();
   }
 
   @override
   void dispose() {
+    if (studentHomeRefreshHandler == _handlePullRefresh) {
+      studentHomeRefreshHandler = null;
+    }
     _confettiController.dispose();
     super.dispose();
+  }
+
+  void _applyFeeSnapshot(Map<String, dynamic> data,
+      {bool triggerSetState = true}) {
+    void update() {
+      _feeLoaded = true;
+      _academicDue = ((data['academicDue'] ?? 0) as num).toDouble();
+      _transportDue = ((data['transportDue'] ?? 0) as num).toDouble();
+      _totalDue = ((data['totalDue'] ?? 0) as num).toDouble();
+      _pendingMonths = ((data['pendingMonths'] ?? 0) as num).toInt();
+      _hasPendingVerification = data['hasPendingVerification'] == true;
+    }
+
+    if (triggerSetState && mounted) {
+      setState(update);
+    } else {
+      update();
+    }
+  }
+
+  Future<void> _handlePullRefresh() async {
+    await Future.wait([
+      _fetchPendingFees(allowPopup: false),
+      _fetchUnreadNoticesCount(),
+    ]);
   }
 
   Future<void> _initAlerts() async {
@@ -126,6 +169,19 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
       }
       if (sessionUserKey.isEmpty) sessionUserKey = 'student';
 
+      // Load saved cache immediately if memory cache wasn't hydrated yet
+      if (!_feeLoaded) {
+        final savedFeeStr = prefs.getString('student_fee_cache_$sessionUserKey');
+        if (savedFeeStr != null) {
+          try {
+            final savedMap = Map<String, dynamic>.from(jsonDecode(savedFeeStr));
+            _cachedFeeUserKey = sessionUserKey;
+            _cachedFeeSnapshot = savedMap;
+            _applyFeeSnapshot(savedMap);
+          } catch (_) {}
+        }
+      }
+
       final acadRes = await ApiClient.dio.get('/fees/student-summary');
       final Map<String, dynamic> acadData =
           acadRes.data is Map ? Map<String, dynamic>.from(acadRes.data) : {};
@@ -149,28 +205,36 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
           : 0;
       final double totalDue = academicDue + transportDue;
 
-      int pendingMonths = 0;
+int pendingMonths = 0;
       if (acadData['monthlyBreakdown'] is List) {
         pendingMonths = (acadData['monthlyBreakdown'] as List)
-            .whereType()
-            .where((m) => ((m['pending'] ?? 0) as num) > 0)
+            .where((m) => m is Map && ((m['pending'] ?? 0) as num) > 0)
             .length;
       } else {
         pendingMonths = ((acadData['pendingMonthsCount'] ?? 0) as num).toInt();
       }
 
       final bool hasPendingVerification =
-          acadData['pendingSignal'] != null || transData['pendingSignal'] != null;
+          acadData['pendingSignal'] != null ||
+              transData['pendingSignal'] != null;
+
+      final Map<String, dynamic> snapshot = {
+        'academicDue': academicDue,
+        'transportDue': transportDue,
+        'totalDue': totalDue,
+        'pendingMonths': pendingMonths,
+        'hasPendingVerification': hasPendingVerification,
+      };
+
+      _cachedFeeUserKey = sessionUserKey;
+      _cachedFeeSnapshot = snapshot;
+      await prefs.setString(
+        'student_fee_cache_$sessionUserKey',
+        jsonEncode(snapshot),
+      );
 
       if (!mounted) return;
-      setState(() {
-        _feeLoaded = true;
-        _academicDue = academicDue;
-        _transportDue = transportDue;
-        _totalDue = totalDue;
-        _pendingMonths = pendingMonths;
-        _hasPendingVerification = hasPendingVerification;
-      });
+      _applyFeeSnapshot(snapshot);
 
       if (allowPopup &&
           totalDue > 0 &&
@@ -917,7 +981,7 @@ class _StudentHomeState extends ConsumerState<StudentHome> {
                       ],
                     ),
                   ),
-                ).animate().fadeIn(duration: 300.ms).slideY(begin: -0.08),
+                ),
                 const SizedBox(height: 14),
               ],
 
