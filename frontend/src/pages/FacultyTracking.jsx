@@ -93,10 +93,12 @@ const FacultyTracking = () => {
 
         return teachers.map((t) => {
             const info = map[t.employeeId] || { todayPeriods: [], activeSlot: null, nextSlot: null };
+            const arrangementCount = info.todayPeriods.filter((s) => s.isArrangement).length;
             return {
                 ...t,
                 subjects: Array.isArray(t.subjects) ? t.subjects : [],
                 todayCount: info.todayPeriods.length,
+                arrangementCount,
                 activeSlot: info.activeSlot,
                 nextSlot: info.nextSlot,
                 isLive: Boolean(info.activeSlot)
@@ -341,9 +343,13 @@ const FacultyTracking = () => {
                                             {/* Live Status Pill */}
                                             {!isSunday && (
                                                 teacher.isLive ? (
-                                                    <span className="px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 shrink-0">
-                                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
-                                                        In {teacher.activeSlot.grade}
+                                                    <span className={`px-2.5 py-1 rounded-xl border text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 shrink-0 ${
+                                                        teacher.activeSlot.isArrangement
+                                                            ? 'bg-purple-50 dark:bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-200 dark:border-purple-500/30'
+                                                            : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30'
+                                                    }`}>
+                                                        <span className={`w-1.5 h-1.5 rounded-full animate-ping ${teacher.activeSlot.isArrangement ? 'bg-purple-500' : 'bg-emerald-500'}`} />
+                                                        In {teacher.activeSlot.grade}{teacher.activeSlot.isArrangement ? ' • Sub' : ''}
                                                     </span>
                                                 ) : (
                                                     <span className="px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[10px] font-black uppercase tracking-wider shrink-0">
@@ -378,16 +384,21 @@ const FacultyTracking = () => {
                                         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                                             <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">
                                                 {teacher.isLive ? (
-                                                    <span className="text-emerald-600 dark:text-emerald-400 font-black">
-                                                        {teacher.activeSlot.subject} • till {teacher.activeSlot.endTime}
+                                                    <span className={`font-black ${teacher.activeSlot.isArrangement ? 'text-purple-600 dark:text-purple-300' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                                        {teacher.activeSlot.isArrangement
+                                                            ? `Arrangement (${teacher.activeSlot.subject}) • For ${teacher.activeSlot.originalTeacherName || 'Absent'}`
+                                                            : `${teacher.activeSlot.subject} • till ${teacher.activeSlot.endTime}`}
                                                     </span>
                                                 ) : teacher.nextSlot ? (
                                                     <span>
                                                         Next: <strong className="text-slate-700 dark:text-slate-200">{teacher.nextSlot.grade}</strong> at {teacher.nextSlot.startTime}
+                                                        {teacher.nextSlot.isArrangement ? ' (Sub)' : ''}
                                                     </span>
                                                 ) : (
                                                     <span>
-                                                        {isSunday ? 'View Mon–Sat matrix' : `${teacher.todayCount} period(s) today`}
+                                                        {isSunday
+                                                            ? 'View Mon–Sat matrix'
+                                                            : `${teacher.todayCount} period(s) today${teacher.arrangementCount > 0 ? ` • ${teacher.arrangementCount} Sub` : ''}`}
                                                     </span>
                                                 )}
                                             </div>

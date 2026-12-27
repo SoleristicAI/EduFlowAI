@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
-const { protect, adminOnly } = require('../middleware/authMiddleware');
+const { protect, adminOnly, requirePermission } = require('../middleware/authMiddleware');
+const canManageSession = requirePermission('manageSessionUpgrade');
 const User = require('../models/User');
 const Fee = require('../models/Fee');
 const multer = require('multer');
@@ -228,6 +229,7 @@ const generateRoleEmpId = async (schoolId, role, prefix) => {
 };
 
 const ROLE_ID_PREFIX = {
+    coordinator: 'CRD',
     finance: 'FIN',
     librarian: 'LIB',
     transport_incharge: 'TRN',
@@ -302,12 +304,12 @@ router.put('/update/:id', protect, adminOnly, uploadCloudinary.single('avatar'),
         delete req.body.password;
         delete req.body.role;
 
-        // Teacher Class Assignment Conflict Check
-        if (user.role === 'teacher' && req.body.assignedClass !== undefined) {
+        // Teacher / Coordinator Class Assignment Conflict Check
+        if (['teacher', 'coordinator'].includes(user.role) && req.body.assignedClass !== undefined) {
             const assignedClassStr = String(req.body.assignedClass || '').trim().toUpperCase();
             if (assignedClassStr) {
                 const classTaken = await User.findOne({
-                    role: 'teacher',
+                    role: { $in: ['teacher', 'coordinator'] },
                     assignedClass: assignedClassStr,
                     schoolId: req.user.schoolId,
                     _id: { $ne: req.params.id }
@@ -704,7 +706,7 @@ router.get('/available-classes', protect, adminOnly, async (req, res) => {
         // 2. Un classes ko nikalo jo already kisi teacher ko mil chuki hain
         const assignedClasses = await User.distinct('assignedClass', {
             schoolId,
-            role: 'teacher',
+            role: { $in: ['teacher', 'coordinator'] },
             assignedClass: { $ne: null }
         });
 
@@ -739,7 +741,7 @@ router.get('/admin/live-stats', protect, async (req, res) => {
         // 3. 🔥 TOTAL STAFF 🔥 (Sare employees mila kar)
         const totalStaff = await User.countDocuments({
             schoolId,
-            role: { $in: ['teacher', 'finance', 'librarian', 'transport_incharge', 'driver', 'staff'] }
+            role: { $in: ['teacher', 'coordinator', 'finance', 'librarian', 'transport_incharge', 'driver', 'staff'] }
         });
 
         res.json({
@@ -767,7 +769,7 @@ router.get('/my-mentor', protect, async (req, res) => {
         // Student ki class se match hone wala teacher dhoondo
         const mentor = await User.findOne({
             schoolId: schoolId,
-            role: 'teacher',
+            role: { $in: ['teacher', 'coordinator'] },
             assignedClass: studentGrade.toUpperCase()
         }).select('name phone avatar subjects');
 
@@ -837,7 +839,7 @@ router.get('/general/session-info', protect, async (req, res) => {
 // ==========================================================
 // --- DAY 264: SESSION CONFIGURATION & LOCKING SYSTEM ---
 // ==========================================================
-router.get('/admin/session-config', protect, adminOnly, async (req, res) => {
+router.get('/admin/session-config', protect, canManageSession, async (req, res) => {
     try {
         const grades = await User.find({ schoolId: req.user.schoolId, role: 'student' }).distinct('grade');
         const school = await require('../models/School').findById(req.user.schoolId).select('activeSession upgradedClasses');
@@ -878,7 +880,7 @@ router.get('/admin/session-config', protect, adminOnly, async (req, res) => {
 // ==========================================================
 // --- SESSION CONFIGURATION & MASTER WIPEOUT SYSTEM ---
 // ==========================================================
-router.post('/admin/finalize-session', protect, adminOnly, async (req, res) => {
+router.post('/admin/finalize-session', protect, canManageSession, async (req, res) => {
     try {
         const { nextSession } = req.body;
         const school = await require('../models/School').findById(req.user.schoolId);
@@ -941,7 +943,7 @@ router.post('/admin/finalize-session', protect, adminOnly, async (req, res) => {
 // ==========================================================
 // --- DAY 264: THE MASS PROMOTION ENGINE (WITH SMART ENROLLMENT ID & CLASS LOCK) ---
 // ==========================================================
-router.post('/admin/promote-students', protect, adminOnly, async (req, res) => {
+router.post('/admin/promote-students', protect, canManageSession, async (req, res) => {
     try {
         const { currentSession, currentGrade, studentUpdates } = req.body;
 
@@ -1223,7 +1225,7 @@ router.get('/admin/all-staff', protect, adminOnly, async (req, res) => {
     try {
         const staffMembers = await User.find({
             schoolId: req.user.schoolId,
-            role: { $in: ['teacher', 'finance', 'librarian', 'transport_incharge', 'driver', 'staff'] }
+            role: { $in: ['teacher', 'coordinator', 'finance', 'librarian', 'transport_incharge', 'driver', 'staff'] }
         })
             .select('-password')
             .sort({ role: 1, name: 1 });
@@ -1239,6 +1241,163 @@ router.get('/admin/all-staff', protect, adminOnly, async (req, res) => {
     } catch (error) {
         console.error("Fetch All Staff Error:", error);
         res.status(500).json({ message: 'Failed to load staff directory' });
+    }
+});
+
+// ==========================================================
+// 🔥 ADD COORDINATOR (With Wing Scope & Default Permissions) 🔥
+// ==========================================================
+router.post('/add-coordinator', protect, adminOnly, uploadCloudinary.single('avatar'), async (req, res) => {
+    try {
+        const {
+            name, email, registeredEmail, password, phone, dob, gender,
+            fatherName, motherName, religion, designation, subjects, assignedClass,
+            fullAddress, district, state, pincode
+        } = req.body;
+
+        const cleanEmail = (email || '').trim().toLowerCase();
+        const cleanRegEmail = (registeredEmail || cleanEmail).trim().toLowerCase();
+        if (!cleanRegEmail || !GMAIL_REGEX.test(cleanRegEmail)) {
+            return res.status(400).json({ message: 'Valid @gmail.com Registered Email ID is required! ⚠️' });
+        }
+
+        const existingUser = await User.findOne({ email: cleanEmail });
+        if (existingUser) return res.status(400).json({ message: 'Email already taken!' });
+
+        let allowedClasses = [];
+        if (Array.isArray(req.body.allowedClasses)) {
+            allowedClasses = req.body.allowedClasses;
+        } else if (typeof req.body.allowedClasses === 'string' && req.body.allowedClasses.trim()) {
+            try {
+                const parsed = JSON.parse(req.body.allowedClasses);
+                allowedClasses = Array.isArray(parsed) ? parsed : req.body.allowedClasses.split(',').map(s => s.trim()).filter(Boolean);
+            } catch {
+                allowedClasses = req.body.allowedClasses.split(',').map(s => s.trim()).filter(Boolean);
+            }
+        }
+
+        let permissions = {
+            proxyAttendance: true,
+            manageStaffAttendance: true,
+            viewTeachingLogs: true,
+            manageArrangements: true,
+            manageTimetable: false,
+            manageDatesheet: false,
+            manageFeedback: false,
+            manageNotices: false,
+            manageAdmitCards: false,
+            manageCalendar: false,
+            manageSessionUpgrade: false
+        };
+        if (req.body.permissions) {
+            try {
+                const p = typeof req.body.permissions === 'string' ? JSON.parse(req.body.permissions) : req.body.permissions;
+                permissions = { ...permissions, ...p };
+            } catch {}
+        }
+
+        // Subjects parse (array ya comma-separated string dono chalega)
+        let parsedSubjects = [];
+        if (Array.isArray(subjects)) {
+            parsedSubjects = subjects.map(s => String(s).trim()).filter(Boolean);
+        } else if (typeof subjects === 'string' && subjects.trim()) {
+            parsedSubjects = subjects.split(',').map(s => s.trim()).filter(Boolean);
+        }
+
+        // Optional Class Teacher assignment + conflict check
+        let cleanAssignedClass = assignedClass ? String(assignedClass).trim().toUpperCase() : null;
+        if (cleanAssignedClass) {
+            const classTaken = await User.findOne({
+                role: { $in: ['teacher', 'coordinator'] },
+                assignedClass: cleanAssignedClass,
+                schoolId: req.user.schoolId
+            });
+            if (classTaken) {
+                return res.status(400).json({ message: `CONFLICT: Class ${cleanAssignedClass} is already assigned to ${classTaken.name}!` });
+            }
+        }
+
+        const nextEmpId = await generateRoleEmpId(req.user.schoolId, 'coordinator', 'CRD');
+        const avatarPath = req.file ? req.file.path : 'https://cdn-icons-png.flaticon.com/512/149/149071.png';
+
+        const coordinator = await User.create({
+            schoolId: req.user.schoolId,
+            name,
+            email: cleanEmail,
+            registeredEmail: cleanRegEmail,
+            password,
+            role: 'coordinator',
+            employeeId: nextEmpId,
+            designation: designation || 'Academic Coordinator',
+            subjects: parsedSubjects,
+            assignedClass: cleanAssignedClass,
+            allowedClasses,
+            permissions,
+            phone: phone || '',
+            dob,
+            gender,
+            fatherName: fatherName || '',
+            motherName: motherName || '',
+            religion: religion || '',
+            avatar: avatarPath,
+            address: {
+                fullAddress: fullAddress || '',
+                district: district || '',
+                state: state || '',
+                pincode: pincode || ''
+            }
+        });
+
+        const safe = coordinator.toObject();
+        delete safe.password;
+        res.status(201).json({ message: `Coordinator created with ID: ${nextEmpId} ✅`, user: safe });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to create coordinator: ' + error.message });
+    }
+});
+
+// ==========================================================
+// 🔥 ADMIN PERMISSION DELEGATION SWITCH (Any Teacher / Coordinator) 🔥
+// ==========================================================
+router.put('/permissions/:id', protect, adminOnly, async (req, res) => {
+    try {
+        const target = await User.findOne({ _id: req.params.id, schoolId: req.user.schoolId });
+        if (!target) return res.status(404).json({ message: 'Staff member not found' });
+
+        if (!['teacher', 'coordinator'].includes(target.role)) {
+            return res.status(400).json({ message: 'Delegated permissions can only be assigned to Teachers or Coordinators.' });
+        }
+
+        const { permissions, allowedClasses, designation } = req.body;
+        if (permissions && typeof permissions === 'object') {
+            target.permissions = {
+                proxyAttendance: Boolean(permissions.proxyAttendance),
+                manageTimetable: Boolean(permissions.manageTimetable),
+                manageDatesheet: Boolean(permissions.manageDatesheet),
+                manageStaffAttendance: Boolean(permissions.manageStaffAttendance),
+                viewTeachingLogs: Boolean(permissions.viewTeachingLogs),
+                manageArrangements: Boolean(permissions.manageArrangements),
+                manageFeedback: Boolean(permissions.manageFeedback),
+                manageNotices: Boolean(permissions.manageNotices),
+                manageAdmitCards: Boolean(permissions.manageAdmitCards),
+                manageCalendar: Boolean(permissions.manageCalendar),
+                manageSessionUpgrade: Boolean(permissions.manageSessionUpgrade)
+            };
+        }
+        if (Array.isArray(allowedClasses)) {
+            target.allowedClasses = allowedClasses;
+        }
+        if (designation !== undefined) {
+            target.designation = String(designation || '').trim();
+        }
+
+        await target.save();
+        const safe = target.toObject();
+        delete safe.password;
+
+        res.json({ message: `Permissions updated for ${target.name}! ✅`, user: safe });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to update permissions: ' + error.message });
     }
 });
 

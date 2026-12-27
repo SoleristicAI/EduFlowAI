@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Wallet, FileText, PieChart, AlertCircle, Clock, PlusCircle,MapPin, ArrowRightLeft,User, ShieldCheck, HelpCircle, Zap, Settings, LayoutDashboard, Bell, Bus, MessageSquare, ClipboardCheck, Users, X, Cpu, ChevronRight, LogOut, CreditCard, Layers, Check, CheckSquare, CalendarDays, Video, Bot, Megaphone, MessageCircle, Calendar, TrendingUp, GraduationCap, Book, Database, ClipboardList, BarChart3, BookOpen, BookOpenCheck } from 'lucide-react';
+import { Wallet, FileText, PieChart, AlertCircle, Clock, PlusCircle, MapPin, ArrowRightLeft, User, ShieldCheck, HelpCircle, Zap, Settings, LayoutDashboard, Bell, Bus, MessageSquare, ClipboardCheck, Users, X, Cpu, ChevronRight, LogOut, CreditCard, Layers, Check, CheckSquare, CalendarDays, Video, Bot, Megaphone, MessageCircle, Calendar, TrendingUp, GraduationCap, Book, Database, ClipboardList, BarChart3, BookOpen, BookOpenCheck, QrCode, Shuffle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import '../App.css';
+import { hasPermission } from '../utils/permissions';
 const SidebarDrawer = ({ isOpen, onClose, user }) => {
     const navigate = useNavigate();
     // --- DAY 134: BACKGROUND SCROLL LOCK PROTOCOL ---
@@ -207,6 +208,14 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                             <span className="text-[11px] font-bold text-white italic">Help desk</span>
                                         </button>
                                     )}
+                                    {user?.role === 'coordinator' && (
+                                        <button onClick={() => handleNavigation('/staff/attendance')} className="flex flex-col items-center gap-1 group">
+                                            <div className="bg-white text-[#42A5F5] p-2.5 rounded-full shadow-md active:scale-90 transition-all">
+                                                <QrCode size={18} />
+                                            </div>
+                                            <span className="text-[11px] font-bold text-white italic">Staff QR</span>
+                                        </button>
+                                    )}
                                     {user?.role === 'finance' && (
                                         <>
                                             <button onClick={() => handleNavigation('/finance/add-payment')} className="flex flex-col items-center gap-1 group">
@@ -224,6 +233,24 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                 <ClipboardList size={18} />
                                             </div>
                                             <span className="text-[11px] font-bold text-white italic">Notices</span>
+                                        </button>
+                                    )}
+
+                                    {user?.role === 'transport_incharge' && (
+                                        <button onClick={() => handleNavigation('/transport/manage')} className="flex flex-col items-center gap-1 group">
+                                            <div className="bg-white text-[#42A5F5] p-2.5 rounded-full shadow-md active:scale-90 transition-all">
+                                                <Bus size={18} />
+                                            </div>
+                                            <span className="text-[11px] font-bold text-white italic">Routes</span>
+                                        </button>
+                                    )}
+
+                                    {user?.role === 'librarian' && (
+                                        <button onClick={() => handleNavigation('/library/issue')} className="flex flex-col items-center gap-1 group">
+                                            <div className="bg-white text-[#42A5F5] p-2.5 rounded-full shadow-md active:scale-90 transition-all">
+                                                <ArrowRightLeft size={18} />
+                                            </div>
+                                            <span className="text-[11px] font-bold text-white italic">Issue Book</span>
                                         </button>
                                     )}
 
@@ -423,7 +450,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                     </button>
                                                     {/* Admit Card MODULE */}
                                                     <button
-                                                        onClick={() => handleNavigation('/exam-admit-card')}
+                                                        onClick={() => handleNavigation('/admit-card')}
                                                         className="w-full flex items-center justify-between group/item"
                                                     >
                                                         <div className="flex items-center gap-4 text-left">
@@ -449,7 +476,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                     </button>
                                                     {/* Performance MODULE */}
                                                     <button
-                                                        onClick={() => handleNavigation('/exam-performance')}
+                                                        onClick={() => handleNavigation('/performance')}
                                                         className="w-full flex items-center justify-between group/item"
                                                     >
                                                         <div className="flex items-center gap-4 text-left">
@@ -485,7 +512,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                 <div className="space-y-3.5 relative z-10">
                                                     {/* Fees MODULE */}
                                                     <button
-                                                        onClick={() => handleNavigation('/fees')}
+                                                        onClick={() => handleNavigation('/student/fees')}
                                                         className="w-full flex items-center justify-between group/item"
                                                     >
                                                         <div className="flex items-center gap-4 text-left">
@@ -498,7 +525,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                     </button>
                                                     {/* Bus Tracker MODULE */}
                                                     <button
-                                                        onClick={() => handleNavigation('/bus-tracker')}
+                                                        onClick={() => handleNavigation('/transport')}
                                                         className="w-full flex items-center justify-between group/item"
                                                     >
                                                         <div className="flex items-center gap-4 text-left">
@@ -511,7 +538,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                     </button>
                                                     {/* Leave Request MODULE */}
                                                     <button
-                                                        onClick={() => handleNavigation('/leave-request')}
+                                                        onClick={() => handleNavigation('/leave')}
                                                         className="w-full flex items-center justify-between group/item"
                                                     >
                                                         <div className="flex items-center gap-4 text-left">
@@ -524,7 +551,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                     </button>
                                                     {/* Mentorship MODULE */}
                                                     <button
-                                                        onClick={() => handleNavigation('/mentorship')}
+                                                        onClick={() => handleNavigation('/mentors')}
                                                         className="w-full flex items-center justify-between group/item"
                                                     >
                                                         <div className="flex items-center gap-4 text-left">
@@ -559,7 +586,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                 <div className="space-y-3.5 relative z-10">
                                                     {/* Notices MODULE */}
                                                     <button
-                                                        onClick={() => handleNavigation('/notices')}
+                                                        onClick={() => handleNavigation('/notice-feed')}
                                                         className="w-full flex items-center justify-between group/item"
                                                     >
                                                         <div className="flex items-center gap-4 text-left">
@@ -572,7 +599,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                     </button>
                                                     {/* ERP Notices MODULE */}
                                                     <button
-                                                        onClick={() => handleNavigation('/erp-notices')}
+                                                        onClick={() => handleNavigation('/notices')}
                                                         className="w-full flex items-center justify-between group/item"
                                                     >
                                                         <div className="flex items-center gap-4 text-left">
@@ -598,7 +625,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                     </button>
                                                     {/* Feedback MODULE */}
                                                     <button
-                                                        onClick={() => handleNavigation('/feedback')}
+                                                        onClick={() => handleNavigation('/student/feedback')}
                                                         className="w-full flex items-center justify-between group/item"
                                                     >
                                                         <div className="flex items-center gap-4 text-left">
@@ -819,8 +846,224 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                 </div>
                                             </div>
                                         </div>
+                                        {/* Staff Self-Service (Teaching Log, QR Attendance & Payslips) */}
+                                        <div className="mt-4 px-5">
+                                            <div className="relative bg-white rounded-[2.4rem] p-3.5 shadow-md border border-slate-100 overflow-hidden group">
+                                                <div className="absolute inset-0 pointer-events-none z-0 rounded-[2.4rem] overflow-hidden">
+                                                    <div
+                                                        className="absolute inset-[-100%] animate-[snake-rotate_4s_linear_infinite]"
+                                                        style={{
+                                                            background: 'conic-gradient(from 0deg, transparent 0%, #ef4444 25%, transparent 50%, #ef4444 75%, transparent 100%)',
+                                                        }}
+                                                    />
+                                                    <div className="absolute inset-[2px] bg-white rounded-[2.4rem] z-10" />
+                                                </div>
+
+                                                <p className="text-[15px] font-bold text-slate-400 uppercase tracking-widest mb-3.5 ml-2 italic text-left relative z-10">My Staff Portal</p>
+
+                                                <div className="space-y-3.5 relative z-10">
+                                                    <button
+                                                        onClick={() => handleNavigation('/teaching-logs')}
+                                                        className="w-full flex items-center justify-between group/item"
+                                                    >
+                                                        <div className="flex items-center gap-4 text-left">
+                                                            <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                <BookOpenCheck size={20} />
+                                                            </div>
+                                                            <span className="font-bold text-slate-700 text-[15px] italic">Daily Teaching Log</span>
+                                                        </div>
+                                                        <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
+                                                    </button>
+
+                                                    <button
+                                                        onClick={() => handleNavigation('/staff/my-attendance')}
+                                                        className="w-full flex items-center justify-between group/item"
+                                                    >
+                                                        <div className="flex items-center gap-4 text-left">
+                                                            <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                <QrCode size={20} />
+                                                            </div>
+                                                            <span className="font-bold text-slate-700 text-[15px] italic">My Attendance &amp; QR</span>
+                                                        </div>
+                                                        <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
+                                                    </button>
+
+                                                    <button
+                                                        onClick={() => handleNavigation('/staff/my-payslips')}
+                                                        className="w-full flex items-center justify-between group/item"
+                                                    >
+                                                        <div className="flex items-center gap-4 text-left">
+                                                            <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                <Wallet size={20} />
+                                                            </div>
+                                                            <span className="font-bold text-slate-700 text-[15px] italic">My Payslips</span>
+                                                        </div>
+                                                        <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Delegated Admin Powers (Auto-shown when assigned by Admin) */}
+                                        {(() => {
+                                            const teacherDelegated = [
+                                                hasPermission(user, 'manageStaffAttendance') && { label: 'Staff Attendance & QR', path: '/staff/attendance', icon: <QrCode size={20} /> },
+                                                hasPermission(user, 'manageArrangements') && { label: 'Morning Arrangements', path: '/staff/arrangements', icon: <Shuffle size={20} /> },
+                                                hasPermission(user, 'viewTeachingLogs') && { label: 'Teaching Audit', path: '/teaching-logs/audit', icon: <BookOpenCheck size={20} /> },
+                                                hasPermission(user, 'manageTimetable') && { label: 'Manage Timetable', path: '/admin/timetable', icon: <Database size={20} /> },
+                                                hasPermission(user, 'manageTimetable') && { label: 'Edit Timetable', path: '/admin/edit-timetable', icon: <Database size={20} /> },
+                                                hasPermission(user, 'manageDatesheet') && { label: 'Manage Datesheet', path: '/admin/datesheet', icon: <Calendar size={20} /> },
+                                                hasPermission(user, 'manageAdmitCards') && { label: 'Admit Cards', path: '/admin/admit-card', icon: <ClipboardCheck size={20} /> },
+                                                hasPermission(user, 'manageCalendar') && { label: 'Academic Calendar', path: '/admin/academic-calendar', icon: <CalendarDays size={20} /> },
+                                                hasPermission(user, 'manageNotices') && { label: 'Publish Notice', path: '/admin/global-notice', icon: <Megaphone size={20} /> },
+                                                hasPermission(user, 'manageFeedback') && { label: 'Feedback Engine', path: '/admin/feedback', icon: <MessageSquare size={20} /> },
+                                                hasPermission(user, 'manageSessionUpgrade') && { label: 'Session Upgrade', path: '/admin/session-upgrade', icon: <Zap size={20} /> }
+                                            ].filter(Boolean);
+
+                                            if (teacherDelegated.length === 0) return null;
+
+                                            return (
+                                                <div className="mt-4 px-5">
+                                                    <div className="relative bg-white rounded-[2.4rem] p-3.5 shadow-md border border-slate-100 overflow-hidden group">
+                                                        <div className="absolute inset-0 pointer-events-none z-0 rounded-[2.4rem] overflow-hidden">
+                                                            <div
+                                                                className="absolute inset-[-100%] animate-[snake-rotate_4s_linear_infinite]"
+                                                                style={{
+                                                                    background: 'conic-gradient(from 0deg, transparent 0%, #ef4444 25%, transparent 50%, #ef4444 75%, transparent 100%)',
+                                                                }}
+                                                            />
+                                                            <div className="absolute inset-[2px] bg-white rounded-[2.4rem] z-10" />
+                                                        </div>
+
+                                                        <p className="text-[15px] font-bold text-slate-400 uppercase tracking-widest mb-3.5 ml-2 italic text-left relative z-10">
+                                                            Delegated Powers
+                                                        </p>
+
+                                                        <div className="space-y-3.5 relative z-10">
+                                                            {teacherDelegated.map((item) => (
+                                                                <button
+                                                                    key={item.path}
+                                                                    onClick={() => handleNavigation(item.path)}
+                                                                    className="w-full flex items-center justify-between group/item"
+                                                                >
+                                                                    <div className="flex items-center gap-4 text-left">
+                                                                        <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                            {item.icon}
+                                                                        </div>
+                                                                        <span className="font-bold text-slate-700 text-[15px] italic">
+                                                                            {item.label}
+                                                                        </span>
+                                                                    </div>
+                                                                    <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })()}
                                     </>
                                 )}
+
+                                {user?.role === 'coordinator' && (() => {
+                                    const coordinatorGroups = [
+                                        {
+                                            title: 'Daily Operations',
+                                            items: [
+                                                { label: 'Dashboard', path: '/coordinator/dashboard', icon: <LayoutDashboard size={20} /> },
+                                                hasPermission(user, 'manageStaffAttendance') && { label: 'Staff Attendance & QR', path: '/staff/attendance', icon: <QrCode size={20} /> },
+                                                hasPermission(user, 'proxyAttendance') && { label: 'Proxy Class Attendance', path: '/teacher/attendance', icon: <CheckSquare size={20} /> },
+                                                hasPermission(user, 'manageArrangements') && { label: 'Morning Arrangements', path: '/staff/arrangements', icon: <Shuffle size={20} /> }
+                                            ].filter(Boolean)
+                                        },
+                                        {
+                                            title: 'Academic & Schedules',
+                                            items: [
+                                                { label: 'Faculty Schedule', path: '/admin/faculty-tracking', icon: <ClipboardList size={20} /> },
+                                                hasPermission(user, 'viewTeachingLogs') && { label: 'Teaching Audit', path: '/teaching-logs/audit', icon: <BookOpenCheck size={20} /> },
+                                                hasPermission(user, 'manageTimetable') && { label: 'Manage Timetable', path: '/admin/timetable', icon: <Database size={20} /> },
+                                                hasPermission(user, 'manageTimetable') && { label: 'Edit Timetable', path: '/admin/edit-timetable', icon: <Database size={20} /> },
+                                                hasPermission(user, 'manageDatesheet') && { label: 'Manage Datesheet', path: '/admin/datesheet', icon: <Calendar size={20} /> },
+                                                hasPermission(user, 'manageAdmitCards') && { label: 'Admit Cards', path: '/admin/admit-card', icon: <ClipboardCheck size={20} /> },
+                                                hasPermission(user, 'manageCalendar') && { label: 'Academic Calendar', path: '/admin/academic-calendar', icon: <CalendarDays size={20} /> },
+                                                hasPermission(user, 'manageNotices') && { label: 'Publish Notice', path: '/admin/global-notice', icon: <Megaphone size={20} /> },
+                                                hasPermission(user, 'manageFeedback') && { label: 'Feedback Engine', path: '/admin/feedback', icon: <MessageSquare size={20} /> },
+                                                hasPermission(user, 'manageSessionUpgrade') && { label: 'Session Upgrade', path: '/admin/session-upgrade', icon: <Zap size={20} /> }
+                                            ].filter(Boolean)
+                                        },
+                                        {
+                                            title: 'My Teaching',
+                                            items: [
+                                                !hasPermission(user, 'proxyAttendance') && user?.assignedClass && { label: `Class ${user.assignedClass} Attendance`, path: '/teacher/attendance', icon: <CheckSquare size={20} /> },
+                                                user?.assignedClass && { label: `Class ${user.assignedClass} List`, path: '/teacher/students', icon: <Users size={20} /> },
+                                                user?.assignedClass && { label: 'Student Leaves', path: '/teacher/leave-requests', icon: <FileText size={20} /> },
+                                                { label: 'My Schedule', path: '/timetable', icon: <CalendarDays size={20} /> },
+                                                { label: 'My Teaching Log', path: '/teaching-logs', icon: <BookOpenCheck size={20} /> },
+                                                { label: 'Assignments', path: '/teacher/assignments', icon: <PlusCircle size={20} /> },
+                                                { label: 'Syllabus', path: '/teacher/upload-syllabus', icon: <Layers size={20} /> },
+                                                { label: 'Live Class', path: '/teacher/live-class', icon: <Video size={20} /> },
+                                                { label: 'Exam Results', path: '/teacher/results', icon: <BarChart3 size={20} /> },
+                                                { label: 'Support Center', path: '/teacher/support', icon: <MessageCircle size={20} /> },
+                                                !hasPermission(user, 'manageDatesheet') && { label: 'Exam Datesheet', path: '/teacher/datesheet', icon: <Calendar size={20} /> },
+                                                !hasPermission(user, 'manageCalendar') && { label: 'Academic Calendar', path: '/teacher/calendar', icon: <CalendarDays size={20} /> }
+                                            ].filter(Boolean)
+                                        },
+                                        {
+                                            title: 'Self Service & Notices',
+                                            items: [
+                                                { label: 'My Attendance & QR', path: '/staff/my-attendance', icon: <Clock size={20} /> },
+                                                { label: 'My Payslips', path: '/staff/my-payslips', icon: <Wallet size={20} /> },
+                                                { label: 'Send Notice', path: '/teacher/notices', icon: <Bot size={20} /> },
+                                                { label: 'Notice Board', path: '/notice-feed', icon: <Megaphone size={20} /> }
+                                            ]
+                                        }
+                                    ].filter((g) => g.items.length > 0);
+
+                                    return (
+                                        <>
+                                            {coordinatorGroups.map((group) => (
+                                                <div key={group.title} className="mt-4 px-5">
+                                                    <div className="relative bg-white rounded-[2.4rem] p-3.5 shadow-md border border-slate-100 overflow-hidden group">
+                                                        {/* --- RED SNAKE PERIMETER ANIMATION --- */}
+                                                        <div className="absolute inset-0 pointer-events-none z-0 rounded-[2.4rem] overflow-hidden">
+                                                            <div
+                                                                className="absolute inset-[-100%] animate-[snake-rotate_4s_linear_infinite]"
+                                                                style={{
+                                                                    background: 'conic-gradient(from 0deg, transparent 0%, #ef4444 25%, transparent 50%, #ef4444 75%, transparent 100%)',
+                                                                }}
+                                                            />
+                                                            <div className="absolute inset-[2px] bg-white rounded-[2.4rem] z-10" />
+                                                        </div>
+
+                                                        <p className="text-[15px] font-bold text-slate-400 uppercase tracking-widest mb-3.5 ml-2 italic text-left relative z-10">
+                                                            {group.title}
+                                                        </p>
+
+                                                        <div className="space-y-3.5 relative z-10">
+                                                            {group.items.map((item) => (
+                                                                <button
+                                                                    key={item.path}
+                                                                    onClick={() => handleNavigation(item.path)}
+                                                                    className="w-full flex items-center justify-between group/item"
+                                                                >
+                                                                    <div className="flex items-center gap-4 text-left">
+                                                                        <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                            {item.icon}
+                                                                        </div>
+                                                                        <span className="font-bold text-slate-700 text-[15px] italic">
+                                                                            {item.label}
+                                                                        </span>
+                                                                    </div>
+                                                                    <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </>
+                                    );
+                                })()}
 
                                 {user?.role === 'admin' && (
                                     <>
@@ -949,7 +1192,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
 
                                                     {/* academic calendar MODULE */}
                                                     <button
-                                                        onClick={() => handleNavigation('/admin/calendar')}
+                                                        onClick={() => handleNavigation('/admin/academic-calendar')}
                                                         className="w-full flex items-center justify-between group/item"
                                                     >
                                                         <div className="flex items-center gap-4 text-left">
@@ -1095,7 +1338,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
 
                                                     {/* session upgrade MODULE */}
                                                     <button
-                                                        onClick={() => handleNavigation('/admin/session-config')}
+                                                        onClick={() => handleNavigation('/admin/session-upgrade')}
                                                         className="w-full flex items-center justify-between group/item"
                                                     >
                                                         <div className="flex items-center gap-4 text-left">
@@ -1117,7 +1360,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                     <div className="mt-4 px-5">
                                         <div className="relative bg-white rounded-[2.4rem] p-3.5 shadow-md border border-slate-100 overflow-hidden group">
                                             <div className="absolute inset-0 pointer-events-none z-0 rounded-[2.4rem] overflow-hidden">
-                                                <div className="absolute inset-[-100%] animate-[snake-rotate_4s_linear_infinite]" style={{ background: 'conic-gradient(from 0deg, transparent 0%, #f59e0b 25%, transparent 50%, #f59e0b 75%, transparent 100%)' }} />
+                                                <div className="absolute inset-[-100%] animate-[snake-rotate_4s_linear_infinite]" style={{ background: 'conic-gradient(from 0deg, transparent 0%, #ef4444 25%, transparent 50%, #ef4444 75%, transparent 100%)' }} />
                                                 <div className="absolute inset-[2px] bg-white rounded-[2.4rem] z-10" />
                                             </div>
 
@@ -1126,7 +1369,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                             <div className="space-y-3.5 relative z-10">
                                                 <button onClick={() => handleNavigation('/admin/transport-setup')} className="w-full flex items-center justify-between group/item">
                                                     <div className="flex items-center gap-4 text-left">
-                                                        <div className="bg-amber-50 text-amber-500 p-3 rounded-2xl border border-amber-100 group-hover/item:scale-110 transition-all">
+                                                        <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
                                                             <Bus size={20} />
                                                         </div>
                                                         <span className="font-bold text-slate-700 text-[15px] italic">Transport Fleet</span>
@@ -1259,9 +1502,8 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                 <p className="text-[15px] font-bold text-slate-400 uppercase tracking-widest mb-3.5 ml-2 italic text-left relative z-10">Setup / Configuration</p>
 
                                                 <div className="space-y-3.5 relative z-10">
-                                                    {/*fee setup*/}
                                                     <button
-                                                        onClick={() => handleNavigation('/finance/reports')}
+                                                        onClick={() => handleNavigation('/finance/fee-setup')}
                                                         className="w-full flex items-center justify-between group/item"
                                                     >
                                                         <div className="flex items-center gap-4 text-left">
@@ -1272,110 +1514,16 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                         </div>
                                                         <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
                                                     </button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </>
-                                )}
-                                {/* 🔥 TRANSPORT INCHARGE MODULE 🔥 */}
-                                {user?.role === 'transport_incharge' && (
-                                    <>
-                                        <div className="mt-4 px-5">
-                                            <div className="relative bg-white rounded-[2.4rem] p-3.5 shadow-md border border-slate-100 overflow-hidden group">
-                                                <div className="absolute inset-0 pointer-events-none z-0 rounded-[2.4rem] overflow-hidden">
-                                                    <div className="absolute inset-[-100%] animate-[snake-rotate_4s_linear_infinite]" style={{ background: 'conic-gradient(from 0deg, transparent 0%, #42A5F5 25%, transparent 50%, #42A5F5 75%, transparent 100%)' }} />
-                                                    <div className="absolute inset-[2px] bg-white rounded-[2.4rem] z-10" />
-                                                </div>
 
-                                                <p className="text-[15px] font-bold text-slate-400 uppercase tracking-widest mb-3.5 ml-2 italic text-left relative z-10">Fleet Operations</p>
-
-                                                <div className="space-y-3.5 relative z-10">
-                                                    <button onClick={() => handleNavigation('/transport/dashboard')} className="w-full flex items-center justify-between group/item">
+                                                    <button
+                                                        onClick={() => handleNavigation('/payroll')}
+                                                        className="w-full flex items-center justify-between group/item"
+                                                    >
                                                         <div className="flex items-center gap-4 text-left">
-                                                            <div className="bg-blue-50 text-[#42A5F5] p-3 rounded-2xl border border-blue-100 group-hover/item:scale-110 transition-all">
-                                                                <LayoutDashboard size={20} />
+                                                            <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                <Wallet size={20} />
                                                             </div>
-                                                            <span className="font-bold text-slate-700 text-[15px] italic">Live Dashboard</span>
-                                                        </div>
-                                                        <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
-                                                    </button>
-
-                                                    {/* 👇🔥 NAYA MANAGE FLEET BUTTON YAHAN HAI 🔥👇 */}
-                                                    <button onClick={() => handleNavigation('/transport/manage')} className="w-full flex items-center justify-between group/item">
-                                                        <div className="flex items-center gap-4 text-left">
-                                                            <div className="bg-amber-50 text-amber-500 p-3 rounded-2xl border border-amber-100 group-hover/item:scale-110 transition-all">
-                                                                <Bus size={20} />
-                                                            </div>
-                                                            <span className="font-bold text-slate-700 text-[15px] italic">Manage Routes</span>
-                                                        </div>
-                                                        <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
-                                                    </button>
-
-                                                    {/* 🔥 ASSIGN STUDENTS BUTTON 🔥 */}
-                                                    <button onClick={() => handleNavigation('/transport/assign')} className="w-full flex items-center justify-between group/item">
-                                                        <div className="flex items-center gap-4 text-left">
-                                                            <div className="bg-emerald-50 text-emerald-500 p-3 rounded-2xl border border-emerald-100 group-hover/item:scale-110 transition-all">
-                                                                <Users size={20} />
-                                                            </div>
-                                                            <span className="font-bold text-slate-700 text-[15px] italic">Assign Students</span>
-                                                        </div>
-                                                        <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
-                                                    </button>
-                                                    {/* 🔥 ROUTE DIRECTORY BUTTON 🔥 */}
-                                                    <button onClick={() => handleNavigation('/transport/route-students')} className="w-full flex items-center justify-between group/item">
-                                                        <div className="flex items-center gap-4 text-left">
-                                                            <div className="bg-purple-50 text-purple-500 p-3 rounded-2xl border border-purple-100 group-hover/item:scale-110 transition-all">
-                                                                <MapPin size={20} />
-                                                            </div>
-                                                            <span className="font-bold text-slate-700 text-[15px] italic">Route Directory</span>
-                                                        </div>
-                                                        <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </>
-                                )}
-
-                                {/* 🔥 LIBRARIAN MODULE 🔥 */}
-                                {user?.role === 'librarian' && (
-                                    <>
-                                        <div className="mt-4 px-5">
-                                            <div className="relative bg-white rounded-[2.4rem] p-3.5 shadow-md border border-slate-100 overflow-hidden group">
-                                                <div className="absolute inset-0 pointer-events-none z-0 rounded-[2.4rem] overflow-hidden">
-                                                    <div className="absolute inset-[-100%] animate-[snake-rotate_4s_linear_infinite]" style={{ background: 'conic-gradient(from 0deg, transparent 0%, #42A5F5 25%, transparent 50%, #42A5F5 75%, transparent 100%)' }} />
-                                                    <div className="absolute inset-[2px] bg-white rounded-[2.4rem] z-10" />
-                                                </div>
-
-                                                <p className="text-[15px] font-bold text-slate-400 uppercase tracking-widest mb-3.5 ml-2 italic text-left relative z-10">Library Core</p>
-
-                                                <div className="space-y-3.5 relative z-10">
-                                                    <button onClick={() => handleNavigation('/library/dashboard')} className="w-full flex items-center justify-between group/item">
-                                                        <div className="flex items-center gap-4 text-left">
-                                                            <div className="bg-blue-50 text-[#42A5F5] p-3 rounded-2xl border border-blue-100 group-hover/item:scale-110 transition-all">
-                                                                <LayoutDashboard size={20} />
-                                                            </div>
-                                                            <span className="font-bold text-slate-700 text-[15px] italic">Dashboard</span>
-                                                        </div>
-                                                        <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
-                                                    </button>
-
-                                                    <button onClick={() => handleNavigation('/library/catalogue')} className="w-full flex items-center justify-between group/item">
-                                                        <div className="flex items-center gap-4 text-left">
-                                                            <div className="bg-blue-50 text-[#42A5F5] p-3 rounded-2xl border border-blue-100 group-hover/item:scale-110 transition-all">
-                                                                <BookOpen size={20} />
-                                                            </div>
-                                                            <span className="font-bold text-slate-700 text-[15px] italic">Book Catalogue</span>
-                                                        </div>
-                                                        <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
-                                                    </button>
-
-                                                    <button onClick={() => handleNavigation('/library/issue')} className="w-full flex items-center justify-between group/item">
-                                                        <div className="flex items-center gap-4 text-left">
-                                                            <div className="bg-blue-50 text-[#42A5F5] p-3 rounded-2xl border border-blue-100 group-hover/item:scale-110 transition-all">
-                                                                <ArrowRightLeft size={20} />
-                                                            </div>
-                                                            <span className="font-bold text-slate-700 text-[15px] italic">Issue & Return</span>
+                                                            <span className="font-bold text-slate-700 text-[15px] italic">Staff Payroll</span>
                                                         </div>
                                                         <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
                                                     </button>
@@ -1386,39 +1534,40 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                         <div className="mt-4 px-5">
                                             <div className="relative bg-white rounded-[2.4rem] p-3.5 shadow-md border border-slate-100 overflow-hidden group">
                                                 <div className="absolute inset-0 pointer-events-none z-0 rounded-[2.4rem] overflow-hidden">
-                                                    <div className="absolute inset-[-100%] animate-[snake-rotate_4s_linear_infinite]" style={{ background: 'conic-gradient(from 0deg, transparent 0%, #42A5F5 25%, transparent 50%, #42A5F5 75%, transparent 100%)' }} />
+                                                    <div
+                                                        className="absolute inset-[-100%] animate-[snake-rotate_4s_linear_infinite]"
+                                                        style={{
+                                                            background: 'conic-gradient(from 0deg, transparent 0%, #ef4444 25%, transparent 50%, #ef4444 75%, transparent 100%)',
+                                                        }}
+                                                    />
                                                     <div className="absolute inset-[2px] bg-white rounded-[2.4rem] z-10" />
                                                 </div>
 
-                                                <p className="text-[15px] font-bold text-slate-400 uppercase tracking-widest mb-3.5 ml-2 italic text-left relative z-10">Members & Analytics</p>
+                                                <p className="text-[15px] font-bold text-slate-400 uppercase tracking-widest mb-3.5 ml-2 italic text-left relative z-10">Self Service</p>
 
                                                 <div className="space-y-3.5 relative z-10">
-                                                    <button onClick={() => handleNavigation('/library/overdue')} className="w-full flex items-center justify-between group/item">
+                                                    <button
+                                                        onClick={() => handleNavigation('/staff/my-attendance')}
+                                                        className="w-full flex items-center justify-between group/item"
+                                                    >
                                                         <div className="flex items-center gap-4 text-left">
-                                                            <div className="bg-rose-50 text-rose-500 p-3 rounded-2xl border border-rose-100 group-hover/item:scale-110 transition-all">
-                                                                <AlertCircle size={20} />
+                                                            <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                <QrCode size={20} />
                                                             </div>
-                                                            <span className="font-bold text-slate-700 text-[15px] italic">Defaulters</span>
+                                                            <span className="font-bold text-slate-700 text-[15px] italic">My Attendance &amp; QR</span>
                                                         </div>
                                                         <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
                                                     </button>
 
-                                                    <button onClick={() => handleNavigation('/library/members')} className="w-full flex items-center justify-between group/item">
+                                                    <button
+                                                        onClick={() => handleNavigation('/staff/my-payslips')}
+                                                        className="w-full flex items-center justify-between group/item"
+                                                    >
                                                         <div className="flex items-center gap-4 text-left">
-                                                            <div className="bg-emerald-50 text-emerald-500 p-3 rounded-2xl border border-emerald-100 group-hover/item:scale-110 transition-all">
-                                                                <Users size={20} />
-                                                            </div>
-                                                            <span className="font-bold text-slate-700 text-[15px] italic">Students</span>
-                                                        </div>
-                                                        <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
-                                                    </button>
-
-                                                    <button onClick={() => handleNavigation('/library/reports')} className="w-full flex items-center justify-between group/item">
-                                                        <div className="flex items-center gap-4 text-left">
-                                                            <div className="bg-amber-50 text-amber-500 p-3 rounded-2xl border border-amber-100 group-hover/item:scale-110 transition-all">
+                                                            <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
                                                                 <FileText size={20} />
                                                             </div>
-                                                            <span className="font-bold text-slate-700 text-[15px] italic">Audit Reports</span>
+                                                            <span className="font-bold text-slate-700 text-[15px] italic">My Payslips</span>
                                                         </div>
                                                         <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
                                                     </button>
@@ -1427,6 +1576,154 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                         </div>
                                     </>
                                 )}
+                                {/* 🔥 TRANSPORT INCHARGE MODULE (CATEGORIZED + RED SNAKE) 🔥 */}
+                                {user?.role === 'transport_incharge' && (() => {
+                                    const transportGroups = [
+                                        {
+                                            title: 'Fleet & Routes',
+                                            items: [
+                                                { label: 'Live Dashboard', path: '/transport/dashboard', icon: <LayoutDashboard size={20} /> },
+                                                { label: 'Manage Routes', path: '/transport/manage', icon: <Bus size={20} /> }
+                                            ]
+                                        },
+                                        {
+                                            title: 'Students & Operations',
+                                            items: [
+                                                { label: 'Assign Students', path: '/transport/assign', icon: <Users size={20} /> },
+                                                { label: 'Route Directory', path: '/transport/route-students', icon: <MapPin size={20} /> },
+                                                { label: 'Bus Attendance', path: '/transport/attendance-viewer', icon: <ClipboardCheck size={20} /> },
+                                                { label: 'Fee Exemptions', path: '/transport/exemptions', icon: <CreditCard size={20} /> }
+                                            ]
+                                        },
+                                        {
+                                            title: 'Self Service & Notices',
+                                            items: [
+                                                { label: 'My Attendance & QR', path: '/staff/my-attendance', icon: <QrCode size={20} /> },
+                                                { label: 'My Payslips', path: '/staff/my-payslips', icon: <Wallet size={20} /> },
+                                                { label: 'Notice Board', path: '/notice-feed', icon: <Megaphone size={20} /> }
+                                            ]
+                                        }
+                                    ];
+
+                                    return (
+                                        <>
+                                            {transportGroups.map((group) => (
+                                                <div key={group.title} className="mt-4 px-5">
+                                                    <div className="relative bg-white rounded-[2.4rem] p-3.5 shadow-md border border-slate-100 overflow-hidden group">
+                                                        <div className="absolute inset-0 pointer-events-none z-0 rounded-[2.4rem] overflow-hidden">
+                                                            <div
+                                                                className="absolute inset-[-100%] animate-[snake-rotate_4s_linear_infinite]"
+                                                                style={{
+                                                                    background: 'conic-gradient(from 0deg, transparent 0%, #ef4444 25%, transparent 50%, #ef4444 75%, transparent 100%)',
+                                                                }}
+                                                            />
+                                                            <div className="absolute inset-[2px] bg-white rounded-[2.4rem] z-10" />
+                                                        </div>
+
+                                                        <p className="text-[15px] font-bold text-slate-400 uppercase tracking-widest mb-3.5 ml-2 italic text-left relative z-10">
+                                                            {group.title}
+                                                        </p>
+
+                                                        <div className="space-y-3.5 relative z-10">
+                                                            {group.items.map((item) => (
+                                                                <button
+                                                                    key={item.path}
+                                                                    onClick={() => handleNavigation(item.path)}
+                                                                    className="w-full flex items-center justify-between group/item"
+                                                                >
+                                                                    <div className="flex items-center gap-4 text-left">
+                                                                        <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                            {item.icon}
+                                                                        </div>
+                                                                        <span className="font-bold text-slate-700 text-[15px] italic">
+                                                                            {item.label}
+                                                                        </span>
+                                                                    </div>
+                                                                    <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </>
+                                    );
+                                })()}
+
+                                {/* 🔥 LIBRARIAN MODULE (CATEGORIZED + RED SNAKE) 🔥 */}
+                                {user?.role === 'librarian' && (() => {
+                                    const libraryGroups = [
+                                        {
+                                            title: 'Library Core',
+                                            items: [
+                                                { label: 'Dashboard', path: '/librarian/dashboard', icon: <LayoutDashboard size={20} /> },
+                                                { label: 'Book Catalogue', path: '/library/catalogue', icon: <BookOpen size={20} /> },
+                                                { label: 'Issue & Return', path: '/library/issue', icon: <ArrowRightLeft size={20} /> }
+                                            ]
+                                        },
+                                        {
+                                            title: 'Members & Analytics',
+                                            items: [
+                                                { label: 'Defaulters', path: '/library/overdue', icon: <AlertCircle size={20} /> },
+                                                { label: 'Members', path: '/library/members', icon: <Users size={20} /> },
+                                                { label: 'Audit Reports', path: '/library/reports', icon: <FileText size={20} /> },
+                                                { label: 'Library Settings', path: '/library/settings', icon: <Settings size={20} /> }
+                                            ]
+                                        },
+                                        {
+                                            title: 'Self Service & Notices',
+                                            items: [
+                                                { label: 'My Attendance & QR', path: '/staff/my-attendance', icon: <QrCode size={20} /> },
+                                                { label: 'My Payslips', path: '/staff/my-payslips', icon: <Wallet size={20} /> },
+                                                { label: 'Notice Board', path: '/notice-feed', icon: <Megaphone size={20} /> }
+                                            ]
+                                        }
+                                    ];
+
+                                    return (
+                                        <>
+                                            {libraryGroups.map((group) => (
+                                                <div key={group.title} className="mt-4 px-5">
+                                                    <div className="relative bg-white rounded-[2.4rem] p-3.5 shadow-md border border-slate-100 overflow-hidden group">
+                                                        <div className="absolute inset-0 pointer-events-none z-0 rounded-[2.4rem] overflow-hidden">
+                                                            <div
+                                                                className="absolute inset-[-100%] animate-[snake-rotate_4s_linear_infinite]"
+                                                                style={{
+                                                                    background: 'conic-gradient(from 0deg, transparent 0%, #ef4444 25%, transparent 50%, #ef4444 75%, transparent 100%)',
+                                                                }}
+                                                            />
+                                                            <div className="absolute inset-[2px] bg-white rounded-[2.4rem] z-10" />
+                                                        </div>
+
+                                                        <p className="text-[15px] font-bold text-slate-400 uppercase tracking-widest mb-3.5 ml-2 italic text-left relative z-10">
+                                                            {group.title}
+                                                        </p>
+
+                                                        <div className="space-y-3.5 relative z-10">
+                                                            {group.items.map((item) => (
+                                                                <button
+                                                                    key={item.path}
+                                                                    onClick={() => handleNavigation(item.path)}
+                                                                    className="w-full flex items-center justify-between group/item"
+                                                                >
+                                                                    <div className="flex items-center gap-4 text-left">
+                                                                        <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                            {item.icon}
+                                                                        </div>
+                                                                        <span className="font-bold text-slate-700 text-[15px] italic">
+                                                                            {item.label}
+                                                                        </span>
+                                                                    </div>
+                                                                    <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </>
+                                    );
+                                })()}
                             </div>
                             <div className="p-4 border-t border-neon/10">
                                 <button

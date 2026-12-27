@@ -4,14 +4,15 @@ const FeedbackSession = require('../models/FeedbackSession');
 const FeedbackResponse = require('../models/FeedbackResponse');
 const Timetable = require('../models/Timetable');
 const User = require('../models/User');
-const { protect, adminOnly } = require('../middleware/authMiddleware');
+const { protect, requirePermission } = require('../middleware/authMiddleware');
+const canManageFeedback = requirePermission('manageFeedback');
 
 // -----------------------------------------
 // ADMIN ROUTES
 // -----------------------------------------
 
 // 1. Create a new Feedback Session
-router.post('/create-session', protect, adminOnly, async (req, res) => {
+router.post('/create-session', protect, canManageFeedback, async (req, res) => {
     try {
         const cleanTitle = String(req.body.title || '').trim();
         if (!cleanTitle) {
@@ -31,7 +32,7 @@ router.post('/create-session', protect, adminOnly, async (req, res) => {
 });
 
 // 2. Get all Feedback Sessions for Admin (with Live Submission Count)
-router.get('/sessions', protect, adminOnly, async (req, res) => {
+router.get('/sessions', protect, canManageFeedback, async (req, res) => {
     try {
         const schoolIdStr = String(req.user.schoolId);
         const sessions = await FeedbackSession.find({ schoolId: schoolIdStr })
@@ -64,7 +65,7 @@ router.get('/sessions', protect, adminOnly, async (req, res) => {
 });
 
 // 3. Toggle Session Status (Active/Inactive)
-router.put('/toggle-session/:id', protect, adminOnly, async (req, res) => {
+router.put('/toggle-session/:id', protect, canManageFeedback, async (req, res) => {
     try {
         const session = await FeedbackSession.findOne({
             _id: req.params.id,
@@ -84,7 +85,7 @@ router.put('/toggle-session/:id', protect, adminOnly, async (req, res) => {
 });
 
 // 4. Delete Session permanently
-router.delete('/session/:id', protect, adminOnly, async (req, res) => {
+router.delete('/session/:id', protect, canManageFeedback, async (req, res) => {
     try {
         const deleted = await FeedbackSession.findOneAndDelete({
             _id: req.params.id,
@@ -100,7 +101,7 @@ router.delete('/session/:id', protect, adminOnly, async (req, res) => {
 });
 
 // 5. Get Aggregated Results for a specific Session (Admin Only — Enhanced & Backward-Compatible)
-router.get('/session-results/:sessionId', protect, adminOnly, async (req, res) => {
+router.get('/session-results/:sessionId', protect, canManageFeedback, async (req, res) => {
     try {
         const session = await FeedbackSession.findOne({
             _id: req.params.sessionId,
@@ -202,7 +203,7 @@ router.get('/my-teachers', protect, async (req, res) => {
 
         const allTeachers = await User.find({
             schoolId: req.user.schoolId,
-            role: 'teacher'
+            role: { $in: ['teacher', 'coordinator'] }
         }).select('employeeId name');
 
         const teacherMap = {};

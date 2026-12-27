@@ -10,11 +10,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../../../shared/widgets/custom_loader.dart';
 import '../../../core/theme/theme_provider.dart';
+import 'package:mobile/core/utils/permissions_helper.dart';
 
 const Map<String, String> _kRoleLabels = {
   'admin': 'Principal / Admin',
   'superadmin': 'Super Admin',
   'teacher': 'Teacher',
+  'coordinator': 'Coordinator',
   'finance': 'Finance Office',
   'librarian': 'Librarian',
   'transport_incharge': 'Transport Incharge',
@@ -77,8 +79,7 @@ class _NoticeFeedState extends ConsumerState<NoticeFeed> {
       final data = response.data ?? {};
 
       final List<dynamic> fetchedNotices = data['notices'] ?? [];
-      final String role =
-          (currentUser?['role'] ?? '').toString().toLowerCase();
+      final String role = (currentUser?['role'] ?? '').toString().toLowerCase();
       final bool isAdmin = role == 'admin' || role == 'superadmin';
 
       if (!isAdmin && ((data['unreadCount'] ?? 0) as num) > 0) {
@@ -339,8 +340,9 @@ class _NoticeFeedState extends ConsumerState<NoticeFeed> {
                             children: [
                               Expanded(
                                 child: GestureDetector(
-                                  onTap:
-                                      deleting ? null : () => Navigator.pop(ctx),
+                                  onTap: deleting
+                                      ? null
+                                      : () => Navigator.pop(ctx),
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
                                         vertical: 16),
@@ -848,8 +850,11 @@ class _NoticeFeedState extends ConsumerState<NoticeFeed> {
 
     final String userRole =
         (currentUser?['role'] ?? '').toString().toLowerCase();
-    final bool isMasterAdmin =
-        userRole == 'admin' || userRole == 'superadmin';
+    final bool isMasterAdmin = userRole == 'admin' || userRole == 'superadmin';
+    final bool canPublishGlobal =
+        hasUserPermission(currentUser, 'manageNotices');
+    final bool canPublishLocal =
+        userRole == 'teacher' || userRole == 'coordinator';
     final String currentUserId =
         (currentUser?['_id'] ?? currentUser?['id'] ?? '').toString();
 
@@ -1002,28 +1007,45 @@ class _NoticeFeedState extends ConsumerState<NoticeFeed> {
                                   ),
                                 ],
                               ),
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.15),
-                                  ),
-                                ),
-                                child: const Icon(
-                                  Icons.campaign,
-                                  color: Colors.white,
-                                  size: 24,
-                                )
-                                    .animate(
-                                        onPlay: (c) => c.repeat(reverse: true))
-                                    .scale(
-                                      begin: const Offset(0.92, 0.92),
-                                      end: const Offset(1.08, 1.08),
-                                      duration: 800.ms,
-                                    ),
-                              ),
+                              if (isMasterAdmin || canPublishGlobal || canPublishLocal)
+                             GestureDetector(
+                               onTap: () async {
+                                 await context.push(
+                                   (isMasterAdmin || canPublishGlobal)
+                                       ? '/admin/global-notice'
+                                       : '/teacher/notices',
+                                 );
+                                 if (mounted) _fetchNotices();
+                               },
+                               child: Container(
+                                 padding: const EdgeInsets.all(10),
+                                 decoration: BoxDecoration(
+                                   color: Colors.white,
+                                   borderRadius: BorderRadius.circular(16),
+                                 ),
+                                 child: const Icon(
+                                   Icons.add_rounded,
+                                   color: Color(0xFF1E6FD9),
+                                   size: 24,
+                                 ),
+                               ),
+                             )
+                           else
+                             Container(
+                               padding: const EdgeInsets.all(10),
+                               decoration: BoxDecoration(
+                                 color: Colors.white.withValues(alpha: 0.2),
+                                 borderRadius: BorderRadius.circular(16),
+                                 border: Border.all(
+                                   color: Colors.white.withValues(alpha: 0.15),
+                                 ),
+                               ),
+                               child: const Icon(
+                                 Icons.campaign,
+                                 color: Colors.white,
+                                 size: 24,
+                               ),
+                             ),
                             ],
                           ),
                           if (isMasterAdmin)
@@ -1313,8 +1335,8 @@ class _NoticeFeedState extends ConsumerState<NoticeFeed> {
                                                         BorderRadius.circular(
                                                             10),
                                                     border: Border.all(
-                                                      color: catColor
-                                                          .withValues(
+                                                      color:
+                                                          catColor.withValues(
                                                               alpha: 0.35),
                                                     ),
                                                   ),
@@ -1443,9 +1465,8 @@ class _NoticeFeedState extends ConsumerState<NoticeFeed> {
                                         GestureDetector(
                                           onTap: () {
                                             setState(() {
-                                              expandedRecipientsId = isExpanded
-                                                  ? null
-                                                  : n['_id'];
+                                              expandedRecipientsId =
+                                                  isExpanded ? null : n['_id'];
                                             });
                                           },
                                           child: Container(

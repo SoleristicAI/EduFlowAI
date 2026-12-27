@@ -26,28 +26,56 @@ const BottomNav = () => {
 
   return (
     <>
-      {/* Bottom Navigation Bar */}
-      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-100 px-10 flex justify-between items-center z-40 rounded-t-[2.5rem] shadow-[0_-15px_40px_rgba(0,0,0,0.06)] h-20 pb-0 font-sans italic text-[15px]">
-        <NavLink to="/dashboard" className={({ isActive }) => `flex flex-col items-center gap-1 transition-all ${isActive ? (isBirthday ? 'text-rose-500' : 'text-[#42A5F5]') : 'text-slate-400'}`}>
-          <Home size={20} />
-          <span className="text-[10px] font-black uppercase tracking-tighter">Home</span>
-        </NavLink>
+      {/* Compact Bottom Navigation Bar (56px) */}
+      <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200/70 z-40 rounded-t-[1.75rem] shadow-[0_-8px_24px_rgba(15,23,42,0.06)] h-14 flex items-center font-sans italic">
+        <div className="w-full max-w-3xl mx-auto px-10 sm:px-14 flex justify-between items-center">
+          <NavLink
+            to="/dashboard"
+            className={({ isActive }) =>
+              `flex flex-col items-center gap-0.5 transition-all ${
+                isActive ? (isBirthday ? 'text-rose-500' : 'text-[#42A5F5]') : 'text-slate-400 hover:text-slate-600'
+              }`
+            }
+          >
+            <Home size={18} />
+            <span className="text-[9px] font-black uppercase tracking-tight">Home</span>
+          </NavLink>
 
-        {/* Center Node Button */}
-        <div className="relative -top-4 flex flex-col items-center">
-          <div onClick={() => setShowSchoolModal(true)} className="relative cursor-pointer group">
-            <div className={`absolute inset-0 rounded-full ${isBirthday ? 'bg-rose-500/50' : 'bg-[#42A5F5]/40'} blur-2xl group-hover:blur-3xl transition-all`}></div>
-            <div className={`relative ${isBirthday ? 'bg-gradient-to-br from-fuchsia-500 to-rose-500 shadow-[0_15px_30px_rgba(244,63,94,0.4)]' : 'bg-[#42A5F5] shadow-[0_15px_30px_rgba(66,165,245,0.4)]'} text-white p-3 rounded-full border-[4px] border-white active:scale-90 transition-all`}>
-              <School size={28} />
+          {/* Center Node Button (Slim & Balanced) */}
+          <div className="relative -top-2 flex flex-col items-center">
+            <div onClick={() => setShowSchoolModal(true)} className="relative cursor-pointer group">
+              <div
+                className={`absolute inset-0 rounded-full ${
+                  isBirthday ? 'bg-rose-500/40' : 'bg-[#42A5F5]/35'
+                } blur-lg group-hover:blur-xl transition-all`}
+              />
+              <div
+                className={`relative ${
+                  isBirthday
+                    ? 'bg-gradient-to-br from-fuchsia-500 to-rose-500 shadow-[0_8px_18px_rgba(244,63,94,0.35)]'
+                    : 'bg-[#42A5F5] shadow-[0_8px_18px_rgba(66,165,245,0.35)]'
+                } text-white p-2.5 rounded-full border-[3px] border-white active:scale-90 transition-all`}
+              >
+                <School size={20} />
+              </div>
             </div>
+            <span className="mt-0.5 text-slate-500 text-[9px] font-black uppercase tracking-widest leading-none">
+              Details
+            </span>
           </div>
-          <span className="mt-1 text-slate-500 text-[10px] font-black uppercase tracking-widest">Details</span>
-        </div>
 
-        <NavLink to="/notice-feed" className={({ isActive }) => `flex flex-col items-center gap-1 transition-all ${isActive ? 'text-[#42A5F5]' : 'text-slate-400'}`}>
-          <Megaphone size={20} />
-          <span className="text-[10px] font-black uppercase tracking-tighter">Feed</span>
-        </NavLink>
+          <NavLink
+            to="/notice-feed"
+            className={({ isActive }) =>
+              `flex flex-col items-center gap-0.5 transition-all ${
+                isActive ? 'text-[#42A5F5]' : 'text-slate-400 hover:text-slate-600'
+              }`
+            }
+          >
+            <Megaphone size={18} />
+            <span className="text-[9px] font-black uppercase tracking-tight">Feed</span>
+          </NavLink>
+        </div>
       </div>
 
       {/* PORTAL MODAL */}

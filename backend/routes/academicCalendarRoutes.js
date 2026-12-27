@@ -2,7 +2,8 @@ const express = require('express');
 const router = express.Router();
 const AcademicEvent = require('../models/AcademicEvent');
 const School = require('../models/School');
-const { protect, adminOnly } = require('../middleware/authMiddleware');
+const { protect, requirePermission } = require('../middleware/authMiddleware');
+const canManageCalendar = requirePermission('manageCalendar');
 
 // Helper: DD-MM-YYYY, DD/MM/YYYY ya YYYY-MM-DD sabko DD-MM-YYYY + Date object mein convert karo
 const parseFlexibleDate = (raw) => {
@@ -29,7 +30,7 @@ const parseFlexibleDate = (raw) => {
 };
 
 // 1. Declare a New Academic Event (Admin Only)
-router.post('/declare', protect, adminOnly, async (req, res) => {
+router.post('/declare', protect, canManageCalendar, async (req, res) => {
     try {
         const { title, description, eventType, date, session } = req.body;
         const schoolId = req.user.schoolId;
@@ -70,7 +71,7 @@ router.post('/declare', protect, adminOnly, async (req, res) => {
 });
 
 // 1B. BULK DECLARE ACADEMIC EVENTS VIA CSV (Admin Only)
-router.post('/bulk-declare', protect, adminOnly, async (req, res) => {
+router.post('/bulk-declare', protect, canManageCalendar, async (req, res) => {
     try {
         const { events, session } = req.body;
         const schoolId = req.user.schoolId;
@@ -181,7 +182,7 @@ router.get('/all-events', protect, async (req, res) => {
 });
 
 // 3. Edit Existing Event (Admin Only)
-router.put('/:id', protect, adminOnly, async (req, res) => {
+router.put('/:id', protect, canManageCalendar, async (req, res) => {
     try {
         const { title, description, eventType, date } = req.body;
         const parsed = parseFlexibleDate(date);
@@ -210,7 +211,7 @@ router.put('/:id', protect, adminOnly, async (req, res) => {
 });
 
 // 4. Delete Single Event (Admin Only + School Scoped)
-router.delete('/:id', protect, adminOnly, async (req, res) => {
+router.delete('/:id', protect, canManageCalendar, async (req, res) => {
     try {
         const deleted = await AcademicEvent.findOneAndDelete({
             _id: req.params.id,
@@ -224,7 +225,7 @@ router.delete('/:id', protect, adminOnly, async (req, res) => {
 });
 
 // 5. GLOBAL RESET: Wipe ONLY the Selected Academic Year (Admin Only)
-router.delete('/actions/reset-year', protect, adminOnly, async (req, res) => {
+router.delete('/actions/reset-year', protect, canManageCalendar, async (req, res) => {
     try {
         const schoolId = req.user.schoolId;
         const targetSession = req.query.session;

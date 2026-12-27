@@ -61,6 +61,13 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
   bool isSubmitting = false;
 
   String teacherAssignedClass = '';
+  bool isCoordinator = false;
+  String currentUserId = '';
+  List<Map<String, dynamic>> teachersList = [];
+  String teacherSubMode = 'all'; // 'all' | 'specific'
+  String teacherSearch = '';
+  final List<String> selectedTeacherIds = [];
+  final TextEditingController _teacherSearchCtrl = TextEditingController();
   List<String> classes = [];
 
   // Target Modes: 'classes' | 'students'
@@ -91,6 +98,7 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
     _titleCtrl.dispose();
     _contentCtrl.dispose();
     _studentSearchCtrl.dispose();
+    _teacherSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -125,15 +133,36 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
       if (userStr != null) {
         final userMap = jsonDecode(userStr);
         teacherAssignedClass = (userMap['assignedClass'] ?? '').toString().trim();
+        isCoordinator =
+            (userMap['role'] ?? '').toString().toLowerCase() == 'coordinator';
+        currentUserId = (userMap['_id'] ?? userMap['id'] ?? '').toString();
       }
+      
 
       final response = await ApiClient.dio.get('/notices/meta/classes');
+
+      List<Map<String, dynamic>> onlyTeachers = [];
+      if (isCoordinator) {
+        try {
+          final tRes = await ApiClient.dio.get('/notices/meta/teachers');
+          if (tRes.data is List) {
+            onlyTeachers = (tRes.data as List)
+                .whereType()
+                .map((e) => Map<String, dynamic>.from(e))
+                .where((t) =>
+                    t['role'] == 'teacher' &&
+                    t['_id']?.toString() != currentUserId)
+                .toList();
+          }
+        } catch (_) {}
+      }
       final List<String> sorted =
           response.data is List ? _sortGrades(response.data) : [];
 
       if (mounted) {
         setState(() {
           classes = sorted;
+          teachersList = onlyTeachers;
           if (!isRefresh &&
               selectedClasses.isEmpty &&
               teacherAssignedClass.isNotEmpty) {
@@ -220,6 +249,40 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
       };
     }
 
+    if (targetMode == 'teachers') {
+      if (teacherSubMode == 'all') {
+        return {
+          'audience': 'specific_staff',
+          'targetGrade': 'All',
+          'targetUsers': teachersList.map((t) => t['_id'].toString()).toList(),
+          'targetSummary': 'All Teachers (${teachersList.length})',
+        };
+      }
+      final chosen = teachersList
+          .where((t) => selectedTeacherIds.contains(t['_id'].toString()))
+          .toList();
+      final String summary = chosen.isEmpty
+          ? 'No teacher selected'
+          : chosen.length == 1
+              ? '${chosen[0]['name']} (Teacher)'
+              : '${chosen.length} Selected Teachers';
+      return {
+        'audience': 'specific_staff',
+        'targetGrade': 'All',
+        'targetUsers': List<String>.from(selectedTeacherIds),
+        'targetSummary': summary,
+      };
+    }
+
+    if (targetMode == 'admin') {
+      return {
+        'audience': 'direct_admin',
+        'targetGrade': 'All',
+        'targetUsers': <String>[],
+        'targetSummary': 'Principal / School Admin (Direct)',
+      };
+    }
+
     final List<Map<String, dynamic>> chosen =
         selectedStudentsMap.values.toList();
     final List<String> ids = chosen.map((s) => s['_id'].toString()).toList();
@@ -262,6 +325,16 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
     if (targetMode == 'students' && selectedStudentsMap.isEmpty) {
       _showToast("Please select at least one student! ⚠️", isError: true);
       return;
+    }
+    if (targetMode == 'teachers') {
+      if (teacherSubMode == 'all' && teachersList.isEmpty) {
+        _showToast("No teachers found in school directory! ⚠️", isError: true);
+        return;
+      }
+      if (teacherSubMode == 'specific' && selectedTeacherIds.isEmpty) {
+        _showToast("Please select at least one teacher! ⚠️", isError: true);
+        return;
+      }
     }
 
     final payload = _buildPayload();
@@ -320,7 +393,7 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        "Send Class Notice?",
+                        isCoordinator ? "Confirm Notice Send?" : "Send Class Notice?",
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w900,
@@ -521,10 +594,10 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
         ...payload,
       });
 
-      _showToast("Notice sent to students successfully! 📡");
+      _showToast("Notice published successfully! 📡");
 
       Future.delayed(const Duration(milliseconds: 1400), () {
-        if (mounted) context.go('/teacher/home');
+        if (mounted) context.go(isCoordinator ? '/coordinator/dashboard' : '/teacher/home');
       });
     } catch (e) {
       String err = "Failed to post notice. 🛡️";
@@ -606,7 +679,7 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
         if (context.canPop()) {
           context.pop();
         } else {
-          context.go('/teacher/home');
+          context.go(isCoordinator ? '/coordinator/dashboard' : '/teacher/home');
         }
       },
       child: AnimatedContainer(
@@ -667,7 +740,7 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
                                 if (context.canPop()) {
                                   context.pop();
                                 } else {
-                                  context.go('/teacher/home');
+                                  context.go(isCoordinator ? '/coordinator/dashboard' : '/teacher/home');
                                 }
                               },
                               child: Container(
@@ -690,10 +763,12 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Text(
-                                    "Class Updates",
+                                  Text(
+                                    isCoordinator ? "Coordinator Broadcast" : "Class Updates",
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 25,
+                                      fontSize: isCoordinator ? 20 : 25,
                                       fontWeight: FontWeight.w900,
                                       color: Colors.white,
                                       fontStyle: FontStyle.italic,
@@ -702,7 +777,7 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    "CLASSES OR SPECIFIC STUDENTS",
+                                    isCoordinator ? "CLASSES, STUDENTS, TEACHERS OR ADMIN" : "CLASSES OR SPECIFIC STUDENTS",
                                     style: TextStyle(
                                       fontSize: 8.5,
                                       fontWeight: FontWeight.w900,
@@ -850,6 +925,43 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
                                         ),
                                       ],
                                     ),
+
+                                    if (isCoordinator) ...[
+                                      const SizedBox(height: 10),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: _buildModeCard(
+                                              active: targetMode == 'teachers',
+                                              icon: Icons.groups_rounded,
+                                              title: "TEACHERS",
+                                              subtitle: "All or Specific",
+                                              inputBg: inputBg,
+                                              cardBorder: cardBorder,
+                                              textPrimary: textColorPrimary,
+                                              textSecondary: textColorSecondary,
+                                              onTap: () => setState(() =>
+                                                  targetMode = 'teachers'),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: _buildModeCard(
+                                              active: targetMode == 'admin',
+                                              icon: Icons.admin_panel_settings_rounded,
+                                              title: "ADMIN",
+                                              subtitle: "Direct Private",
+                                              inputBg: inputBg,
+                                              cardBorder: cardBorder,
+                                              textPrimary: textColorPrimary,
+                                              textSecondary: textColorSecondary,
+                                              onTap: () => setState(
+                                                  () => targetMode = 'admin'),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
 
                                     const SizedBox(height: 14),
 
@@ -1405,6 +1517,164 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
                                           ],
                                         ),
                                       ),
+                                      // MODE C: COORDINATOR -> TEACHERS PICKER
+                                    if (isCoordinator &&
+                                        targetMode == 'teachers')
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.all(14),
+                                        decoration: BoxDecoration(
+                                          color: inputBg,
+                                          borderRadius:
+                                              BorderRadius.circular(22),
+                                          border: Border.all(color: cardBorder),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                ChoiceChip(
+                                                  label: Text(
+                                                      'All Teachers (${teachersList.length})'),
+                                                  selected:
+                                                      teacherSubMode == 'all',
+                                                  onSelected: (_) => setState(
+                                                      () => teacherSubMode =
+                                                          'all'),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                ChoiceChip(
+                                                  label: Text(
+                                                      'Specific (${selectedTeacherIds.length})'),
+                                                  selected: teacherSubMode ==
+                                                      'specific',
+                                                  onSelected: (_) => setState(
+                                                      () => teacherSubMode =
+                                                          'specific'),
+                                                ),
+                                              ],
+                                            ),
+                                            if (teacherSubMode ==
+                                                'specific') ...[
+                                              const SizedBox(height: 10),
+                                              TextField(
+                                                controller: _teacherSearchCtrl,
+                                                onChanged: (v) => setState(
+                                                    () => teacherSearch = v),
+                                                decoration: InputDecoration(
+                                                  hintText:
+                                                      'Search teacher name or ID...',
+                                                  prefixIcon: const Icon(
+                                                      Icons.search,
+                                                      size: 17),
+                                                  filled: true,
+                                                  fillColor: cardColor,
+                                                  isDense: true,
+                                                  border: OutlineInputBorder(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            14),
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 8),
+                                              ConstrainedBox(
+                                                constraints:
+                                                    const BoxConstraints(
+                                                        maxHeight: 190),
+                                                child: ListView(
+                                                  shrinkWrap: true,
+                                                  children: teachersList
+                                                      .where((t) {
+                                                    final q = teacherSearch
+                                                        .trim()
+                                                        .toLowerCase();
+                                                    if (q.isEmpty) return true;
+                                                    return (t['name'] ?? '')
+                                                            .toString()
+                                                            .toLowerCase()
+                                                            .contains(q) ||
+                                                        (t['employeeId'] ?? '')
+                                                            .toString()
+                                                            .toLowerCase()
+                                                            .contains(q);
+                                                  }).map((t) {
+                                                    final tid =
+                                                        t['_id'].toString();
+                                                    final checked =
+                                                        selectedTeacherIds
+                                                            .contains(tid);
+                                                    return CheckboxListTile(
+                                                      value: checked,
+                                                      dense: true,
+                                                      contentPadding:
+                                                          EdgeInsets.zero,
+                                                      title: Text(
+                                                        (t['name'] ?? '')
+                                                            .toString(),
+                                                        style: TextStyle(
+                                                          fontSize: 12.5,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          color:
+                                                              textColorPrimary,
+                                                        ),
+                                                      ),
+                                                      subtitle: Text(
+                                                        (t['employeeId'] ?? '')
+                                                            .toString(),
+                                                        style: TextStyle(
+                                                          fontSize: 10,
+                                                          color:
+                                                              textColorSecondary,
+                                                        ),
+                                                      ),
+                                                      onChanged: (_) {
+                                                        setState(() {
+                                                          if (checked) {
+                                                            selectedTeacherIds
+                                                                .remove(tid);
+                                                          } else {
+                                                            selectedTeacherIds
+                                                                .add(tid);
+                                                          }
+                                                        });
+                                                      },
+                                                    );
+                                                  }).toList(),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+
+                                    // MODE D: COORDINATOR -> DIRECT ADMIN
+                                    if (isCoordinator && targetMode == 'admin')
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.all(14),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF1E6FD9)
+                                              .withValues(alpha: 0.1),
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                          border: Border.all(
+                                            color: const Color(0xFF1E6FD9)
+                                                .withValues(alpha: 0.3),
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          "Direct Private Notice: Delivered exclusively to the School Principal / Admin's Notice Board.",
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF1E6FD9),
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ).animate().fadeIn().slideY(begin: 0.06),
@@ -1714,7 +1984,7 @@ class _TeacherNoticesState extends ConsumerState<TeacherNotices> {
                                             Text(
                                               isSubmitting
                                                   ? "SENDING..."
-                                                  : "REVIEW & NOTIFY STUDENTS",
+                                                  : isCoordinator ? "REVIEW & SEND NOTICE" : "REVIEW & NOTIFY STUDENTS",
                                               style: const TextStyle(
                                                 fontSize: 11.5,
                                                 fontWeight: FontWeight.w900,

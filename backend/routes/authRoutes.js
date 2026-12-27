@@ -66,6 +66,16 @@ router.put('/change-password', protect, changePassword);
 router.post('/send-otp', sendResetOTP);
 router.post('/reset-password', resetPassword);
 
+router.get('/me', protect, async (req, res) => {
+    try {
+        const user = await User.findById(req.user._id).select('-password');
+        if (!user) return res.status(404).json({ message: 'User not found' });
+        res.json(user);
+    } catch {
+        res.status(500).json({ message: 'Failed to sync user profile' });
+    }
+});
+
 // 🔥 UPDATE PROFILE ROUTE (Uses uploadCloudinary) 🔥
 router.put('/update-profile', protect, (req, res, next) => {
     uploadCloudinary.single('avatar')(req, res, function (err) {
@@ -263,14 +273,24 @@ router.post('/bulk-register-teachers', protect, uploadLocal.single('file'), asyn
         let errors = [];
         let generatedCredentials = []; 
 
-        const lastTeacher = await User.findOne({ 
-            schoolId, role: { $in: ['teacher', 'finance'] }, employeeId: { $exists: true, $ne: null }
-        }).sort({ employeeId: -1 }); 
+        const lastTeacher = await User.findOne({
+            schoolId, role: { $in: ['teacher', 'finance'] }, employeeId: { $regex: /^EMP\d+$/ }
+        }).sort({ employeeId: -1 });
 
-        let nextSerial = 1;
-        if (lastTeacher && lastTeacher.employeeId && lastTeacher.employeeId.startsWith('EMP')) {
-            const lastNo = parseInt(lastTeacher.employeeId.replace('EMP', ''));
-            if (!isNaN(lastNo)) nextSerial = lastNo + 1;
+        let nextEmpSerial = 1;
+        if (lastTeacher?.employeeId) {
+            const lastNo = parseInt(lastTeacher.employeeId.replace('EMP', ''), 10);
+            if (!isNaN(lastNo)) nextEmpSerial = lastNo + 1;
+        }
+
+        const lastCoord = await User.findOne({
+            schoolId, role: 'coordinator', employeeId: { $regex: /^CRD\d+$/ }
+        }).sort({ employeeId: -1 });
+
+        let nextCoordSerial = 1;
+        if (lastCoord?.employeeId) {
+            const lastNo = parseInt(lastCoord.employeeId.replace('CRD', ''), 10);
+            if (!isNaN(lastNo)) nextCoordSerial = lastNo + 1;
         }
 
         for (const data of jsonArray) {
@@ -278,8 +298,17 @@ router.post('/bulk-register-teachers', protect, uploadLocal.single('file'), asyn
                 if (!data.name || data.name.trim() === '') continue;
 
                 const tName = data.name.trim();
-                const tRole = (data.role && data.role.toLowerCase() === 'finance') ? 'finance' : 'teacher';
-                const generatedID = `EMP${nextSerial.toString().padStart(3, '0')}`;
+                const rawRole = (data.role || 'teacher').trim().toLowerCase();
+                const tRole = rawRole === 'finance'
+                    ? 'finance'
+                    : rawRole === 'coordinator'
+                        ? 'coordinator'
+                        : 'teacher';
+
+                const isCoord = tRole === 'coordinator';
+                const generatedID = isCoord
+                    ? `CRD${nextCoordSerial.toString().padStart(3, '0')}`
+                    : `EMP${nextEmpSerial.toString().padStart(3, '0')}`;
                 
                 const firstName = tName.split(" ")[0].toLowerCase().replace(/[^a-z0-9]/g, '');
                 const autoEmail = `${firstName}${generatedID.toLowerCase()}@sch${schoolCode}.in`;
@@ -297,7 +326,8 @@ router.post('/bulk-register-teachers', protect, uploadLocal.single('file'), asyn
                 const emailExists = await User.findOne({ email: autoEmail });
                 if (emailExists) {
                     errors.push(`${tName}: Email collision detected.`);
-                    nextSerial++; 
+                    if (isCoord) nextCoordSerial++;
+                    else nextEmpSerial++; 
                     continue;
                 }
 
@@ -314,6 +344,18 @@ router.post('/bulk-register-teachers', protect, uploadLocal.single('file'), asyn
                     employeeId: generatedID,
                     subjects: data.subjects ? data.subjects.split(',').map(s => s.trim()).filter(Boolean) : [],
                     assignedClass: data.assignedClass ? data.assignedClass.trim().toUpperCase() : null,
+                    designation: isCoord ? (data.designation?.trim() || 'Academic Coordinator') : '',
+                    allowedClasses: isCoord && data.allowedClasses
+                        ? data.allowedClasses.split(',').map(c => c.trim().toUpperCase()).filter(Boolean)
+                        : [],
+                    permissions: isCoord ? {
+                        proxyAttendance: true,
+                        manageStaffAttendance: true,
+                        viewTeachingLogs: true,
+                        manageArrangements: true,
+                        manageTimetable: false,
+                        manageDatesheet: false
+                    } : undefined,
                     fatherName: data.fatherName ? data.fatherName.trim() : "F",
                     motherName: data.motherName ? data.motherName.trim() : "M",
                     dob: isoDob, 
@@ -335,7 +377,8 @@ router.post('/bulk-register-teachers', protect, uploadLocal.single('file'), asyn
                     password: autoPassword
                 });
 
-                nextSerial++;
+                if (isCoord) nextCoordSerial++;
+                else nextEmpSerial++;
                 successCount++;
 
             } catch (err) {

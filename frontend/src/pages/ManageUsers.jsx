@@ -2,12 +2,13 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
     ArrowLeft, UserCheck, Edit3, Trash2, X, GraduationCap, Mail, Search,
     Database, Check, AlertCircle, Phone, Camera, Users, ArrowUpRight,
-    PlusCircle, RefreshCw, ShieldCheck, BookOpen
+    PlusCircle, RefreshCw, ShieldCheck, BookOpen, Zap
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import API from '../api';
 import Toast from '../components/Toast';
 import { motion, AnimatePresence } from 'framer-motion';
+import { PERMISSION_CATALOG, EMPTY_PERMISSIONS, countActivePermissions } from '../utils/permissions';
 
 const BASE_URL = import.meta.env.VITE_API_URL
     ? import.meta.env.VITE_API_URL.replace('/api', '')
@@ -15,6 +16,7 @@ const BASE_URL = import.meta.env.VITE_API_URL
 
 const ROLE_META = {
     teacher: { label: 'Teacher', badge: 'bg-violet-50 dark:bg-violet-500/15 text-violet-600 dark:text-violet-300 border-violet-200 dark:border-violet-500/30' },
+    coordinator: { label: 'Coordinator', badge: 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30' },
     finance: { label: 'Finance', badge: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30' },
     librarian: { label: 'Librarian', badge: 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30' },
     transport_incharge: { label: 'Transport Incharge', badge: 'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-200 dark:border-amber-500/30' },
@@ -75,6 +77,58 @@ const ManageUsers = () => {
     // Delete Modal States
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [isDeleting, setIsDeleting] = useState(false);
+
+    // Delegation / Permissions Modal States
+    const [permUser, setPermUser] = useState(null);
+    const [permDraft, setPermDraft] = useState(EMPTY_PERMISSIONS);
+    const [permClasses, setPermClasses] = useState([]);
+    const [permDesignation, setPermDesignation] = useState('');
+    const [allSchoolGrades, setAllSchoolGrades] = useState([]);
+    const [savingPerms, setSavingPerms] = useState(false);
+
+    const openPermissionsModal = async (u) => {
+        setPermUser(u);
+        setPermDraft({
+            proxyAttendance: Boolean(u.permissions?.proxyAttendance ?? (u.role === 'coordinator')),
+            manageStaffAttendance: Boolean(u.permissions?.manageStaffAttendance ?? (u.role === 'coordinator')),
+            manageArrangements: Boolean(u.permissions?.manageArrangements ?? (u.role === 'coordinator')),
+            viewTeachingLogs: Boolean(u.permissions?.viewTeachingLogs ?? (u.role === 'coordinator')),
+            manageTimetable: Boolean(u.permissions?.manageTimetable),
+            manageDatesheet: Boolean(u.permissions?.manageDatesheet),
+            manageAdmitCards: Boolean(u.permissions?.manageAdmitCards),
+            manageCalendar: Boolean(u.permissions?.manageCalendar),
+            manageNotices: Boolean(u.permissions?.manageNotices),
+            manageFeedback: Boolean(u.permissions?.manageFeedback),
+            manageSessionUpgrade: Boolean(u.permissions?.manageSessionUpgrade)
+        });
+        setPermClasses(Array.isArray(u.allowedClasses) ? u.allowedClasses : []);
+        setPermDesignation(u.designation || '');
+        if (allSchoolGrades.length === 0) {
+            try {
+                const { data } = await API.get('/users/grades/all');
+                setAllSchoolGrades(sortGradesList(Array.isArray(data) ? data : []));
+            } catch {}
+        }
+    };
+
+    const handleSavePermissions = async () => {
+        if (!permUser) return;
+        setSavingPerms(true);
+        try {
+            const { data } = await API.put(`/users/permissions/${permUser._id}`, {
+                permissions: permDraft,
+                allowedClasses: permClasses,
+                designation: permDesignation
+            });
+            triggerToast(data.message || 'Powers updated! ✅', 'success');
+            setPermUser(null);
+            fetchAllStaff();
+        } catch (err) {
+            triggerToast(err.response?.data?.message || 'Failed to update powers ❌', 'error');
+        } finally {
+            setSavingPerms(false);
+        }
+    };
 
     // Toast
     const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
@@ -168,7 +222,7 @@ const ManageUsers = () => {
         setAvatarFile(null);
         setAvatarPreview(getAvatarUrl(u.avatar));
 
-        if (u.role === 'teacher') {
+        if (['teacher', 'coordinator'].includes(u.role)) {
             try {
                 const { data } = await API.get('/users/available-classes');
                 setFreeClasses(sortGradesList(Array.isArray(data) ? data : []));
@@ -209,7 +263,7 @@ const ManageUsers = () => {
         try {
             const payload = new FormData();
             payload.append('name', (editingUser.name || '').trim());
-            if (['student', 'teacher', 'finance'].includes(editingUser.role)) {
+            if (['student', 'teacher', 'coordinator', 'finance'].includes(editingUser.role)) {
                 const cleanRegEmail = (editingUser.registeredEmail || '').trim().toLowerCase();
                 if (cleanRegEmail && !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(cleanRegEmail)) {
                     setIsSaving(false);
@@ -227,7 +281,7 @@ const ManageUsers = () => {
                 payload.append('religion', editingUser.religion || '');
             }
 
-            if (editingUser.role === 'teacher') {
+            if (['teacher', 'coordinator'].includes(editingUser.role)) {
                 payload.append('subjects', subjectsInput);
                 payload.append('assignedClass', editingUser.assignedClass || '');
             }
@@ -409,6 +463,7 @@ const ManageUsers = () => {
                             {[
                                 { id: 'ALL', label: 'All Staff' },
                                 { id: 'teacher', label: 'Teachers' },
+                                { id: 'coordinator', label: 'Coordinators' },
                                 { id: 'finance', label: 'Finance' },
                                 { id: 'librarian', label: 'Librarian' },
                                 { id: 'transport_incharge', label: 'Transport' },
@@ -510,13 +565,19 @@ const ManageUsers = () => {
                                                     <span className={`px-2 py-0.5 rounded-md border text-[10px] font-black uppercase tracking-wider ${rMeta.badge}`}>
                                                         {resolvedRole === 'student' ? `Class ${u.grade}` : rMeta.label}
                                                     </span>
-                                                    {u.role === 'teacher' && u.assignedClass && (
+                                                    {['teacher', 'coordinator'].includes(u.role) && u.assignedClass && (
                                                         <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-500/15 text-[#42A5F5] text-[10px] font-black uppercase">
                                                             CT: {u.assignedClass}
                                                         </span>
                                                     )}
 
-                                                    {['student', 'teacher', 'finance'].includes(resolvedRole) && !u.registeredEmail && (
+                                                    {['teacher', 'coordinator'].includes(resolvedRole) && countActivePermissions(u) > 0 && (
+                                                        <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[10px] font-black uppercase inline-flex items-center gap-1">
+                                                            <Zap size={10} /> {countActivePermissions(u)} Powers
+                                                        </span>
+                                                    )}
+
+                                                    {['student', 'teacher', 'coordinator', 'finance'].includes(resolvedRole) && !u.registeredEmail && (
                                                         <span className="px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-500/15 text-rose-500 text-[10px] font-black uppercase">
                                                             Gmail Pending
                                                         </span>
@@ -565,6 +626,17 @@ const ManageUsers = () => {
                                         >
                                             <Edit3 size={14} /> Edit Profile
                                         </button>
+
+                                        {['teacher', 'coordinator'].includes(resolvedRole) && (
+                                            <button
+                                                type="button"
+                                                onClick={() => openPermissionsModal(u)}
+                                                className="py-2.5 px-3.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-600 hover:text-white text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                                            >
+                                                <Zap size={14} /> Powers
+                                            </button>
+                                        )}
+
                                         <button
                                             type="button"
                                             onClick={() => setDeleteTarget(u)}
@@ -652,7 +724,7 @@ const ManageUsers = () => {
 
                                         <div className="flex-1 min-w-0 text-center sm:text-left space-y-1">
                                             <p className="text-xs font-black text-slate-400 uppercase tracking-wider">
-                                                {['student', 'teacher', 'finance'].includes(editingUser.role)
+                                                {['student', 'teacher', 'coordinator', 'finance'].includes(editingUser.role)
                                                     ? 'Login ID (Read-Only)'
                                                     : 'Registered Email (Read-Only)'}
                                             </p>
@@ -704,7 +776,7 @@ const ManageUsers = () => {
                                             />
                                         </div>
 
-                                        {['student', 'teacher', 'finance'].includes(editingUser.role) && (
+                                        {['student', 'teacher', 'coordinator', 'finance'].includes(editingUser.role) && (
                                             <div className="sm:col-span-2">
                                                 <label className="text-[10px] font-black text-[#42A5F5] uppercase tracking-widest ml-1 mb-1.5 block">
                                                     Registered Email ID (Gmail Only — For OTP Reset)
@@ -798,8 +870,8 @@ const ManageUsers = () => {
                                             </div>
                                         )}
 
-                                        {/* Teacher-Specific Controls */}
-                                        {editingUser.role === 'teacher' && (
+                                        {/* Teacher & Coordinator Teaching Controls */}
+                                     {['teacher', 'coordinator'].includes(editingUser.role) && (
                                             <>
                                                 <div>
                                                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 mb-1.5 block">
@@ -954,6 +1026,148 @@ const ManageUsers = () => {
                     </div>
                 )}
             </AnimatePresence>
+
+            {/* ==================== DELEGATED POWERS MODAL ==================== */}
+            <AnimatePresence>
+                {permUser && (
+                    <div className="fixed inset-0 z-[245] flex items-center justify-center p-4">
+                        <motion.div
+                            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                            onClick={() => !savingPerms && setPermUser(null)}
+                            className="absolute inset-0 bg-slate-950/70 backdrop-blur-md"
+                        />
+                        <motion.div
+                            initial={{ scale: 0.94, opacity: 0, y: 20 }}
+                            animate={{ scale: 1, opacity: 1, y: 0 }}
+                            exit={{ scale: 0.94, opacity: 0, y: 20 }}
+                            className="relative z-10 w-full max-w-xl max-h-[90vh] bg-white dark:bg-[#131C31] rounded-[2.5rem] shadow-2xl border border-slate-200 dark:border-slate-700 flex flex-col overflow-hidden"
+                        >
+                            <div className="px-6 py-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                                <div className="flex items-center gap-3">
+                                    <div className="p-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                                        <Zap size={20} />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-lg font-black text-slate-800 dark:text-white">
+                                            Delegate Powers
+                                        </h3>
+                                        <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                                            {permUser.name} • {ROLE_META[permUser.role]?.label || permUser.role}
+                                        </p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    disabled={savingPerms}
+                                    onClick={() => setPermUser(null)}
+                                    className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-rose-500"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+
+                            <div className="p-6 overflow-y-auto space-y-4 flex-1">
+                                <div>
+                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 mb-1.5 block">
+                                        Designation / Role Title (Optional)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        placeholder="e.g. Primary Wing Coordinator / Exam Incharge"
+                                        value={permDesignation}
+                                        onChange={(e) => setPermDesignation(e.target.value)}
+                                        className="w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-800 dark:text-white outline-none focus:border-[#42A5F5]"
+                                    />
+                                </div>
+
+                                <div className="space-y-2.5">
+                                    {PERMISSION_CATALOG.map((item) => {
+                                        const enabled = Boolean(permDraft[item.key]);
+                                        return (
+                                            <button
+                                                key={item.key}
+                                                type="button"
+                                                onClick={() => setPermDraft((p) => ({ ...p, [item.key]: !p[item.key] }))}
+                                                className={`w-full p-4 rounded-2xl border text-left flex items-center justify-between gap-4 transition-all ${
+                                                    enabled
+                                                        ? 'bg-blue-50/80 dark:bg-blue-500/15 border-[#42A5F5]'
+                                                        : 'bg-slate-50 dark:bg-[#0B1120] border-slate-200 dark:border-slate-800'
+                                                }`}
+                                            >
+                                                <div className="min-w-0">
+                                                    <p className="text-sm font-black text-slate-800 dark:text-white">{item.label}</p>
+                                                    <p className="text-xs font-semibold text-slate-400 mt-0.5">{item.desc}</p>
+                                                </div>
+                                                <div className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${enabled ? 'bg-[#42A5F5]' : 'bg-slate-300 dark:bg-slate-700'}`}>
+                                                    <div className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${enabled ? 'translate-x-5' : 'translate-x-0'}`} />
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {allSchoolGrades.length > 0 && (
+                                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 space-y-2.5">
+                                        <div className="flex items-center justify-between">
+                                            <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                                                Class / Wing Scope (For Proxy &amp; Logs)
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={() => setPermClasses([])}
+                                                className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase ${
+                                                    permClasses.length === 0 ? 'bg-[#42A5F5] text-white' : 'bg-white dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700'
+                                                }`}
+                                            >
+                                                {permClasses.length === 0 ? '✓ All Classes' : 'Allow All'}
+                                            </button>
+                                        </div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {allSchoolGrades.map((g) => {
+                                                const active = permClasses.includes(g);
+                                                return (
+                                                    <button
+                                                        key={g}
+                                                        type="button"
+                                                        onClick={() => setPermClasses((prev) => prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g])}
+                                                        className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase border transition-all ${
+                                                            active
+                                                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                                                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                                        }`}
+                                                    >
+                                                        Class {g}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="px-6 py-4 bg-slate-50 dark:bg-[#0B1120] border-t border-slate-100 dark:border-slate-800 flex gap-3">
+                                <button
+                                    type="button"
+                                    disabled={savingPerms}
+                                    onClick={() => setPermUser(null)}
+                                    className="flex-1 py-3.5 rounded-2xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-black uppercase text-xs"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={savingPerms}
+                                    onClick={handleSavePermissions}
+                                    className="flex-[1.8] py-3.5 rounded-2xl bg-gradient-to-r from-[#42A5F5] to-blue-600 text-white font-black uppercase text-xs tracking-widest shadow-lg flex items-center justify-center gap-2 active:scale-95 transition-all"
+                                >
+                                    {savingPerms ? 'Saving...' : <><Check size={16} /> Save Delegated Powers</>}
+                                </button>
+                            </div>
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
+
         </div>
     );
 };

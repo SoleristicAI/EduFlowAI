@@ -129,6 +129,15 @@ import LibraryMembers from './pages/librarian/LibraryMembers';
 import LibrarySettings from './pages/librarian/LibrarySettings';
 import LibraryReports from './pages/librarian/LibraryReports';
 
+// Staff Operations, Coordinator, Teaching Logs & Payroll Hub
+import CoordinatorHome from './pages/staff/CoordinatorHome';
+import StaffAttendanceHub from './pages/staff/StaffAttendanceHub';
+import MorningArrangements from './pages/staff/MorningArrangements';
+import TeachingLogHub from './pages/staff/TeachingLogHub';
+import PayrollHub from './pages/staff/PayrollHub';
+import MyStaffAttendance from './pages/staff/MyStaffAttendance';
+import MyPayslips from './pages/staff/MyPayslips';
+
 import { useTheme } from './context/ThemeContext';
 const VisualMatrix = () => {
   return (
@@ -160,7 +169,7 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [showPass, setShowPass] = useState(false); // Password visibility toggle ke liye
   const [showConfirm, setShowConfirm] = useState(false); // 👈 YE NAYI WALI ADD KAR DE
-const [showBypass, setShowBypass] = useState(false);
+  const [showBypass, setShowBypass] = useState(false);
   const [bypassStep, setBypassStep] = useState(1); // 1: Identity Input, 2: OTP & New Password
   const [bypassData, setBypassData] = useState({ identity: '', otp: '', newPassword: '', confirmPassword: '' });
   const [bypassLoading, setBypassLoading] = useState(false);
@@ -190,7 +199,25 @@ const [showBypass, setShowBypass] = useState(false);
   useEffect(() => {
     const savedUser = localStorage.getItem('user');
     if (savedUser) {
-      setUser(JSON.parse(savedUser));
+      const parsed = JSON.parse(savedUser);
+      setUser(parsed);
+      // Silently refresh latest permissions / allowedClasses / baseSalary from server
+      API.get('/auth/me')
+        .then(({ data }) => {
+          if (data?._id) {
+            const merged = {
+              ...parsed,
+              permissions: data.permissions || {},
+              allowedClasses: data.allowedClasses || [],
+              designation: data.designation || '',
+              assignedClass: data.assignedClass ?? parsed.assignedClass,
+              baseSalary: data.baseSalary ?? parsed.baseSalary
+            };
+            setUser(merged);
+            localStorage.setItem('user', JSON.stringify(merged));
+          }
+        })
+        .catch(() => { });
     }
     setCheckingAuth(false);
   }, []);
@@ -224,6 +251,8 @@ const [showBypass, setShowBypass] = useState(false);
         navigate("/transport/dashboard");
       } else if (data.role === 'librarian') {
         navigate("/librarian/dashboard");
+      } else if (data.role === 'coordinator') {
+        navigate("/coordinator/dashboard");
       } else {
         navigate("/");
       }
@@ -487,11 +516,10 @@ const [showBypass, setShowBypass] = useState(false);
                         <motion.div
                           initial={{ opacity: 0, y: -6 }}
                           animate={{ opacity: 1, y: 0 }}
-                          className={`p-3.5 rounded-2xl border flex items-start gap-2.5 text-xs font-bold ${
-                            bypassMsg.type === 'success'
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                              : 'bg-rose-50 border-rose-200 text-rose-600'
-                          }`}
+                          className={`p-3.5 rounded-2xl border flex items-start gap-2.5 text-xs font-bold ${bypassMsg.type === 'success'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                            : 'bg-rose-50 border-rose-200 text-rose-600'
+                            }`}
                         >
                           <Zap size={15} className="shrink-0 mt-0.5" />
                           <span>{bypassMsg.text}</span>
@@ -605,11 +633,10 @@ const [showBypass, setShowBypass] = useState(false);
                                 placeholder="Confirm New Password"
                                 value={bypassData.confirmPassword}
                                 onChange={(e) => setBypassData({ ...bypassData, confirmPassword: e.target.value })}
-                                className={`w-full bg-slate-50 pl-11 pr-12 py-3.5 rounded-2xl border text-sm font-bold text-slate-800 outline-none focus:bg-white ${
-                                  bypassData.confirmPassword && bypassData.newPassword !== bypassData.confirmPassword
-                                    ? 'border-rose-400 focus:border-rose-500'
-                                    : 'border-slate-200 focus:border-[#42A5F5]'
-                                }`}
+                                className={`w-full bg-slate-50 pl-11 pr-12 py-3.5 rounded-2xl border text-sm font-bold text-slate-800 outline-none focus:bg-white ${bypassData.confirmPassword && bypassData.newPassword !== bypassData.confirmPassword
+                                  ? 'border-rose-400 focus:border-rose-500'
+                                  : 'border-slate-200 focus:border-[#42A5F5]'
+                                  }`}
                                 required
                               />
                               <button
@@ -665,8 +692,11 @@ const [showBypass, setShowBypass] = useState(false);
   //     localStorage.removeItem('theme');
   // }, []);
 
-  const dashboardPaths = ["/", "/dashboard", "/superadmin/dashboard", "/finance/dashboard", "/transport/dashboard", "/librarian/dashboard"];
+  const dashboardPaths = ["/", "/dashboard", "/superadmin/dashboard", "/finance/dashboard", "/transport/dashboard", "/librarian/dashboard", "/coordinator/dashboard"];
   const isDashboard = dashboardPaths.includes(location.pathname);
+  const fullBleedPrefixes = ["/staff/", "/payroll", "/teaching-logs", "/admin/"];
+  const isFullBleedPage = fullBleedPrefixes.some((p) => location.pathname.startsWith(p));
+  const showBottomNav = ["/", "/dashboard"].includes(location.pathname) && ["student", "teacher"].includes(user.role);
 
   return (
     // 🔥 FIX 1: Main div ka background sirf wahi set karo jahan zaroori ho, takki Library/Transport ke apne colors clash na karein. 🔥
@@ -687,8 +717,13 @@ const [showBypass, setShowBypass] = useState(false);
       <AdminLayout
         isAdmin={user?.role === 'admin'}
         onSupportClick={() => setIsTechModalOpen(true)}
-        fallbackClassName={`relative z-0 overflow-x-hidden ${isDashboard ? 'pt-20 pb-32 min-h-screen' : 'pt-6 pb-32 min-h-screen'
-          } bg-[#F8FAFC]`}
+        fallbackClassName={`relative z-0 overflow-x-hidden ${
+          isDashboard
+            ? 'pt-16 pb-20 min-h-screen'
+            : isFullBleedPage
+              ? 'pt-0 pb-0 min-h-screen'
+              : 'pt-6 pb-32 min-h-screen'
+        } bg-[#F1F5F9]`}
       >
         <Routes>
           {/* Main Dashboard Logic based on Role */}
@@ -698,8 +733,9 @@ const [showBypass, setShowBypass] = useState(false);
                 user.role === 'finance' ? <FinanceDashboard searchQuery={searchQuery} /> :
                   user.role === 'transport_incharge' ? <TransportDashboard /> :
                     user.role === 'librarian' ? <LibrarianDashboard /> :
-                      user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
-                        <StudentHome user={user} searchQuery={searchQuery} />
+                      user.role === 'coordinator' ? <CoordinatorHome user={user} searchQuery={searchQuery} /> :
+                        user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
+                          <StudentHome user={user} searchQuery={searchQuery} />
           } />
 
           <Route path="/dashboard" element={
@@ -708,6 +744,7 @@ const [showBypass, setShowBypass] = useState(false);
                 user.role === 'finance' ? <FinanceDashboard searchQuery={searchQuery} /> :
                   user.role === 'transport_incharge' ? <TransportDashboard /> :
                     user.role === 'librarian' ? <LibrarianDashboard /> :
+                    user.role === 'coordinator' ? <CoordinatorHome user={user} searchQuery={searchQuery} /> :
                       user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
                         <StudentHome user={user} searchQuery={searchQuery} />
           } />
@@ -721,7 +758,7 @@ const [showBypass, setShowBypass] = useState(false);
           <Route path="/superadmin/technical" element={<SuperAdminTechnical />} />
 
           {/* Timetable & Admin Management */}
-          <Route path="/timetable" element={user.role === 'teacher' ? <TeacherSchedule user={user} /> : <Timetable user={user} />} />
+          <Route path="/timetable" element={['teacher', 'coordinator'].includes(user.role) ? <TeacherSchedule user={user} /> : <Timetable user={user} />} />
           <Route path="/admin/timetable" element={<AdminTimetable />} />
           <Route path="/admin/student-report/:studentId" element={<StudentDetail />} /> {/* DAY 87: Deep Profile Route */}
           <Route path="/admin/edit-timetable" element={<AdminEditTimetable />} /> {/* Naya Module */}
@@ -740,8 +777,8 @@ const [showBypass, setShowBypass] = useState(false);
           <Route path="/admin/academic-calendar" element={<AdminAcademicCalendar />} />
           <Route path="/admin/feedback" element={<AdminFeedback />} />
           <Route path="/admin/session-upgrade" element={<SessionPromotion />} />
-          <Route path="/admin/faculty-tracking" element={<FacultyTracking />} />
-          <Route path="/admin/faculty-schedule/:empId" element={<FacultyScheduleView />} />
+          <Route path="/admin/faculty-tracking" element={['admin', 'coordinator'].includes(user.role) ? <FacultyTracking /> : <Navigate to="/" />} />
+          <Route path="/admin/faculty-schedule/:empId" element={['admin', 'coordinator'].includes(user.role) ? <FacultyScheduleView /> : <Navigate to="/" />} />
           <Route path="/admin/fees" element={<AdminFeesDetails />} />
           <Route path="/admin/attendance-monitor" element={<AdminAttendanceMonitor />} />
           <Route path="/admin/academic-performance" element={<AdminAcademicPerformance />} />
@@ -833,6 +870,16 @@ const [showBypass, setShowBypass] = useState(false);
           <Route path="/finance/alumni-dues" element={<AlumniDues />} />
           <Route path="/admin/alumni-dues" element={<AlumniDues />} />
 
+          {/* Coordinator, Staff Attendance & QR, Arrangements, Teaching Logs & Payroll */}
+          <Route path="/coordinator/dashboard" element={<CoordinatorHome user={user} searchQuery={searchQuery} />} />
+          <Route path="/staff/attendance" element={<StaffAttendanceHub user={user} />} />
+          <Route path="/staff/arrangements" element={<MorningArrangements user={user} />} />
+          <Route path="/staff/my-attendance" element={<MyStaffAttendance user={user} />} />
+          <Route path="/staff/my-payslips" element={<MyPayslips user={user} />} />
+          <Route path="/teaching-logs" element={<TeachingLogHub user={user} mode="teacher" />} />
+          <Route path="/teaching-logs/audit" element={<TeachingLogHub user={user} mode="audit" />} />
+          <Route path="/payroll" element={<PayrollHub user={user} />} />
+
           {/* User Profile & Security */}
           <Route path="/my-account" element={user.role === 'superadmin' ? <SuperAdminAccount user={user} /> : <MyAccount user={user} />} />
           <Route path="/settings" element={<Settings user={user} />} />
@@ -851,10 +898,12 @@ const [showBypass, setShowBypass] = useState(false);
           />
         )}
       </AnimatePresence>
-      {/* SuperAdmin, Admin aur Finance ke liye BottomNav nahi dikhega */}
-      <div className="print:hidden fixed bottom-0 left-0 w-full z-40">
-        {(user.role !== 'admin' && user.role !== 'superadmin' && user.role !== 'finance' && user.role !== 'transport_incharge' && user.role !== 'librarian') && <BottomNav />}
-      </div>
+      {/* BottomNav sirf Student aur Teacher ke Home Page par dikhega */}
+      {showBottomNav && (
+        <div className="print:hidden fixed bottom-0 left-0 w-full z-40">
+          <BottomNav />
+        </div>
+      )}
     </div>
   );
 }

@@ -4,7 +4,7 @@ const School = require('../models/School');
 const Attendance = require('../models/Attendance');
 const User = require('../models/User');
 const LeaveRequest = require('../models/LeaveRequest');
-const { protect, teacherOnly, adminOnly } = require('../middleware/authMiddleware');
+const { protect, teacherOnly, adminOnly, hasPermission} = require('../middleware/authMiddleware');
 const { getMyClassList } = require('../controllers/attendanceController');
 
 const AcademicEvent = require('../models/AcademicEvent');
@@ -126,12 +126,63 @@ const checkAttendanceOffDay = async (schoolId, targetDateStr, sessionFilter) => 
     };
 };
 
-// 1. Fetch Students for New Attendance (With Smart Leave Detection & Boundary Lock)
-router.get('/my-students', protect, teacherOnly, async (req, res) => {
+router.get('/my-students', protect, async (req, res) => {
     try {
-        const { date } = req.query;
-        const assignedClass = req.user.assignedClass;
+        const { date, grade: requestedGrade } = req.query;
+        const canProxy = hasPermission(req.user, 'proxyAttendance');
 
+        const isFaculty = ['teacher', 'coordinator'].includes(req.user.role);
+        if (!isFaculty && !canProxy) {
+            return res.status(403).json({ message: 'Access denied for attendance register.' });
+        }
+
+        const ownClass = req.user.assignedClass ? String(req.user.assignedClass).trim() : null;
+
+        // Available classes for class switcher dropdown (own assignedClass hamesha included rahegi)
+        let availableClasses = [];
+        if (canProxy) {
+            const allGrades = (await User.distinct('grade', {
+                schoolId: req.user.schoolId,
+                role: 'student',
+                status: { $nin: ['Left', 'Alumni'] }
+            })).filter(Boolean).sort();
+
+            const allowed = Array.isArray(req.user.allowedClasses) ? req.user.allowedClasses : [];
+            availableClasses = (allowed.length === 0 || allowed.includes('ALL'))
+                ? allGrades
+                : allGrades.filter(g => allowed.map(a => a.toUpperCase()).includes(g.toUpperCase()));
+
+            if (ownClass && !availableClasses.some(g => g.toUpperCase() === ownClass.toUpperCase())) {
+                availableClasses = [ownClass, ...availableClasses];
+            }
+        } else if (ownClass) {
+            availableClasses = [ownClass];
+        }
+
+        let targetClass = ownClass;
+        let isProxyMode = false;
+
+        if (requestedGrade) {
+            const reqUpper = String(requestedGrade).trim().toUpperCase();
+            if (ownClass && reqUpper === ownClass.toUpperCase()) {
+                targetClass = ownClass;
+                isProxyMode = false;
+            } else if (canProxy) {
+                const matched = availableClasses.find(g => g.toUpperCase() === reqUpper);
+                if (!matched) {
+                    return res.status(403).json({ message: `You do not have proxy access for Class ${requestedGrade}` });
+                }
+                targetClass = matched;
+                isProxyMode = true;
+            } else {
+                return res.status(403).json({ message: 'You can only view attendance for your assigned class.' });
+            }
+        } else if (!targetClass && canProxy && availableClasses.length > 0) {
+            targetClass = availableClasses[0];
+            isProxyMode = true;
+        }
+
+        const assignedClass = targetClass;
         if (!assignedClass) {
             return res.status(404).json({ message: 'No class assigned to you!' });
         }
@@ -185,6 +236,7 @@ router.get('/my-students', protect, teacherOnly, async (req, res) => {
             assignedClass,
             sessionStartDate: school?.sessionStartDate || null,
             offDayInfo,
+            availableClasses, canProxy, isProxyMode,
             blockedDates
         });
     } catch (error) {
@@ -193,9 +245,30 @@ router.get('/my-students', protect, teacherOnly, async (req, res) => {
     }
 });
 
-router.post('/mark', protect, teacherOnly, async (req, res) => {
+router.post('/mark', protect, async (req, res) => {
     const { grade, date, records } = req.body;
     try {
+        const canProxy = hasPermission(req.user, 'proxyAttendance');
+        const isOwnClass = Boolean(
+            req.user.assignedClass &&
+            grade &&
+            req.user.assignedClass.toUpperCase() === String(grade).trim().toUpperCase()
+        );
+
+        if (!isOwnClass) {
+            if (!canProxy) {
+                return res.status(403).json({ message: 'You can only mark attendance for your assigned class.' });
+            }
+            const allowed = Array.isArray(req.user.allowedClasses) ? req.user.allowedClasses : [];
+            if (
+                allowed.length > 0 &&
+                !allowed.includes('ALL') &&
+                !allowed.map(a => a.toUpperCase()).includes(String(grade).trim().toUpperCase())
+            ) {
+                return res.status(403).json({ message: `Class ${grade} is outside your assigned wing scope.` });
+            }
+        }
+
         // 🔥 MAGIC: Get Current Session automatically 🔥
         const school = await School.findById(req.user.schoolId).select('activeSession');
         const currentSession = school ? school.activeSession : '2025-2026';
@@ -210,6 +283,8 @@ router.post('/mark', protect, teacherOnly, async (req, res) => {
             });
         }
 
+        const entryMode = isOwnClass ? 'ClassTeacher' : 'ProxyRegister';
+
         let attendance = await Attendance.findOne({
             grade, date, schoolId: req.user.schoolId, session: currentSession
         });
@@ -217,17 +292,23 @@ router.post('/mark', protect, teacherOnly, async (req, res) => {
         if (attendance) {
             attendance.records = records;
             attendance.teacher = req.user._id;
+            attendance.markedBy = req.user._id;
+            attendance.entryMode = entryMode;
             await attendance.save();
         } else {
             attendance = await Attendance.create({
                 schoolId: req.user.schoolId,
                 teacher: req.user._id,
+                markedBy: req.user._id,
+                entryMode,
                 grade, date, records,
                 session: currentSession // Save with session tag
             });
         }
+
         res.status(201).json({ message: 'Attendance Synchronized! ✅', attendance });
     } catch (error) {
+        console.error('Mark Attendance Error:', error);
         res.status(500).json({ message: 'Server Error saving attendance' });
     }
 });
@@ -551,7 +632,7 @@ router.get('/admin/live-monitor', protect, adminOnly, async (req, res) => {
             }).select('name grade enrollmentNo phone avatar'),
             User.find({
                 schoolId,
-                role: 'teacher'
+                role: { $in: ['teacher', 'coordinator'] }
             }).select('name phone assignedClass avatar'),
             Attendance.find({
                 schoolId,

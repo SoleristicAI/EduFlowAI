@@ -97,7 +97,7 @@ class _NavbarState extends ConsumerState<Navbar> {
   void _handleBellClick() {
     if (user?['role'] == 'superadmin') return;
     if (user?['role'] != 'admin' && unreadCount > 0) setState(() => unreadCount = 0);
-    context.go('/notice-feed');
+    context.push('/notice-feed');
   }
 
   @override
@@ -111,12 +111,15 @@ class _NavbarState extends ConsumerState<Navbar> {
     final firstName = name.split(' ')[0];
     final capitalizedName = firstName.isNotEmpty ? firstName[0].toUpperCase() + firstName.substring(1).toLowerCase() : '';
     
-   // 🔥 FIX: Added Fleet Captain for Drivers 🔥
-    String displayRole = role == 'transport_incharge' 
-        ? 'Transport Manager' 
-        : role == 'driver'
-            ? 'Fleet Captain'
-            : (role.isNotEmpty ? role[0].toUpperCase() + role.substring(1).toLowerCase() : '');
+String displayRole = role == 'transport_incharge'
+     ? 'Transport Manager'
+     : role == 'driver'
+         ? 'Fleet Captain'
+         : role == 'coordinator'
+             ? 'Academic Coordinator'
+             : (role.isNotEmpty
+                 ? role[0].toUpperCase() + role.substring(1).toLowerCase()
+                 : '');
 
     final today = DateTime.now();
     bool isBirthday = false;

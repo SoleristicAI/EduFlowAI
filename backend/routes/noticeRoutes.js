@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Notice = require('../models/Notice');
 const User = require('../models/User');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, hasPermission } = require('../middleware/authMiddleware');
 
 // Helper: Logical class sorting (Nursery -> LKG -> UKG -> 1..12)
 const sortGradesList = (grades) => {
@@ -25,7 +25,7 @@ const buildVisibilityQuery = (reqUser) => {
     const baseQuery = { schoolId: reqUser.schoolId };
 
     if (userRole === 'admin' || userRole === 'superadmin') {
-        return baseQuery; // Admin sees every notice in school
+        return baseQuery; // Sirf Admin & SuperAdmin ko poore school ke saare notices dikhenge
     }
 
     if (userRole === 'student') {
@@ -42,7 +42,7 @@ const buildVisibilityQuery = (reqUser) => {
         return baseQuery;
     }
 
-    if (['teacher', 'finance', 'librarian', 'transport_incharge', 'staff'].includes(userRole)) {
+    if (['teacher', 'coordinator', 'finance', 'librarian', 'transport_incharge', 'staff'].includes(userRole)) {
         // Librarian, Transport Incharge, Finance & Teachers all receive Staff/Teachers broadcasts + targeted personal notices
         baseQuery.$or = [
             { audience: 'all' },
@@ -90,22 +90,73 @@ router.post('/create', protect, async (req, res) => {
         }
 
         const userRole = (req.user.role || '').toLowerCase();
+        const canPublishGlobal = hasPermission(req.user, 'manageNotices');
 
-        // Teachers can broadcast to classes or specific students only
-        if (userRole === 'teacher' && !['specific_grade', 'specific_students'].includes(audience)) {
-            return res.status(403).json({ message: 'Teachers can only broadcast to classes or specific students.' });
+        let finalAudience = audience;
+        let cleanUsers = Array.isArray(targetUsers) ? targetUsers.filter(Boolean) : [];
+        let finalSummary = (targetSummary || '').trim();
+
+        // 1. Direct-to-Admin channel (Coordinator / Staff can message Principal/Admin privately)
+        if (audience === 'direct_admin') {
+            if (!['coordinator', 'admin', 'superadmin'].includes(userRole) && !canPublishGlobal) {
+                return res.status(403).json({ message: 'Only Coordinators can send direct admin notices here.' });
+            }
+            const admins = await User.find({
+                schoolId: req.user.schoolId,
+                role: 'admin'
+            }).select('_id').lean();
+
+            if (admins.length === 0) {
+                return res.status(404).json({ message: 'No School Admin account found.' });
+            }
+            // Stored as specific_staff targeted strictly to Admin IDs (zero schema enum break, invisible to all other staff/students)
+            finalAudience = 'specific_staff';
+            cleanUsers = admins.map(a => a._id);
+            finalSummary = finalSummary || 'Principal / Admin';
+        }
+        // 2. Teacher without global manageNotices power: Classes & Specific Students only
+        else if (!canPublishGlobal && userRole === 'teacher') {
+            if (!['specific_grade', 'specific_students'].includes(audience)) {
+                return res.status(403).json({ message: 'Teachers can only broadcast to classes or specific students.' });
+            }
+        }
+        // 3. Coordinator without global manageNotices power: Classes, Specific Students, Teachers (only), & Direct Admin
+        else if (!canPublishGlobal && userRole === 'coordinator') {
+            if (!['specific_grade', 'specific_students', 'specific_staff'].includes(audience)) {
+                return res.status(403).json({
+                    message: 'Coordinators can send notices to Classes, Students, Teachers, or directly to Admin.'
+                });
+            }
+            // Ensure specific_staff targets strictly Teachers (not Drivers, Finance, Librarian, etc.)
+            if (audience === 'specific_staff') {
+                const validTeachers = await User.find({
+                    _id: { $in: cleanUsers },
+                    schoolId: req.user.schoolId,
+                    role: 'teacher'
+                }).select('_id').lean();
+
+                if (validTeachers.length === 0) {
+                    return res.status(400).json({ message: 'Please select at least one Teacher! ⚠️' });
+                }
+                cleanUsers = validTeachers.map(t => t._id);
+            }
+        }
+        // 4. Other roles without manageNotices power
+        else if (!canPublishGlobal && !['admin', 'superadmin'].includes(userRole)) {
+            return res.status(403).json({ message: 'You do not have permission to publish notices.' });
         }
 
-        const cleanUsers = Array.isArray(targetUsers) ? targetUsers.filter(Boolean) : [];
-
         // Validate targeted audiences
-        if (audience === 'specific_grade') {
-            const hasGrades = targetGrade === 'All' || (Array.isArray(targetGrade) && targetGrade.length > 0) || (typeof targetGrade === 'string' && targetGrade.trim().length > 0);
+        if (finalAudience === 'specific_grade') {
+            const hasGrades =
+                targetGrade === 'All' ||
+                (Array.isArray(targetGrade) && targetGrade.length > 0) ||
+                (typeof targetGrade === 'string' && targetGrade.trim().length > 0);
             if (!hasGrades) {
                 return res.status(400).json({ message: 'Please select at least one class! ⚠️' });
             }
         }
-        if (['specific_students', 'specific_staff', 'specific_drivers'].includes(audience) && cleanUsers.length === 0) {
+        if (['specific_students', 'specific_staff', 'specific_drivers'].includes(finalAudience) && cleanUsers.length === 0) {
             return res.status(400).json({ message: 'Please select at least one recipient! ⚠️' });
         }
 
@@ -113,10 +164,10 @@ router.post('/create', protect, async (req, res) => {
             schoolId: req.user.schoolId,
             title: title.trim(),
             content: content.trim(),
-            audience,
-            targetGrade: audience === 'specific_grade' ? targetGrade : 'All',
-            targetUsers: ['specific_students', 'specific_staff', 'specific_drivers'].includes(audience) ? cleanUsers : [],
-            targetSummary: (targetSummary || '').trim(),
+            audience: finalAudience,
+            targetGrade: finalAudience === 'specific_grade' ? targetGrade : 'All',
+            targetUsers: ['specific_students', 'specific_staff', 'specific_drivers'].includes(finalAudience) ? cleanUsers : [],
+            targetSummary: finalSummary,
             category,
             postedBy: req.user._id,
             authorRole: req.user.role
@@ -249,7 +300,7 @@ router.get('/meta/teachers', protect, async (req, res) => {
     try {
         const teachers = await User.find({
             schoolId: req.user.schoolId,
-            role: 'teacher'
+            role: { $in: ['teacher', 'coordinator'] }
         }).select('name _id role assignedClass employeeId avatar');
         res.json(teachers);
     } catch (error) {
@@ -262,7 +313,7 @@ router.get('/meta/staff', protect, async (req, res) => {
     try {
         const staff = await User.find({
             schoolId: req.user.schoolId,
-            role: { $in: ['teacher', 'finance', 'librarian', 'transport_incharge', 'staff'] }
+            role: { $in: ['teacher', 'coordinator', 'finance', 'librarian', 'transport_incharge', 'staff'] }
         })
             .select('name _id role assignedClass subjects employeeId customId phone avatar')
             .sort({ role: 1, name: 1 })

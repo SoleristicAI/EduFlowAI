@@ -141,9 +141,17 @@ const AdminDatesheet = () => {
     useEffect(() => {
         const init = async () => {
             try {
-                const [clsRes, schoolRes] = await Promise.all([
+                const savedUser = JSON.parse(localStorage.getItem('user') || '{}');
+                const isAdmin = savedUser?.role === 'admin';
+
+                const [clsRes, schoolRes, logoRes] = await Promise.all([
                     API.get('/notices/meta/classes'),
-                    API.get('/school/subscription-status').catch(() => ({ data: {} }))
+                    isAdmin
+                        ? API.get('/school/subscription-status').catch(() => ({ data: {} }))
+                        : Promise.resolve({ data: { school: savedUser?.schoolData || {} } }),
+                    !isAdmin
+                        ? API.get('/school/logo').catch(() => ({ data: {} }))
+                        : Promise.resolve({ data: {} })
                 ]);
 
                 const rawClasses = Array.isArray(clsRes.data) ? clsRes.data : [];
@@ -152,12 +160,12 @@ const AdminDatesheet = () => {
                 setAvailableClasses(baseOnly);
 
                 const s = schoolRes.data?.school || schoolRes.data || {};
-                if (s.schoolName) {
-                    setSchoolMeta({
-                        schoolName: s.schoolName,
-                        schoolLogo: s.logo || null
-                    });
-                }
+                const resolvedName = s.schoolName || savedUser?.schoolData?.schoolName || 'EduFlowAI Public School';
+                const resolvedLogo = s.logo || logoRes.data?.logo || savedUser?.schoolData?.logo || null;
+                setSchoolMeta({
+                    schoolName: resolvedName,
+                    schoolLogo: resolvedLogo
+                });
             } catch (err) {
                 triggerToast('Failed to load classes.', 'error');
             }
@@ -1134,7 +1142,7 @@ const AdminDatesheet = () => {
                                         Step 1: Upload Official Datesheet (PDF / Image)
                                     </h2>
                                     <p className="text-[11px] font-semibold text-slate-400">
-                                        Title + Target Classes + File lagao aur seedha Publish kar do
+                                        Enter the title, select target classes, upload the file, and publish directly.
                                     </p>
                                 </div>
                             </div>

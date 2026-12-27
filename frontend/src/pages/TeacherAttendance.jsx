@@ -30,6 +30,10 @@ const TeacherAttendance = ({ user }) => {
 
     const today = getLocalDate();
     const [assignedClass, setAssignedClass] = useState(user?.assignedClass || null);
+    const [selectedGrade, setSelectedGrade] = useState(user?.assignedClass || '');
+    const [availableClasses, setAvailableClasses] = useState([]);
+    const [canProxy, setCanProxy] = useState(false);
+    const [isProxyMode, setIsProxyMode] = useState(false);
     const [sessionStartDate, setSessionStartDate] = useState(null);
     const [selectedDate, setSelectedDate] = useState(today);
     const [viewDate, setViewDate] = useState(new Date());
@@ -77,11 +81,18 @@ const TeacherAttendance = ({ user }) => {
         const fetchData = async () => {
             try {
                 setLoading(true);
-                const { data: resp } = await API.get(`/attendance/my-students?date=${selectedDate}`);
+                const gradeQuery = selectedGrade ? `&grade=${encodeURIComponent(selectedGrade)}` : '';
+                const { data: resp } = await API.get(`/attendance/my-students?date=${selectedDate}${gradeQuery}`);
                 const resolvedClass = resp.assignedClass || assignedClass;
                 if (resolvedClass && resolvedClass !== assignedClass) {
                     setAssignedClass(resolvedClass);
                 }
+                if (!selectedGrade && resolvedClass) {
+                    setSelectedGrade(resolvedClass);
+                }
+                setAvailableClasses(Array.isArray(resp.availableClasses) ? resp.availableClasses : []);
+                setCanProxy(Boolean(resp.canProxy));
+                setIsProxyMode(Boolean(resp.isProxyMode));
 
                 if (!resolvedClass) {
                     setLoading(false);
@@ -155,7 +166,7 @@ const TeacherAttendance = ({ user }) => {
         };
 
         fetchData();
-    }, [selectedDate]);
+    }, [selectedDate, selectedGrade]);
 
     useEffect(() => {
         const handleClickOutside = (event) => {
@@ -344,6 +355,22 @@ const TeacherAttendance = ({ user }) => {
                                 <h2 className="text-lg sm:text-xl font-black text-slate-900 italic uppercase">
                                     Class {assignedClass} Register
                                 </h2>
+                                {canProxy && availableClasses.length > 1 && (
+                                    <select
+                                        value={selectedGrade || assignedClass || ''}
+                                        onChange={(e) => setSelectedGrade(e.target.value)}
+                                        className="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-xs font-black text-[#1E6FD9] outline-none cursor-pointer"
+                                    >
+                                        {availableClasses.map((cls) => (
+                                            <option key={cls} value={cls}>Class {cls}</option>
+                                        ))}
+                                    </select>
+                                )}
+                                {isProxyMode && (
+                                    <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-black uppercase">
+                                        Register / Proxy Mode
+                                    </span>
+                                )}
                                 <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wide ${
                                     activeOffDay.isOffDay
                                         ? activeOffDay.type === 'PTM'

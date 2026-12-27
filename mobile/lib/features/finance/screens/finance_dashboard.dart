@@ -319,6 +319,34 @@ class _FinanceDashboardState extends ConsumerState<FinanceDashboard> {
         'color': const Color(0xFFF43F5E),
         'path': '/finance/fees-notice',
       },
+      {
+        'label': "Staff Payroll",
+        'subtitle': "Monthly salary & slips",
+        'icon': Icons.payments_rounded,
+        'color': const Color(0xFF0D9488),
+        'path': '/payroll',
+      },
+      {
+        'label': "My Attendance & QR",
+        'subtitle': "QR check-in & leaves",
+        'icon': Icons.qr_code_scanner_rounded,
+        'color': const Color(0xFF1E6FD9),
+        'path': '/staff/my-attendance',
+      },
+      {
+        'label': "My Payslips",
+        'subtitle': "Download salary PDFs",
+        'icon': Icons.receipt_rounded,
+        'color': const Color(0xFF4F46E5),
+        'path': '/staff/my-payslips',
+      },
+      {
+        'label': "Notice Board",
+        'subtitle': "Campus circulars",
+        'icon': Icons.notifications_active_rounded,
+        'color': const Color(0xFFEA580C),
+        'path': '/notice-feed',
+      },
     ];
 
     final filteredCards = statCards.where((card) {

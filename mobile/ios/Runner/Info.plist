@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Mobile</string>
+	<string>EduFlowAI</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>mobile</string>
+	<string>EduFlowAI</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -66,14 +66,37 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	
-	<!-- 🔥 NAYI iOS GPS PERMISSIONS LIVE TRACKING KE LIYE 🔥 -->
+
+	<!-- CAMERA & PHOTO LIBRARY PERMISSIONS (QR Attendance Scanner + Profile/Document Upload) -->
+	<key>NSCameraUsageDescription</key>
+	<string>EduFlowAI requires camera access to scan live Staff Attendance QR codes and capture profile or document photos.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>EduFlowAI requires photo library access to upload profile photos, leave documents, and academic attachments.</string>
+
+	<!-- GPS PERMISSIONS (Live Bus Tracking) -->
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>We need your location to track live bus movement for parents and school during active trips.</string>
+	<string>EduFlowAI needs your location to track live school bus movement for parents and school staff during active trips.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>We need your live location to stream bus coordinates in the background during trips.</string>
+	<string>EduFlowAI uses your location to stream live school bus coordinates continuously during active trips.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
-	<string>We need your background location for uninterrupted school bus tracking.</string>
-	
+	<string>EduFlowAI requires background location access for uninterrupted school bus tracking during trips.</string>
+
+	<!-- URL SCHEMES (iOS Equivalent of Android <queries> for UPI, WhatsApp, Dialer & Browser) -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>upi</string>
+		<string>tez</string>
+		<string>gpay</string>
+		<string>phonepe</string>
+		<string>paytmmp</string>
+		<string>paytm</string>
+		<string>bhim</string>
+		<string>credpay</string>
+		<string>whatsapp</string>
+		<string>tel</string>
+		<string>mailto</string>
+		<string>https</string>
+		<string>http</string>
+	</array>
 </dict>
 </plist>

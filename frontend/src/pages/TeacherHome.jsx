@@ -3,9 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   CheckSquare, Users, FilePlus, CalendarDays, Bot, Megaphone, MessageCircle,
   Calendar, Layers, Video, BarChart3, Clock, CheckCircle2, XCircle,
-  AlertCircle, FileText, ArrowRight, Bell, Sparkles
+  AlertCircle, FileText, ArrowRight, Bell, Sparkles, QrCode, Shuffle, BookOpenCheck, Wallet, Zap, ClipboardCheck, MessageSquare, Radio
 } from 'lucide-react';
 import API from '../api';
+import { hasPermission } from '../utils/permissions';
 
 const TeacherHome = ({ user, searchQuery }) => {
   const navigate = useNavigate();
@@ -32,16 +33,20 @@ const TeacherHome = ({ user, searchQuery }) => {
   const [supportCount, setSupportCount] = useState(0);
   const [unreadNotices, setUnreadNotices] = useState(0);
   const [latestNotice, setLatestNotice] = useState(null);
+  const [arrangementDuties, setArrangementDuties] = useState([]);
 
   useEffect(() => {
     const fetchDashboard = async () => {
       try {
-        const [summaryRes, supportRes, noticeRes, leaveRes] = await Promise.all([
+        const [summaryRes, supportRes, noticeRes, leaveRes, dutiesRes] = await Promise.all([
           API.get('/attendance/teacher/home-summary').catch(() => ({ data: null })),
           API.get('/support/pending-count').catch(() => ({ data: { count: 0 } })),
           API.get('/notices/my-notices').catch(() => ({ data: null })),
-          API.get('/leaves/pending-count').catch(() => ({ data: { count: 0 } }))
+          API.get('/leaves/pending-count').catch(() => ({ data: { count: 0 } })),
+          API.get('/staff-ops/arrangements/my-duties').catch(() => ({ data: { duties: [] } }))
         ]);
+
+        setArrangementDuties(Array.isArray(dutiesRes?.data?.duties) ? dutiesRes.data.duties : []);
 
         const sum = summaryRes?.data;
         if (sum) {
@@ -172,12 +177,113 @@ const TeacherHome = ({ user, searchQuery }) => {
       icon: <Calendar size={22} />,
       path: '/teacher/calendar',
       iconBox: 'bg-blue-50 text-blue-600 group-hover:bg-blue-500 group-hover:text-white'
+    },
+    {
+      title: 'Daily Teaching Log',
+      subtitle: 'Log topics taught & diary',
+      icon: <BookOpenCheck size={22} />,
+      path: '/teaching-logs',
+      iconBox: 'bg-teal-50 text-teal-600 group-hover:bg-teal-500 group-hover:text-white'
+    },
+    {
+      title: 'My Attendance & QR',
+      subtitle: 'QR Check-In & staff leaves',
+      icon: <QrCode size={22} />,
+      path: '/staff/my-attendance',
+      iconBox: 'bg-indigo-50 text-indigo-600 group-hover:bg-indigo-500 group-hover:text-white'
+    },
+    {
+      title: 'My Payslips',
+      subtitle: 'Monthly salary & slips',
+      icon: <Wallet size={22} />,
+      path: '/staff/my-payslips',
+      iconBox: 'bg-emerald-50 text-emerald-600 group-hover:bg-emerald-500 group-hover:text-white'
     }
   ];
 
   const filteredModules = teacherModules.filter((m) =>
     `${m.title} ${m.subtitle}`.toLowerCase().includes((searchQuery || '').toLowerCase())
   );
+
+  const delegatedModules = [
+    hasPermission(user, 'proxyAttendance') && {
+      title: 'Proxy Class Attendance',
+      subtitle: 'Mark register for any class',
+      icon: <CheckSquare size={20} />,
+      path: '/teacher/attendance',
+      color: 'bg-emerald-50 text-emerald-600 border-emerald-200'
+    },
+    hasPermission(user, 'manageStaffAttendance') && {
+      title: 'Staff Attendance & QR',
+      subtitle: 'Daily staff roll & QR desk',
+      icon: <QrCode size={20} />,
+      path: '/staff/attendance',
+      color: 'bg-blue-50 text-[#1E6FD9] border-blue-200'
+    },
+    hasPermission(user, 'manageArrangements') && {
+      title: 'Morning Arrangements',
+      subtitle: 'Substitute absent teachers',
+      icon: <Shuffle size={20} />,
+      path: '/staff/arrangements',
+      color: 'bg-indigo-50 text-indigo-600 border-indigo-200'
+    },
+    hasPermission(user, 'viewTeachingLogs') && {
+      title: 'Teaching Audit Board',
+      subtitle: 'Review topics taught today',
+      icon: <BookOpenCheck size={20} />,
+      path: '/teaching-logs/audit',
+      color: 'bg-amber-50 text-amber-700 border-amber-200'
+    },
+    hasPermission(user, 'manageTimetable') && {
+      title: 'Manage Timetable',
+      subtitle: 'Edit school class schedule',
+      icon: <CalendarDays size={20} />,
+      path: '/admin/timetable',
+      color: 'bg-violet-50 text-violet-600 border-violet-200'
+    },
+    hasPermission(user, 'manageDatesheet') && {
+      title: 'Manage Datesheet',
+      subtitle: 'Generate & publish exams',
+      icon: <Calendar size={20} />,
+      path: '/admin/datesheet',
+      color: 'bg-rose-50 text-rose-600 border-rose-200'
+    },
+    hasPermission(user, 'manageAdmitCards') && {
+      title: 'Admit Cards',
+      subtitle: 'Publish & hold hall tickets',
+      icon: <ClipboardCheck size={20} />,
+      path: '/admin/admit-card',
+      color: 'bg-indigo-50 text-indigo-600 border-indigo-200'
+    },
+    hasPermission(user, 'manageCalendar') && {
+      title: 'Academic Calendar',
+      subtitle: 'Declare holidays & events',
+      icon: <Calendar size={20} />,
+      path: '/admin/academic-calendar',
+      color: 'bg-sky-50 text-sky-600 border-sky-200'
+    },
+    hasPermission(user, 'manageNotices') && {
+      title: 'Publish Global Notice',
+      subtitle: 'Broadcast school circulars',
+      icon: <Megaphone size={20} />,
+      path: '/admin/global-notice',
+      color: 'bg-orange-50 text-orange-600 border-orange-200'
+    },
+    hasPermission(user, 'manageFeedback') && {
+      title: 'Feedback Engine',
+      subtitle: 'Manage feedback & ratings',
+      icon: <MessageSquare size={20} />,
+      path: '/admin/feedback',
+      color: 'bg-teal-50 text-teal-600 border-teal-200'
+    },
+    hasPermission(user, 'manageSessionUpgrade') && {
+      title: 'Session Upgrade',
+      subtitle: 'Promote classes & sessions',
+      icon: <Zap size={20} />,
+      path: '/admin/session-upgrade',
+      color: 'bg-emerald-50 text-emerald-600 border-emerald-200'
+    }
+  ].filter(Boolean);
 
   const todayFormatted = new Date().toLocaleDateString('en-IN', {
     weekday: 'short',
@@ -364,6 +470,69 @@ const TeacherHome = ({ user, searchQuery }) => {
           </div>
         </div>
 
+        {/* TODAY'S ARRANGEMENT / SUBSTITUTION DUTIES BANNER */}
+        {arrangementDuties.length > 0 && (
+          <div className="bg-gradient-to-r from-indigo-50 via-purple-50/70 to-blue-50 rounded-[2rem] border border-indigo-200 shadow-sm p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2.5 rounded-2xl bg-indigo-600 text-white shadow-sm">
+                  <Shuffle size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black uppercase tracking-wider text-indigo-900">
+                    Today&apos;s Arrangement Duties ({arrangementDuties.length})
+                  </h3>
+                  <p className="text-[11px] font-bold text-indigo-600">
+                    Assigned for today only — your regular weekly timetable remains unchanged
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => navigate('/timetable')}
+                className="px-3.5 py-2 rounded-xl bg-white hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200 text-xs font-black uppercase tracking-wider transition-all"
+              >
+                View Schedule →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {arrangementDuties.map((duty) => (
+                <div
+                  key={duty._id}
+                  className="bg-white rounded-2xl p-4 border border-indigo-100 shadow-xs flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 text-[#1E6FD9] text-[10px] font-black uppercase">
+                        Class {duty.grade}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-lg bg-purple-50 text-purple-700 text-[10px] font-black uppercase">
+                        {duty.subject}
+                      </span>
+                    </div>
+                    <p className="text-xs font-black text-slate-800 mt-1.5 flex items-center gap-1.5">
+                      <Clock size={12} className="text-indigo-500" />
+                      {duty.startTime}{duty.endTime ? ` – ${duty.endTime}` : ''}
+                      {duty.room && duty.room !== 'N/A' ? ` • Room ${duty.room}` : ''}
+                    </p>
+                    <p className="text-[11px] font-semibold text-slate-400 mt-0.5 truncate">
+                      Covering for {duty.absentTeacherName || 'Absent Faculty'}
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={() => navigate('/teaching-logs')}
+                    className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white text-[10px] font-black uppercase shrink-0 transition-all"
+                  >
+                    Log Topic
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* =============================================================== */}
         {/* 2. TODAY'S ABSENTEES / LATE + LATEST NOTICE STRIP               */}
         {/* =============================================================== */}
@@ -437,6 +606,33 @@ const TeacherHome = ({ user, searchQuery }) => {
             </button>
           </div>
         </div>
+
+        {/* DELEGATED ADMIN POWERS (AUTO-SHOWN WHEN ASSIGNED BY ADMIN) */}
+        {delegatedModules.length > 0 && (
+          <div className="bg-white rounded-[2rem] border border-blue-200/80 shadow-sm p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-black uppercase tracking-widest text-[#1E6FD9] flex items-center gap-1.5">
+                <Zap size={14} /> Delegated Operations ({delegatedModules.length})
+              </h2>
+              <span className="text-[11px] font-bold text-slate-400">Assigned by School Admin</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {delegatedModules.map((dm, idx) => (
+                <Link
+                  key={idx}
+                  to={dm.path}
+                  className="p-3.5 rounded-2xl bg-slate-50/80 hover:bg-blue-50/60 border border-slate-200/80 hover:border-[#42A5F5] flex items-center gap-3.5 transition-all"
+                >
+                  <div className={`p-2.5 rounded-xl border ${dm.color}`}>{dm.icon}</div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-black text-slate-800 truncate">{dm.title}</p>
+                    <p className="text-[11px] font-semibold text-slate-400 truncate">{dm.subtitle}</p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* =============================================================== */}
         {/* 3. RESPONSIVE TEACHING MODULES WORKSPACE                        */}

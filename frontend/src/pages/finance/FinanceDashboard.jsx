@@ -3,7 +3,7 @@ import {
     Wallet, Users, Clock, IndianRupee, TrendingUp, Plus, ArrowRight,
     Zap, CheckCircle, Layers, ShieldCheck, Megaphone, History,
     ChevronDown, Percent, Award, FileText, ArrowUpRight, Receipt,
-    GraduationCap, RefreshCw, CheckCircle2, Sparkles
+    GraduationCap, RefreshCw, CheckCircle2, Sparkles, QrCode
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
@@ -232,6 +232,31 @@ const FinanceDashboard = ({ searchQuery = '' }) => {
                 icon: <GraduationCap size={21} />,
                 accent: 'bg-violet-50 text-violet-600 group-hover:bg-violet-600 group-hover:text-white',
                 path: '/finance/alumni-dues'
+            },
+            {
+                label: 'Staff Payroll & Salaries',
+                subtitle: 'Auto payroll, advances, revisions & payouts',
+                tag: 'Payroll',
+                highlight: true,
+                icon: <IndianRupee size={21} />,
+                accent: 'bg-emerald-50 text-emerald-600 group-hover:bg-emerald-500 group-hover:text-white',
+                path: '/payroll'
+            },
+            {
+                label: 'My Attendance & QR',
+                subtitle: 'Daily QR check-in & staff leave apply',
+                tag: 'Self Service',
+                icon: <QrCode size={21} />,
+                accent: 'bg-blue-50 text-[#1E6FD9] group-hover:bg-[#42A5F5] group-hover:text-white',
+                path: '/staff/my-attendance'
+            },
+            {
+                label: 'My Salary Payslips',
+                subtitle: 'Download your own approved salary PDFs',
+                tag: 'Payslips',
+                icon: <FileText size={21} />,
+                accent: 'bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white',
+                path: '/staff/my-payslips'
             }
         ],
         [concessionSummary, stats.pendingCount]
@@ -372,6 +397,14 @@ const FinanceDashboard = ({ searchQuery = '' }) => {
                             className="p-2.5 rounded-2xl bg-slate-50 hover:bg-blue-50 border border-slate-200 text-slate-600 hover:text-[#42A5F5] transition-all active:scale-90"
                         >
                             <RefreshCw size={17} className={refreshing ? 'animate-spin text-[#42A5F5]' : ''} />
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => navigate('/payroll')}
+                            className="px-4 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase tracking-wider text-xs shadow-md shadow-indigo-500/20 flex items-center gap-1.5 active:scale-95 transition-all"
+                        >
+                            <IndianRupee size={14} /> Staff Payroll
                         </button>
 
                         <button

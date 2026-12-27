@@ -338,8 +338,8 @@ class _TeacherTimetableState extends ConsumerState<TeacherTimetable> {
                                 ],
                               ),
                               GestureDetector(
-                                onTap: () => setState(() =>
-                                    viewMode = viewMode == 'day' ? 'week' : 'day'),
+                                onTap: () => setState(() => viewMode =
+                                    viewMode == 'day' ? 'week' : 'day'),
                                 child: Container(
                                   padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
@@ -527,11 +527,12 @@ class _TeacherTimetableState extends ConsumerState<TeacherTimetable> {
                                         item['startTime']?.toString());
                                     final e = _parseTimeToMinutes(
                                         item['endTime']?.toString());
-                                    final bool isLive = activeDay == todayName &&
-                                        s > 0 &&
-                                        e > 0 &&
-                                        nowMins >= s &&
-                                        nowMins < e;
+                                    final bool isLive =
+                                        activeDay == todayName &&
+                                            s > 0 &&
+                                            e > 0 &&
+                                            nowMins >= s &&
+                                            nowMins < e;
 
                                     return Container(
                                       margin: const EdgeInsets.only(bottom: 16),
@@ -555,62 +556,123 @@ class _TeacherTimetableState extends ConsumerState<TeacherTimetable> {
                                       child: Column(
                                         children: [
                                           Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.spaceBetween,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
-                                              Row(
-                                                children: [
-                                                  Container(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 4),
-                                                    decoration: BoxDecoration(
-                                                      color: const Color(
-                                                              0xFF42A5F5)
-                                                          .withOpacity(0.14),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              10),
-                                                    ),
-                                                    child: Text(
-                                                      "CLASS ${item['grade']}",
-                                                      style: const TextStyle(
-                                                        fontSize: 10,
-                                                        fontWeight:
-                                                            FontWeight.w900,
-                                                        color:
-                                                            Color(0xFF42A5F5),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  if (isLive) ...[
-                                                    const SizedBox(width: 6),
+                                              Expanded(
+                                                child: Wrap(
+                                                  spacing: 6,
+                                                  runSpacing: 6,
+                                                  children: [
                                                     Container(
                                                       padding: const EdgeInsets
                                                           .symmetric(
-                                                          horizontal: 8,
+                                                          horizontal: 10,
                                                           vertical: 4),
                                                       decoration: BoxDecoration(
                                                         color: const Color(
-                                                            0xFF10B981),
+                                                                0xFF42A5F5)
+                                                            .withOpacity(0.14),
                                                         borderRadius:
                                                             BorderRadius
                                                                 .circular(10),
                                                       ),
-                                                      child: const Text(
-                                                        "LIVE NOW",
-                                                        style: TextStyle(
-                                                          fontSize: 9,
+                                                      child: Text(
+                                                        "CLASS ${item['grade']}",
+                                                        style: const TextStyle(
+                                                          fontSize: 10,
                                                           fontWeight:
                                                               FontWeight.w900,
-                                                          color: Colors.white,
+                                                          color:
+                                                              Color(0xFF42A5F5),
                                                         ),
                                                       ),
                                                     ),
+                                                    if (isLive &&
+                                                        item['isCoveredBySubstitute'] !=
+                                                            true)
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 8,
+                                                                vertical: 4),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: const Color(
+                                                              0xFF10B981),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(10),
+                                                        ),
+                                                        child: const Text(
+                                                          "LIVE NOW",
+                                                          style: TextStyle(
+                                                            fontSize: 9,
+                                                            fontWeight:
+                                                                FontWeight.w900,
+                                                            color: Colors.white,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    if (item['isArrangement'] ==
+                                                        true)
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 8,
+                                                                vertical: 4),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: const Color(
+                                                              0xFF7C3AED),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(10),
+                                                        ),
+                                                        child: const Text(
+                                                          "ARRANGEMENT",
+                                                          style: TextStyle(
+                                                            fontSize: 9,
+                                                            fontWeight:
+                                                                FontWeight.w900,
+                                                            color: Colors.white,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    if (item[
+                                                            'isCoveredBySubstitute'] ==
+                                                        true)
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 8,
+                                                                vertical: 4),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: const Color(
+                                                              0xFFF59E0B),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(10),
+                                                        ),
+                                                        child: Text(
+                                                          "COVERED: ${item['coveredBy'] ?? 'SUB'}",
+                                                          style:
+                                                              const TextStyle(
+                                                            fontSize: 9,
+                                                            fontWeight:
+                                                                FontWeight.w900,
+                                                            color: Colors.white,
+                                                          ),
+                                                        ),
+                                                      ),
                                                   ],
-                                                ],
+                                                ),
                                               ),
+                                              const SizedBox(width: 8),
                                               Text(
                                                 "ROOM ${item['room'] ?? 'N/A'}",
                                                 style: TextStyle(
@@ -678,15 +740,40 @@ class _TeacherTimetableState extends ConsumerState<TeacherTimetable> {
                                               ),
                                               const SizedBox(width: 14),
                                               Expanded(
-                                                child: Text(
-                                                  (item['subject'] ?? '')
-                                                      .toString()
-                                                      .toUpperCase(),
-                                                  style: TextStyle(
-                                                    fontSize: 16,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: textColorPrimary,
-                                                  ),
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      (item['subject'] ?? '')
+                                                          .toString()
+                                                          .toUpperCase(),
+                                                      style: TextStyle(
+                                                        fontSize: 16,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color: textColorPrimary,
+                                                      ),
+                                                    ),
+                                                    if (item['isArrangement'] ==
+                                                            true &&
+                                                        (item['coveringFor'] ??
+                                                                '')
+                                                            .toString()
+                                                            .isNotEmpty) ...[
+                                                      const SizedBox(height: 3),
+                                                      Text(
+                                                        "Covering for ${item['coveringFor']} (Today Only)",
+                                                        style: const TextStyle(
+                                                          fontSize: 11,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          color:
+                                                              Color(0xFF7C3AED),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ],
                                                 ),
                                               ),
                                             ],
@@ -817,8 +904,8 @@ class _TeacherTimetableState extends ConsumerState<TeacherTimetable> {
             child: Table(
               defaultColumnWidth: const FixedColumnWidth(124),
               columnWidths: const {0: FixedColumnWidth(68)},
-              border: TableBorder.all(
-                  color: cardBorder.withOpacity(0.7), width: 1),
+              border:
+                  TableBorder.all(color: cardBorder.withOpacity(0.7), width: 1),
               children: [
                 TableRow(
                   decoration: BoxDecoration(
@@ -1061,9 +1148,8 @@ class _DiaryEditorSheetState extends State<_DiaryEditorSheet> {
         widget.isDarkMode ? const Color(0xFF1E293B) : Colors.white;
     final Color inputBg =
         widget.isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-    final Color border = widget.isDarkMode
-        ? const Color(0xFF334155)
-        : const Color(0xFFE2E8F0);
+    final Color border =
+        widget.isDarkMode ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
     final Color textPrimary =
         widget.isDarkMode ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
     final Color textSecondary =
@@ -1190,8 +1276,8 @@ class _DiaryEditorSheetState extends State<_DiaryEditorSheet> {
                   ? const Padding(
                       padding: EdgeInsets.symmetric(vertical: 28),
                       child: Center(
-                        child: CircularProgressIndicator(
-                            color: Color(0xFF42A5F5)),
+                        child:
+                            CircularProgressIndicator(color: Color(0xFF42A5F5)),
                       ),
                     )
                   : Container(

@@ -216,11 +216,10 @@ const Timetable = ({ user: propUser }) => {
                                         key={day.full}
                                         type="button"
                                         onClick={() => setActiveDay(day.full)}
-                                        className={`flex-1 min-w-[66px] py-3 px-2 rounded-2xl transition-all duration-200 border flex flex-col items-center gap-1 ${
-                                            active
-                                                ? 'bg-white text-[#42A5F5] border-white shadow-md scale-[1.03]'
-                                                : 'bg-white/15 text-white/90 border-white/20 hover:bg-white/25'
-                                        }`}
+                                        className={`flex-1 min-w-[66px] py-3 px-2 rounded-2xl transition-all duration-200 border flex flex-col items-center gap-1 ${active
+                                            ? 'bg-white text-[#42A5F5] border-white shadow-md scale-[1.03]'
+                                            : 'bg-white/15 text-white/90 border-white/20 hover:bg-white/25'
+                                            }`}
                                     >
                                         <div className="flex items-center gap-1">
                                             <span className="text-xs font-black uppercase tracking-wider">{day.short}</span>
@@ -228,9 +227,8 @@ const Timetable = ({ user: propUser }) => {
                                                 <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-emerald-500' : 'bg-emerald-300'}`} />
                                             )}
                                         </div>
-                                        <span className={`text-[10px] font-black px-2 py-0.5 rounded-md ${
-                                            active ? 'bg-blue-50 text-[#42A5F5]' : 'bg-white/15 text-white'
-                                        }`}>
+                                        <span className={`text-[10px] font-black px-2 py-0.5 rounded-md ${active ? 'bg-blue-50 text-[#42A5F5]' : 'bg-white/15 text-white'
+                                            }`}>
                                             {count}
                                         </span>
                                     </button>
@@ -290,11 +288,10 @@ const Timetable = ({ user: propUser }) => {
                                                     const isBreak = String(p.subject || '').trim().toUpperCase() === 'BREAK' || p.teacherEmpId === 'BREAK';
                                                     return (
                                                         <td key={idx} className="p-2.5 align-top">
-                                                            <div className={`p-3 rounded-2xl border ${
-                                                                isBreak
-                                                                    ? 'bg-amber-50/70 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30'
-                                                                    : 'bg-slate-50 dark:bg-[#0B1120] border-slate-200/80 dark:border-slate-800'
-                                                            }`}>
+                                                            <div className={`p-3 rounded-2xl border ${isBreak
+                                                                ? 'bg-amber-50/70 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30'
+                                                                : 'bg-slate-50 dark:bg-[#0B1120] border-slate-200/80 dark:border-slate-800'
+                                                                }`}>
                                                                 <p className="text-[10px] font-black text-[#42A5F5] whitespace-nowrap">
                                                                     {p.startTime} – {p.endTime}
                                                                 </p>
@@ -322,11 +319,10 @@ const Timetable = ({ user: propUser }) => {
                     <>
                         {/* Live / Upcoming Class Highlight Banner */}
                         {liveStatus && (
-                            <div className={`rounded-3xl p-4 md:px-6 text-white shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-                                liveStatus.type === 'live'
-                                    ? 'bg-gradient-to-r from-emerald-500 to-teal-600'
-                                    : 'bg-gradient-to-r from-indigo-500 to-blue-600'
-                            }`}>
+                            <div className={`rounded-3xl p-4 md:px-6 text-white shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${liveStatus.type === 'live'
+                                ? 'bg-gradient-to-r from-emerald-500 to-teal-600'
+                                : 'bg-gradient-to-r from-indigo-500 to-blue-600'
+                                }`}>
                                 <div className="flex items-center gap-3">
                                     <div className="p-2 rounded-xl bg-white/20 shrink-0">
                                         {liveStatus.type === 'live' ? <Radio size={18} className="animate-pulse" /> : <Clock3 size={18} />}
@@ -357,6 +353,7 @@ const Timetable = ({ user: propUser }) => {
                                     const startM = parseTimeToMinutes(item.startTime);
                                     const endM = parseTimeToMinutes(item.endTime);
                                     const isLiveNow = activeDay === todayName && startM > 0 && endM > 0 && nowMins >= startM && nowMins < endM;
+                                    const isSub = item.isArrangement === true;
 
                                     if (isBreak) {
                                         return (
@@ -384,25 +381,26 @@ const Timetable = ({ user: propUser }) => {
                                         );
                                     }
 
+
                                     return (
                                         <motion.div
                                             key={index}
                                             initial={{ opacity: 0, y: 10 }}
                                             animate={{ opacity: 1, y: 0 }}
                                             transition={{ delay: Math.min(index * 0.04, 0.2) }}
-                                            className={`bg-white dark:bg-[#131C31] p-5 rounded-[2rem] border shadow-sm hover:shadow-lg transition-all flex items-center gap-4 relative overflow-hidden ${
-                                                isLiveNow
-                                                    ? 'border-emerald-400 ring-2 ring-emerald-500/20'
+                                            className={`bg-white dark:bg-[#131C31] p-5 rounded-[2rem] border shadow-sm hover:shadow-lg transition-all flex items-center gap-4 relative overflow-hidden ${isLiveNow
+                                                ? 'border-emerald-400 ring-2 ring-emerald-500/20'
+                                                : isSub
+                                                    ? 'border-purple-400 ring-2 ring-purple-500/15'
                                                     : 'border-slate-200/80 dark:border-slate-800 hover:border-[#42A5F5]'
-                                            }`}
+                                                }`}
                                         >
                                             <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${isLiveNow ? 'bg-emerald-500' : 'bg-[#42A5F5]'}`} />
 
-                                            <div className={`ml-1.5 px-3.5 py-3 rounded-2xl text-center min-w-[96px] shrink-0 border ${
-                                                isLiveNow
-                                                    ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                                                    : 'bg-slate-50 dark:bg-[#0B1120] border-slate-200 dark:border-slate-800 text-[#42A5F5]'
-                                            }`}>
+                                            <div className={`ml-1.5 px-3.5 py-3 rounded-2xl text-center min-w-[96px] shrink-0 border ${isLiveNow
+                                                ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                                                : 'bg-slate-50 dark:bg-[#0B1120] border-slate-200 dark:border-slate-800 text-[#42A5F5]'
+                                                }`}>
                                                 <p className="text-xs font-black whitespace-nowrap">{item.startTime}</p>
                                                 <p className="text-[9px] font-bold opacity-60 my-0.5">TO</p>
                                                 <p className="text-xs font-black whitespace-nowrap">{item.endTime}</p>
@@ -413,10 +411,19 @@ const Timetable = ({ user: propUser }) => {
                                                     <h3 className="font-black text-slate-800 dark:text-white text-base md:text-lg uppercase truncate">
                                                         {item.subject}
                                                     </h3>
-                                                    {isLiveNow && (
-                                                        <span className="px-2 py-0.5 rounded-lg bg-emerald-500 text-white text-[9px] font-black uppercase shrink-0">
-                                                            Live
-                                                        </span>
+                                                    {(isLiveNow || isSub) && (
+                                                        <div className="flex items-center gap-1.5 shrink-0">
+                                                            {isLiveNow && (
+                                                                <span className="px-2 py-0.5 rounded-lg bg-emerald-500 text-white text-[9px] font-black uppercase">
+                                                                    Live
+                                                                </span>
+                                                            )}
+                                                            {isSub && (
+                                                                <span className="px-2 py-0.5 rounded-lg bg-purple-600 text-white text-[9px] font-black uppercase">
+                                                                    Sub • Today
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     )}
                                                 </div>
 

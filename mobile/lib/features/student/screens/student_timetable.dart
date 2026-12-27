@@ -596,6 +596,8 @@ class _StudentTimetableState extends ConsumerState<StudentTimetable> {
     bool isDarkMode,
     bool isLive,
   ) {
+    final bool isSub = item['isArrangement'] == true;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(18),
@@ -603,8 +605,12 @@ class _StudentTimetableState extends ConsumerState<StudentTimetable> {
         color: cardColor,
         borderRadius: BorderRadius.circular(28),
         border: Border.all(
-          color: isLive ? const Color(0xFF10B981) : borderColor,
-          width: isLive ? 1.8 : 1,
+          color: isLive
+              ? const Color(0xFF10B981)
+              : isSub
+                  ? const Color(0xFF7C3AED)
+                  : borderColor,
+          width: (isLive || isSub) ? 1.8 : 1,
         ),
         boxShadow: [
           BoxShadow(
@@ -700,7 +706,27 @@ class _StudentTimetableState extends ConsumerState<StudentTimetable> {
                           ),
                         ),
                       ),
+                      if (isSub) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF7C3AED),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          "SUB • TODAY",
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
+                  
                 ),
                 const SizedBox(height: 5),
                 Row(

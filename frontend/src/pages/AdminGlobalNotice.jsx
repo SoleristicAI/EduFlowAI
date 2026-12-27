@@ -27,6 +27,7 @@ const QUICK_TEMPLATES = [
 
 const ROLE_META = {
     teacher: { label: 'Teacher', badge: 'bg-emerald-100 text-emerald-700' },
+    coordinator: { label: 'Coordinator', badge: 'bg-indigo-100 text-indigo-700' },
     finance: { label: 'Finance', badge: 'bg-blue-100 text-[#42A5F5]' },
     librarian: { label: 'Librarian', badge: 'bg-purple-100 text-purple-700' },
     transport_incharge: { label: 'Transport Incharge', badge: 'bg-amber-100 text-amber-700' },
@@ -669,6 +670,7 @@ const AdminGlobalNotice = () => {
                                                 {[
                                                     { id: 'ALL', label: 'All' },
                                                     { id: 'teacher', label: 'Teachers' },
+                                                    { id: 'coordinator', label: 'Coordinators' },
                                                     { id: 'librarian', label: 'Librarian' },
                                                     { id: 'transport_incharge', label: 'Transport' },
                                                     { id: 'finance', label: 'Finance' }

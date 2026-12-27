@@ -26,6 +26,12 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
   bool isDateOpen = false;
 
   String? assignedClass;
+  String _userRole = 'teacher';
+  String? _ownAssignedClass;
+  List<String> availableClasses = [];
+  String? selectedGrade;
+  bool canProxy = false;
+  bool isProxyMode = false;
   DateTime? sessionStartDate;
   DateTime selectedDate = _dateOnly(DateTime.now());
   DateTime viewDate = DateTime.now();
@@ -46,10 +52,11 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
 
   final TextEditingController _searchCtrl = TextEditingController();
 
-  static DateTime _dateOnly(DateTime dt) =>
-      DateTime(dt.year, dt.month, dt.day);
+  static DateTime _dateOnly(DateTime dt) => DateTime(dt.year, dt.month, dt.day);
 
   String _ymd(DateTime dt) => DateFormat('yyyy-MM-dd').format(dt);
+  String get _homeRoute =>
+      _userRole == 'coordinator' ? '/coordinator/dashboard' : '/teacher/home';
 
   @override
   void initState() {
@@ -89,7 +96,9 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
     final userStr = prefs.getString('user');
     if (userStr != null) {
       final user = jsonDecode(userStr);
-      assignedClass = user['assignedClass']?.toString();
+      _userRole = (user['role'] ?? 'teacher').toString().toLowerCase();
+      _ownAssignedClass = user['assignedClass']?.toString();
+      assignedClass = _ownAssignedClass;
     }
     await _fetchData();
   }
@@ -99,8 +108,11 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
 
     try {
       final formattedDate = _ymd(selectedDate);
+      final gradeQuery = (selectedGrade != null && selectedGrade!.isNotEmpty)
+          ? '&grade=${Uri.encodeComponent(selectedGrade!)}'
+          : '';
       final stdResp = await ApiClient.dio
-          .get('/attendance/my-students?date=$formattedDate');
+          .get('/attendance/my-students?date=$formattedDate$gradeQuery');
 
       final Map<String, dynamic> stdData =
           stdResp.data is Map ? Map<String, dynamic>.from(stdResp.data) : {};
@@ -108,11 +120,24 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
       final String? resolvedClass =
           (stdData['assignedClass'] ?? assignedClass)?.toString();
       assignedClass = resolvedClass;
+      selectedGrade = resolvedClass;
+      canProxy = stdData['canProxy'] == true;
+      isProxyMode = stdData['isProxyMode'] == true;
+      final List<String> fetchedClasses = stdData['availableClasses'] is List
+          ? (stdData['availableClasses'] as List)
+              .map((e) => e.toString())
+              .toList()
+          : (resolvedClass != null ? [resolvedClass] : []);
+      fetchedClasses.sort(_compareNatural);
+      availableClasses = fetchedClasses;
 
       if (resolvedClass == null || resolvedClass.isEmpty) {
         if (mounted) setState(() => isLoading = false);
         return;
       }
+
+      final bool hasOwnClass =
+          _ownAssignedClass != null && _ownAssignedClass!.trim().isNotEmpty;
 
       final secondaryResults = await Future.wait([
         ApiClient.dio
@@ -121,18 +146,21 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
             )
             .then<dynamic>((r) => r.data)
             .catchError((_) => null),
-        ApiClient.dio
-            .get('/leaves/pending-count')
-            .then<dynamic>((r) => r.data)
-            .catchError((_) => null),
+        hasOwnClass
+            ? ApiClient.dio
+                .get('/leaves/pending-count')
+                .then<dynamic>((r) => r.data)
+                .catchError((_) => null)
+            : Future.value(null),
       ]);
 
       final dynamic existingData = secondaryResults[0];
       final dynamic leavesData = secondaryResults[1];
 
-      final List<dynamic> stdList = List<dynamic>.from(stdData['students'] ?? []);
+      final List<dynamic> stdList =
+          List<dynamic>.from(stdData['students'] ?? []);
       stdList.sort((a, b) => _compareNatural(
-            (a['enrollmentNo'] ?? '').toString(), 
+            (a['enrollmentNo'] ?? '').toString(),
             (b['enrollmentNo'] ?? '').toString(),
           ));
 
@@ -198,9 +226,8 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
 
       if (!mounted) return;
       setState(() {
-        pendingLeaveCount = leavesData is Map
-            ? ((leavesData['count'] ?? 0) as num).toInt()
-            : 0;
+        pendingLeaveCount =
+            leavesData is Map ? ((leavesData['count'] ?? 0) as num).toInt() : 0;
         if (stdData['sessionStartDate'] != null) {
           sessionStartDate =
               DateTime.tryParse(stdData['sessionStartDate'].toString());
@@ -253,7 +280,8 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
     final DateTime next =
         _dateOnly(selectedDate.add(Duration(days: deltaDays)));
     if (next.isAfter(todayOnly)) return;
-    if (sessionStartDate != null && next.isBefore(_dateOnly(sessionStartDate!))) {
+    if (sessionStartDate != null &&
+        next.isBefore(_dateOnly(sessionStartDate!))) {
       return;
     }
     setState(() {
@@ -286,13 +314,14 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
       });
 
       if (!mounted) return;
+      final bool wasUpdate = isUpdateMode;
       setState(() {
         isUpdateMode = true;
         savedSnapshot = _serializeStatuses(students);
       });
-      _showToast(isUpdateMode
-          ? "Attendance saved successfully!"
-          : "Attendance marked successfully!");
+      _showToast(wasUpdate
+          ? "Class $assignedClass attendance updated!"
+          : "Class $assignedClass attendance marked!");
     } on DioException catch (e) {
       final msg = e.response?.data is Map
           ? (e.response?.data['message']?.toString() ?? 'Submission failed')
@@ -362,8 +391,7 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
     final bool isDarkMode = ref.watch(themeProvider) == ThemeMode.dark;
     final Color bgColor =
         isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF4F7FB);
-    final Color cardColor =
-        isDarkMode ? const Color(0xFF1E293B) : Colors.white;
+    final Color cardColor = isDarkMode ? const Color(0xFF1E293B) : Colors.white;
     final Color subCardBg =
         isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
     final Color cardBorder =
@@ -391,7 +419,7 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
           if (context.canPop()) {
             context.pop();
           } else {
-            context.go('/teacher/home');
+            context.go(_homeRoute);
           }
         },
         child: Scaffold(
@@ -477,7 +505,7 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
         if (context.canPop()) {
           context.pop();
         } else {
-          context.go('/teacher/home');
+          context.go(_homeRoute);
         }
       },
       child: Scaffold(
@@ -628,8 +656,9 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
                 _buildBlueHeader(
                   context: context,
                   isDarkMode: isDarkMode,
-                  subtitle:
-                      "Class $assignedClass • ${students.length} Students",
+                  subtitle: isProxyMode
+                      ? "Class $assignedClass (Proxy) • ${students.length} Students"
+                      : "Class $assignedClass • ${students.length} Students",
                   showTodayAction: !isToday,
                 ),
 
@@ -642,6 +671,112 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Column(
                       children: [
+                        if (canProxy && availableClasses.length > 1) ...[
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 12),
+                            decoration: BoxDecoration(
+                              color: cardColor,
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(
+                                color: const Color(0xFF42A5F5)
+                                    .withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    const Text(
+                                      "SWITCH CLASS REGISTER",
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w900,
+                                        color: Color(0xFF1E6FD9),
+                                        letterSpacing: 1,
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: (isProxyMode
+                                                ? const Color(0xFF4F46E5)
+                                                : const Color(0xFF10B981))
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        isProxyMode ? "PROXY MODE" : "MY CLASS",
+                                        style: TextStyle(
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w900,
+                                          color: isProxyMode
+                                              ? const Color(0xFF4F46E5)
+                                              : const Color(0xFF10B981),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    children: availableClasses.map((cls) {
+                                      final bool active = cls == assignedClass;
+                                      return Padding(
+                                        padding:
+                                            const EdgeInsets.only(right: 8),
+                                        child: GestureDetector(
+                                          onTap: () {
+                                            if (cls == assignedClass) return;
+                                            setState(() {
+                                              selectedGrade = cls;
+                                              statusFilter = 'ALL';
+                                            });
+                                            _fetchData();
+                                          },
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 14, vertical: 8),
+                                            decoration: BoxDecoration(
+                                              color: active
+                                                  ? const Color(0xFF42A5F5)
+                                                  : subCardBg,
+                                              borderRadius:
+                                                  BorderRadius.circular(13),
+                                              border: Border.all(
+                                                color: active
+                                                    ? const Color(0xFF42A5F5)
+                                                    : cardBorder,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              "Class $cls",
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w900,
+                                                color: active
+                                                    ? Colors.white
+                                                    : textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         // A. DATE STEPPER + STATUS + KPI CARD
                         Container(
                           width: double.infinity,
@@ -689,8 +824,8 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
                                               size: 20,
                                               color: canGoPrev
                                                   ? textPrimary
-                                                  : textSecondary
-                                                      .withValues(alpha: 0.3),
+                                                  : textSecondary.withValues(
+                                                      alpha: 0.3),
                                             ),
                                           ),
                                         ),
@@ -734,8 +869,8 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
                                               size: 20,
                                               color: canGoNext
                                                   ? textPrimary
-                                                  : textSecondary
-                                                      .withValues(alpha: 0.3),
+                                                  : textSecondary.withValues(
+                                                      alpha: 0.3),
                                             ),
                                           ),
                                         ),
@@ -825,69 +960,73 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
                                 ],
                               ),
 
-                              const SizedBox(height: 12),
-
-                              // Slim Leave Requests Bar
-                              GestureDetector(
-                                onTap: () async {
-                                  await context.push('/teacher/leave-requests');
-                                  if (mounted) _fetchData(isRefresh: true);
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 14, vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFF59E0B).withValues(
-                                        alpha: isDarkMode ? 0.14 : 0.08),
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                      color: const Color(0xFFF59E0B)
-                                          .withValues(alpha: 0.28),
+                              if (!isProxyMode &&
+                                  _ownAssignedClass != null &&
+                                  _ownAssignedClass!.trim().isNotEmpty) ...[
+                                const SizedBox(height: 12),
+                                // Slim Leave Requests Bar
+                                GestureDetector(
+                                  onTap: () async {
+                                    await context
+                                        .push('/teacher/leave-requests');
+                                    if (mounted) _fetchData(isRefresh: true);
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 10),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF59E0B).withValues(
+                                          alpha: isDarkMode ? 0.14 : 0.08),
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: const Color(0xFFF59E0B)
+                                            .withValues(alpha: 0.28),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.assignment_ind_rounded,
+                                            size: 18, color: Color(0xFFD97706)),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            "Leave Requests",
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w900,
+                                              color: textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 9, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: pendingLeaveCount > 0
+                                                ? const Color(0xFFF43F5E)
+                                                : subCardBg,
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                          child: Text(
+                                            "$pendingLeaveCount",
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w900,
+                                              color: pendingLeaveCount > 0
+                                                  ? Colors.white
+                                                  : textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Icon(Icons.chevron_right_rounded,
+                                            size: 18, color: textSecondary),
+                                      ],
                                     ),
                                   ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(Icons.assignment_ind_rounded,
-                                          size: 18, color: Color(0xFFD97706)),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Text(
-                                          "Leave Requests",
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w900,
-                                            color: textPrimary,
-                                          ),
-                                        ),
-                                      ),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 9, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: pendingLeaveCount > 0
-                                              ? const Color(0xFFF43F5E)
-                                              : subCardBg,
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                        child: Text(
-                                          "$pendingLeaveCount",
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w900,
-                                            color: pendingLeaveCount > 0
-                                                ? Colors.white
-                                                : textSecondary,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Icon(Icons.chevron_right_rounded,
-                                          size: 18, color: textSecondary),
-                                    ],
-                                  ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                         ),
@@ -1103,7 +1242,7 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
               if (context.canPop()) {
                 context.pop();
               } else {
-                context.go('/teacher/home');
+                context.go(_homeRoute);
               }
             },
             child: Container(
@@ -1112,7 +1251,8 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
                 color: Colors.white.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(14),
               ),
-              child: const Icon(Icons.arrow_back, color: Colors.white, size: 22),
+              child:
+                  const Icon(Icons.arrow_back, color: Colors.white, size: 22),
             ),
           ),
           Column(
@@ -1600,7 +1740,8 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
   ) {
     final DateTime todayOnly = _dateOnly(DateTime.now());
     final int daysInMonth = DateTime(viewDate.year, viewDate.month + 1, 0).day;
-    final int firstDayWeekday = DateTime(viewDate.year, viewDate.month, 1).weekday;
+    final int firstDayWeekday =
+        DateTime(viewDate.year, viewDate.month, 1).weekday;
 
     final List<Widget> dayWidgets = [];
     for (int i = 1; i < firstDayWeekday; i++) {
@@ -1671,9 +1812,7 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
       margin: const EdgeInsets.only(top: 14),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isDarkMode
-            ? const Color(0xFF0F172A)
-            : const Color(0xFFEFF6FF),
+        color: isDarkMode ? const Color(0xFF0F172A) : const Color(0xFFEFF6FF),
         borderRadius: BorderRadius.circular(22),
       ),
       child: Column(
@@ -1684,8 +1823,8 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
               IconButton(
                 icon: const Icon(Icons.chevron_left_rounded,
                     color: Color(0xFF42A5F5)),
-                onPressed: () => setState(
-                    () => viewDate = DateTime(viewDate.year, viewDate.month - 1, 1)),
+                onPressed: () => setState(() =>
+                    viewDate = DateTime(viewDate.year, viewDate.month - 1, 1)),
               ),
               Text(
                 DateFormat('MMMM yyyy').format(viewDate),
@@ -1698,8 +1837,8 @@ class _TeacherAttendanceState extends ConsumerState<TeacherAttendance> {
               IconButton(
                 icon: const Icon(Icons.chevron_right_rounded,
                     color: Color(0xFF42A5F5)),
-                onPressed: () => setState(
-                    () => viewDate = DateTime(viewDate.year, viewDate.month + 1, 1)),
+                onPressed: () => setState(() =>
+                    viewDate = DateTime(viewDate.year, viewDate.month + 1, 1)),
               ),
             ],
           ),

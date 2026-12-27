@@ -75,6 +75,22 @@ import '../features/librarian/screens/librarian_members.dart';
 import '../features/librarian/screens/librarian_overdue_books.dart';
 import '../features/librarian/screens/librarian_settings.dart';
 import '../features/librarian/screens/librarian_reports.dart';
+import 'package:mobile/features/staff_ops/screens/coordinator_home_screen.dart';
+import 'package:mobile/features/staff_ops/screens/staff_attendance_hub_screen.dart';
+import 'package:mobile/features/staff_ops/screens/morning_arrangements_screen.dart';
+import 'package:mobile/features/staff_ops/screens/my_staff_attendance_screen.dart';
+import 'package:mobile/features/staff_ops/screens/teaching_log_hub_screen.dart';
+import 'package:mobile/features/staff_ops/screens/my_payslips_screen.dart';
+import 'package:mobile/features/staff_ops/screens/payroll_hub_screen.dart';
+import 'package:mobile/features/staff_ops/screens/faculty_tracking_screen.dart';
+import 'package:mobile/features/staff_ops/screens/faculty_schedule_screen.dart';
+import 'package:mobile/features/admin_delegated/screens/admin_global_notice_screen.dart';
+import 'package:mobile/features/admin_delegated/screens/admin_timetable_screen.dart';
+import 'package:mobile/features/admin_delegated/screens/admin_datesheet_screen.dart';
+import 'package:mobile/features/admin_delegated/screens/admin_feedback_screen.dart';
+import 'package:mobile/features/admin_delegated/screens/admin_academic_calendar_screen.dart';
+import 'package:mobile/features/admin_delegated/screens/admin_admit_card_screen.dart';
+import 'package:mobile/features/admin_delegated/screens/admin_session_upgrade_screen.dart';
 import '../shared/widgets/layout_wrapper.dart';
 import '../shared/widgets/global_sidebar_wrapper.dart';
 import '../splash_screen.dart';
@@ -108,6 +124,7 @@ final appRouter = GoRouter(
         if (role == 'superadmin') return '/superadmin/dashboard';
         if (role == 'finance') return '/finance/dashboard';
         if (role == 'teacher') return '/teacher/home';
+        if (role == 'coordinator') return '/coordinator/dashboard';
         if (role == 'transport_incharge') return '/transporter/dashboard';
         if (role == 'driver') return '/driver/home';
         if (role == 'librarian') return '/librarian/dashboard';
@@ -488,6 +505,97 @@ final appRouter = GoRouter(
               childBuilder: (query) => StudentHome(searchQuery: query),
             );
           },
+        ),
+        // ==================== COORDINATOR & STAFF OPS ROUTES ====================
+        GoRoute(
+          path: '/coordinator/dashboard',
+          builder: (context, state) {
+            return LayoutWrapper(
+              role: 'coordinator',
+              childBuilder: (query) =>
+                  CoordinatorHomeScreen(searchQuery: query),
+            );
+          },
+        ),
+        GoRoute(
+          path: '/staff/attendance',
+          builder: (context, state) {
+            final tab = state.uri.queryParameters['tab'] ?? 'register';
+            return StaffAttendanceHubScreen(initialTab: tab);
+          },
+        ),
+        GoRoute(
+          path: '/staff/arrangements',
+          builder: (context, state) => const MorningArrangementsScreen(),
+        ),
+        GoRoute(
+          path: '/staff/my-attendance',
+          builder: (context, state) => const MyStaffAttendanceScreen(),
+        ),
+        GoRoute(
+          path: '/staff/my-payslips',
+          builder: (context, state) => const MyPayslipsScreen(),
+        ),
+        GoRoute(
+          path: '/teaching-logs',
+          builder: (context, state) =>
+              const TeachingLogHubScreen(mode: 'teacher'),
+        ),
+        GoRoute(
+          path: '/teaching-logs/audit',
+          builder: (context, state) =>
+              const TeachingLogHubScreen(mode: 'audit'),
+        ),
+        GoRoute(
+          path: '/payroll',
+          builder: (context, state) => const PayrollHubScreen(),
+        ),
+        GoRoute(
+          path: '/admin/faculty-tracking',
+          builder: (context, state) => const FacultyTrackingScreen(),
+        ),
+        GoRoute(
+          path: '/admin/faculty-schedule/:empId',
+          builder: (context, state) {
+            final empId = state.pathParameters['empId']!;
+            final extra = state.extra is Map<String, dynamic>
+                ? state.extra as Map<String, dynamic>
+                : null;
+            return FacultyScheduleScreen(empId: empId, initialTeacher: extra);
+          },
+        ),
+        // ==================== DELEGATED ADMIN MOBILE ROUTES ====================
+        GoRoute(
+          path: '/admin/global-notice',
+          builder: (context, state) => const AdminGlobalNoticeScreen(),
+        ),
+        GoRoute(
+          path: '/admin/timetable',
+          builder: (context, state) => const AdminTimetableScreen(),
+        ),
+        GoRoute(
+          path: '/admin/edit-timetable',
+          builder: (context, state) => const AdminTimetableScreen(),
+        ),
+        GoRoute(
+          path: '/admin/datesheet',
+          builder: (context, state) => const AdminDatesheetScreen(),
+        ),
+        GoRoute(
+          path: '/admin/feedback',
+          builder: (context, state) => const AdminFeedbackScreen(),
+        ),
+        GoRoute(
+          path: '/admin/academic-calendar',
+          builder: (context, state) => const AdminAcademicCalendarScreen(),
+        ),
+        GoRoute(
+          path: '/admin/admit-card',
+          builder: (context, state) => const AdminAdmitCardScreen(),
+        ),
+        GoRoute(
+          path: '/admin/session-upgrade',
+          builder: (context, state) => const AdminSessionUpgradeScreen(),
         ),
         GoRoute(
           path: '/superadmin/dashboard',

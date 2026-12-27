@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
     ArrowLeft, Send, GraduationCap, UserCheck, Check, CheckSquare,
-    Square, Search, Sparkles, Megaphone, X
+    Square, Search, Sparkles, Megaphone, X, Users, ShieldCheck
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import API from '../api';
@@ -30,27 +30,30 @@ const QUICK_TEMPLATES = [
         content: 'All students are informed to complete their pending classwork and homework notebooks and submit them tomorrow morning for checking.'
     },
     {
-        label: 'Project Alert',
-        title: 'Project / Practical Submission',
-        category: 'Event',
-        content: 'Reminder: Please submit your assigned subject project files neatly labelled with your Name, Class, and Roll Number by the due date.'
+        label: 'Faculty Briefing',
+        title: 'Academic Coordination Update',
+        category: 'Urgent',
+        content: 'Dear Faculty Members,\n\nPlease assemble in the staffroom during recess for a short academic coordination briefing regarding attendance registers and syllabus tracking.'
     },
     {
-        label: 'Parent Note',
-        title: 'Important Academic Update',
-        category: 'Urgent',
-        content: 'Dear Parent,\n\nPlease ensure your ward completes daily revision and maintains regular attendance. Kindly reach out if you would like to discuss progress.'
+        label: 'Admin Report',
+        title: 'Daily Campus Operations Update',
+        category: 'General',
+        content: 'Respected Principal / Admin,\n\nSharing today\'s campus academic and staff arrangement summary for your review and kind approval.'
     }
 ];
 
 const TeacherNotices = () => {
     const navigate = useNavigate();
     const currentUser = JSON.parse(localStorage.getItem('user')) || {};
+    const userRole = (currentUser?.role || '').toLowerCase();
+    const isCoordinator = userRole === 'coordinator';
     const teacherAssignedClass = currentUser?.assignedClass || '';
 
     // Meta & Targeting States
     const [classes, setClasses] = useState([]);
-    const [targetMode, setTargetMode] = useState('classes'); // 'classes' | 'students'
+    const [teachersList, setTeachersList] = useState([]);
+    const [targetMode, setTargetMode] = useState('classes'); // 'classes' | 'students' | 'teachers' | 'admin'
     const [selectedClasses, setSelectedClasses] = useState([]);
 
     // Specific Students Mode
@@ -59,6 +62,11 @@ const TeacherNotices = () => {
     const [loadingStudents, setLoadingStudents] = useState(false);
     const [studentSearch, setStudentSearch] = useState('');
     const [selectedStudentsMap, setSelectedStudentsMap] = useState({});
+
+    // Coordinator -> Teachers Mode
+    const [teacherSubMode, setTeacherSubMode] = useState('all'); // 'all' | 'specific'
+    const [teacherSearch, setTeacherSearch] = useState('');
+    const [selectedTeacherIds, setSelectedTeacherIds] = useState([]);
 
     // Notice Content States
     const [title, setTitle] = useState('');
@@ -76,28 +84,35 @@ const TeacherNotices = () => {
     };
 
     useEffect(() => {
-        const fetchClasses = async () => {
+        const fetchMeta = async () => {
             try {
-                const { data } = await API.get('/notices/meta/classes');
-                const list = Array.isArray(data) ? data : [];
+                const calls = [API.get('/notices/meta/classes')];
+                if (isCoordinator) calls.push(API.get('/notices/meta/teachers'));
+
+                const [classRes, teachersRes] = await Promise.all(calls);
+                const list = Array.isArray(classRes.data) ? classRes.data : [];
                 setClasses(list);
 
-                // Smart pre-select teacher's assigned class if available
+                if (teachersRes?.data) {
+                    const onlyTeachers = (Array.isArray(teachersRes.data) ? teachersRes.data : []).filter(
+                        (t) => t.role === 'teacher' && t._id !== currentUser._id
+                    );
+                    setTeachersList(onlyTeachers);
+                }
+
                 if (teacherAssignedClass) {
                     const matched = list.find(
                         c => String(c).trim().toLowerCase() === String(teacherAssignedClass).trim().toLowerCase()
                     );
-                    if (matched) {
-                        setSelectedClasses([matched]);
-                    }
+                    if (matched) setSelectedClasses([matched]);
                 }
             } catch (err) {
                 console.error('Meta Fetch Error:', err);
-                triggerToast('Failed to load classes ❌', 'error');
+                triggerToast('Failed to load recipients ❌', 'error');
             }
         };
-        fetchClasses();
-    }, [teacherAssignedClass]);
+        fetchMeta();
+    }, [teacherAssignedClass, isCoordinator, currentUser._id]);
 
     const handleStudentClassChange = async (grade) => {
         setActiveStudentClass(grade);
@@ -129,6 +144,12 @@ const TeacherNotices = () => {
         });
     };
 
+    const toggleTeacherId = (id) => {
+        setSelectedTeacherIds(prev =>
+            prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+        );
+    };
+
     const selectedStudentsList = useMemo(
         () => Object.values(selectedStudentsMap),
         [selectedStudentsMap]
@@ -142,6 +163,16 @@ const TeacherNotices = () => {
             s.enrollmentNo?.toLowerCase().includes(q)
         );
     }, [classStudents, studentSearch]);
+
+    const filteredTeachers = useMemo(() => {
+        const q = teacherSearch.toLowerCase().trim();
+        if (!q) return teachersList;
+        return teachersList.filter(t =>
+            t.name?.toLowerCase().includes(q) ||
+            t.employeeId?.toLowerCase().includes(q) ||
+            t.assignedClass?.toLowerCase().includes(q)
+        );
+    }, [teachersList, teacherSearch]);
 
     const buildPayload = () => {
         if (targetMode === 'classes') {
@@ -162,20 +193,56 @@ const TeacherNotices = () => {
             };
         }
 
-        const ids = selectedStudentsList.map(s => s._id);
-        const summary = selectedStudentsList.length === 0
-            ? 'No student selected'
-            : selectedStudentsList.length === 1
-                ? `${selectedStudentsList[0].name} (Class ${selectedStudentsList[0].grade})`
-                : selectedStudentsList.length <= 3
-                    ? `${selectedStudentsList.length} Students: ${selectedStudentsList.map(s => s.name).join(', ')}`
-                    : `${selectedStudentsList.length} Selected Students`;
+        if (targetMode === 'students') {
+            const ids = selectedStudentsList.map(s => s._id);
+            const summary = selectedStudentsList.length === 0
+                ? 'No student selected'
+                : selectedStudentsList.length === 1
+                    ? `${selectedStudentsList[0].name} (Class ${selectedStudentsList[0].grade})`
+                    : selectedStudentsList.length <= 3
+                        ? `${selectedStudentsList.length} Students: ${selectedStudentsList.map(s => s.name).join(', ')}`
+                        : `${selectedStudentsList.length} Selected Students`;
 
+            return {
+                audience: 'specific_students',
+                targetGrade: 'All',
+                targetUsers: ids,
+                targetSummary: summary
+            };
+        }
+
+        if (targetMode === 'teachers') {
+            if (teacherSubMode === 'all') {
+                return {
+                    audience: 'specific_staff',
+                    targetGrade: 'All',
+                    targetUsers: teachersList.map(t => t._id),
+                    targetSummary: `All Teachers (${teachersList.length})`
+                };
+            }
+            const chosen = teachersList.filter(t => selectedTeacherIds.includes(t._id));
+            const summary = chosen.length === 0
+                ? 'No teacher selected'
+                : chosen.length === 1
+                    ? `${chosen[0].name} (Teacher)`
+                    : chosen.length <= 3
+                        ? `Teachers: ${chosen.map(t => t.name).join(', ')}`
+                        : `${chosen.length} Selected Teachers`;
+
+            return {
+                audience: 'specific_staff',
+                targetGrade: 'All',
+                targetUsers: selectedTeacherIds,
+                targetSummary: summary
+            };
+        }
+
+        // targetMode === 'admin' (Direct private notice to School Admin / Principal)
         return {
-            audience: 'specific_students',
+            audience: 'direct_admin',
             targetGrade: 'All',
-            targetUsers: ids,
-            targetSummary: summary
+            targetUsers: [],
+            targetSummary: 'Principal / School Admin (Direct)'
         };
     };
 
@@ -184,13 +251,21 @@ const TeacherNotices = () => {
     const handleReviewClick = (e) => {
         e.preventDefault();
         if (!title.trim() || !content.trim()) {
-            return triggerToast('Please enter both Subject and Notice Details! ⚠️', 'error');
+            return triggerToast('Please enter both Subject and Notice Message! ⚠️', 'error');
         }
         if (targetMode === 'classes' && selectedClasses.length === 0) {
             return triggerToast('Please select at least one target class! ⚠️', 'error');
         }
         if (targetMode === 'students' && selectedStudentsList.length === 0) {
             return triggerToast('Please select at least one student! ⚠️', 'error');
+        }
+        if (targetMode === 'teachers') {
+            if (teacherSubMode === 'all' && teachersList.length === 0) {
+                return triggerToast('No teachers found in school directory! ⚠️', 'error');
+            }
+            if (teacherSubMode === 'specific' && selectedTeacherIds.length === 0) {
+                return triggerToast('Please select at least one teacher! ⚠️', 'error');
+            }
         }
         setShowConfirmModal(true);
     };
@@ -205,7 +280,7 @@ const TeacherNotices = () => {
                 category,
                 ...currentPayload
             });
-            triggerToast('Notice sent to students successfully! 📡', 'success');
+            triggerToast('Notice published successfully! 📡', 'success');
             setTimeout(() => navigate('/notice-feed'), 1300);
         } catch (err) {
             triggerToast(err.response?.data?.message || 'Failed to post notice ❌', 'error');
@@ -252,7 +327,7 @@ const TeacherNotices = () => {
                             </div>
 
                             <h3 className="text-xl font-black text-center text-slate-800">
-                                Send Class Notice?
+                                Confirm Notice Send?
                             </h3>
 
                             <div className="mt-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-2 text-xs">
@@ -283,7 +358,7 @@ const TeacherNotices = () => {
                                     onClick={confirmAndSend}
                                     className="flex-[1.5] py-3.5 bg-gradient-to-r from-[#42A5F5] to-blue-600 text-white rounded-2xl font-black uppercase text-xs tracking-wider shadow-lg shadow-blue-500/25 flex items-center justify-center gap-2 active:scale-95 transition-all"
                                 >
-                                    Notify Now <Send size={14} />
+                                    Send Now <Send size={14} />
                                 </button>
                             </div>
                         </motion.div>
@@ -304,10 +379,12 @@ const TeacherNotices = () => {
                         </button>
                         <div>
                             <h1 className="text-2xl md:text-4xl font-black italic tracking-tight">
-                                Class Updates
+                                {isCoordinator ? 'Coordinator Broadcast' : 'Class Updates'}
                             </h1>
                             <p className="text-[11px] font-black uppercase tracking-[0.18em] text-blue-100 mt-0.5">
-                                Send Notices To Classes Or Specific Students
+                                {isCoordinator
+                                    ? 'Send Notices To Classes, Students, Teachers Or Admin'
+                                    : 'Send Notices To Classes Or Specific Students'}
                             </p>
                         </div>
                     </div>
@@ -335,7 +412,9 @@ const TeacherNotices = () => {
                                     1. Choose Recipients
                                 </h2>
                                 <p className="text-xs font-semibold text-slate-400 mt-0.5">
-                                    Broadcast to whole class(es) or message specific student(s) privately.
+                                    {isCoordinator
+                                        ? 'Target any class, specific students, teaching faculty, or message Admin directly.'
+                                        : 'Broadcast to whole class(es) or message specific student(s) privately.'}
                                 </p>
                             </div>
                             <span className="px-3 py-1 rounded-full bg-blue-50 text-[#42A5F5] text-[11px] font-black">
@@ -343,24 +422,24 @@ const TeacherNotices = () => {
                             </span>
                         </div>
 
-                        {/* 2 Target Mode Toggle Cards */}
-                        <div className="grid grid-cols-2 gap-3">
+                        {/* Mode Toggle Cards (2 for Teacher, 4 for Coordinator) */}
+                        <div className={`grid gap-3 ${isCoordinator ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-2'}`}>
                             <button
                                 type="button"
                                 onClick={() => setTargetMode('classes')}
-                                className={`p-4 rounded-2xl border-2 text-left flex items-center gap-3.5 transition-all active:scale-95 ${
+                                className={`p-4 rounded-2xl border-2 text-left flex items-center gap-3 transition-all active:scale-95 ${
                                     targetMode === 'classes'
                                         ? 'bg-[#42A5F5] border-[#42A5F5] text-white shadow-lg shadow-blue-500/20'
                                         : 'bg-slate-50 border-slate-200/80 text-slate-600 hover:border-[#42A5F5]'
                                 }`}
                             >
-                                <div className={`p-2.5 rounded-xl ${targetMode === 'classes' ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#42A5F5]'}`}>
-                                    <GraduationCap size={20} />
+                                <div className={`p-2.5 rounded-xl shrink-0 ${targetMode === 'classes' ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#42A5F5]'}`}>
+                                    <GraduationCap size={19} />
                                 </div>
-                                <div>
-                                    <p className="text-xs font-black uppercase tracking-wider">Class(es)</p>
-                                    <p className={`text-[10px] font-bold ${targetMode === 'classes' ? 'text-blue-100' : 'text-slate-400'}`}>
-                                        1 or Multiple Classes
+                                <div className="min-w-0">
+                                    <p className="text-xs font-black uppercase tracking-wider truncate">Class(es)</p>
+                                    <p className={`text-[10px] font-bold truncate ${targetMode === 'classes' ? 'text-blue-100' : 'text-slate-400'}`}>
+                                        1 / Multi / All
                                     </p>
                                 </div>
                             </button>
@@ -376,22 +455,66 @@ const TeacherNotices = () => {
                                         if (matched) handleStudentClassChange(matched);
                                     }
                                 }}
-                                className={`p-4 rounded-2xl border-2 text-left flex items-center gap-3.5 transition-all active:scale-95 ${
+                                className={`p-4 rounded-2xl border-2 text-left flex items-center gap-3 transition-all active:scale-95 ${
                                     targetMode === 'students'
                                         ? 'bg-[#42A5F5] border-[#42A5F5] text-white shadow-lg shadow-blue-500/20'
                                         : 'bg-slate-50 border-slate-200/80 text-slate-600 hover:border-[#42A5F5]'
                                 }`}
                             >
-                                <div className={`p-2.5 rounded-xl ${targetMode === 'students' ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#42A5F5]'}`}>
-                                    <UserCheck size={20} />
+                                <div className={`p-2.5 rounded-xl shrink-0 ${targetMode === 'students' ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#42A5F5]'}`}>
+                                    <UserCheck size={19} />
                                 </div>
-                                <div>
-                                    <p className="text-xs font-black uppercase tracking-wider">Specific Students</p>
-                                    <p className={`text-[10px] font-bold ${targetMode === 'students' ? 'text-blue-100' : 'text-slate-400'}`}>
-                                        Pick 1, 2 or more
+                                <div className="min-w-0">
+                                    <p className="text-xs font-black uppercase tracking-wider truncate">Students</p>
+                                    <p className={`text-[10px] font-bold truncate ${targetMode === 'students' ? 'text-blue-100' : 'text-slate-400'}`}>
+                                        Pick Specific
                                     </p>
                                 </div>
                             </button>
+
+                            {isCoordinator && (
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={() => setTargetMode('teachers')}
+                                        className={`p-4 rounded-2xl border-2 text-left flex items-center gap-3 transition-all active:scale-95 ${
+                                            targetMode === 'teachers'
+                                                ? 'bg-[#42A5F5] border-[#42A5F5] text-white shadow-lg shadow-blue-500/20'
+                                                : 'bg-slate-50 border-slate-200/80 text-slate-600 hover:border-[#42A5F5]'
+                                        }`}
+                                    >
+                                        <div className={`p-2.5 rounded-xl shrink-0 ${targetMode === 'teachers' ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#42A5F5]'}`}>
+                                            <Users size={19} />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-black uppercase tracking-wider truncate">Teachers</p>
+                                            <p className={`text-[10px] font-bold truncate ${targetMode === 'teachers' ? 'text-blue-100' : 'text-slate-400'}`}>
+                                                All or Specific
+                                            </p>
+                                        </div>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setTargetMode('admin')}
+                                        className={`p-4 rounded-2xl border-2 text-left flex items-center gap-3 transition-all active:scale-95 ${
+                                            targetMode === 'admin'
+                                                ? 'bg-[#1E6FD9] border-[#1E6FD9] text-white shadow-lg shadow-blue-500/20'
+                                                : 'bg-slate-50 border-slate-200/80 text-slate-600 hover:border-[#42A5F5]'
+                                        }`}
+                                    >
+                                        <div className={`p-2.5 rounded-xl shrink-0 ${targetMode === 'admin' ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-600'}`}>
+                                            <ShieldCheck size={19} />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-black uppercase tracking-wider truncate">Admin</p>
+                                            <p className={`text-[10px] font-bold truncate ${targetMode === 'admin' ? 'text-blue-100' : 'text-slate-400'}`}>
+                                                Direct Private
+                                            </p>
+                                        </div>
+                                    </button>
+                                </>
+                            )}
                         </div>
 
                         {/* MODE A: CLASS CHIPS */}
@@ -551,6 +674,114 @@ const TeacherNotices = () => {
                                 ) : null}
                             </motion.div>
                         )}
+
+                        {/* MODE C: COORDINATOR -> TEACHERS PICKER (All or Specific) */}
+                        {isCoordinator && targetMode === 'teachers' && (
+                            <motion.div
+                                initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+                                className="p-4 rounded-3xl bg-slate-50 border border-slate-200/80 space-y-4"
+                            >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setTeacherSubMode('all')}
+                                            className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                                                teacherSubMode === 'all'
+                                                    ? 'bg-[#42A5F5] text-white shadow-sm'
+                                                    : 'bg-white text-slate-500 border border-slate-200'
+                                            }`}
+                                        >
+                                            All Teachers ({teachersList.length})
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setTeacherSubMode('specific')}
+                                            className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                                                teacherSubMode === 'specific'
+                                                    ? 'bg-[#42A5F5] text-white shadow-sm'
+                                                    : 'bg-white text-slate-500 border border-slate-200'
+                                            }`}
+                                        >
+                                            Pick Specific ({selectedTeacherIds.length})
+                                        </button>
+                                    </div>
+                                    <span className="text-[11px] font-bold text-slate-400">
+                                        Delivered strictly to Teaching Faculty only
+                                    </span>
+                                </div>
+
+                                {teacherSubMode === 'specific' && (
+                                    <>
+                                        <div className="relative">
+                                            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                                            <input
+                                                type="text"
+                                                value={teacherSearch}
+                                                onChange={(e) => setTeacherSearch(e.target.value)}
+                                                placeholder="Search teacher name, EMP ID or class..."
+                                                className="w-full pl-9 pr-3 py-3 rounded-xl bg-white border border-slate-200 text-xs font-bold outline-none focus:border-[#42A5F5]"
+                                            />
+                                        </div>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                                            {filteredTeachers.length === 0 ? (
+                                                <p className="col-span-full text-xs font-bold text-slate-400 text-center py-4">
+                                                    No teachers found.
+                                                </p>
+                                            ) : filteredTeachers.map(t => {
+                                                const checked = selectedTeacherIds.includes(t._id);
+                                                return (
+                                                    <div
+                                                        key={t._id}
+                                                        onClick={() => toggleTeacherId(t._id)}
+                                                        className={`cursor-pointer p-3 rounded-xl border flex items-center justify-between gap-2 transition-all ${
+                                                            checked
+                                                                ? 'bg-blue-50 border-[#42A5F5]'
+                                                                : 'bg-white border-slate-200/70 hover:border-blue-300'
+                                                        }`}
+                                                    >
+                                                        <div className="flex items-center gap-2.5 min-w-0">
+                                                            {checked
+                                                                ? <CheckSquare size={18} className="text-[#42A5F5] shrink-0" />
+                                                                : <Square size={18} className="text-slate-300 shrink-0" />}
+                                                            <div className="min-w-0">
+                                                                <p className="text-xs font-black text-slate-800 capitalize truncate">
+                                                                    {t.name}
+                                                                </p>
+                                                                <p className="text-[10px] font-bold text-slate-400 uppercase">
+                                                                    {t.employeeId || 'Faculty'}{t.assignedClass ? ` • CT: ${t.assignedClass}` : ''}
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </>
+                                )}
+                            </motion.div>
+                        )}
+
+                        {/* MODE D: COORDINATOR -> DIRECT TO ADMIN */}
+                        {isCoordinator && targetMode === 'admin' && (
+                            <motion.div
+                                initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+                                className="p-4 rounded-3xl bg-blue-50/70 border border-blue-200 flex items-center gap-3.5"
+                            >
+                                <div className="p-3 rounded-2xl bg-[#1E6FD9] text-white shrink-0">
+                                    <ShieldCheck size={20} />
+                                </div>
+                                <div>
+                                    <p className="text-xs font-black uppercase text-[#1E6FD9]">
+                                        Direct Message to School Principal / Admin
+                                    </p>
+                                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                                        This notice will be delivered privately to the School Admin&apos;s Notice Board only. No students or teachers will see it.
+                                    </p>
+                                </div>
+                            </motion.div>
+                        )}
                     </div>
 
                     {/* STEP 2: MESSAGE COMPOSER */}
@@ -622,7 +853,7 @@ const TeacherNotices = () => {
                                 rows="5"
                                 value={content}
                                 onChange={(e) => setContent(e.target.value)}
-                                placeholder="Write full instructions or updates for students here..."
+                                placeholder="Write clear instructions or updates here..."
                                 className="w-full bg-slate-50 p-4 rounded-2xl border border-slate-200 text-sm font-semibold text-slate-700 leading-relaxed outline-none focus:border-[#42A5F5] focus:bg-white transition-all resize-none"
                                 required
                             />
@@ -634,7 +865,7 @@ const TeacherNotices = () => {
                             disabled={loading}
                             className="w-full bg-gradient-to-r from-[#42A5F5] to-blue-600 hover:brightness-105 disabled:opacity-50 text-white py-4 rounded-2xl font-black uppercase text-xs tracking-[0.18em] shadow-xl shadow-blue-500/25 flex items-center justify-center gap-2.5 active:scale-[0.99] transition-all"
                         >
-                            {loading ? 'Sending...' : <><Send size={16} /> Review & Notify Students</>}
+                            {loading ? 'Sending...' : <><Send size={16} /> Review &amp; Send Notice</>}
                         </button>
                     </div>
                 </form>

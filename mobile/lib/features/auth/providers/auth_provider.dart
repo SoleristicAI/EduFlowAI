@@ -118,6 +118,50 @@ class AuthNotifier extends StateNotifier<AuthState> {
       }
     }
   }
+
+  // Live Permission & Profile Sync from /auth/me (Bina re-login powers update hongi)
+  Future<Map<String, dynamic>?> syncCurrentUser() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final userStr = prefs.getString('user');
+      if (userStr == null) return null;
+
+      final Map<String, dynamic> localUser =
+          Map<String, dynamic>.from(jsonDecode(userStr));
+      final response = await ApiClient.dio.get('/auth/me');
+      if (response.data is Map<String, dynamic>) {
+        final fresh = response.data as Map<String, dynamic>;
+        final merged = <String, dynamic>{
+          ...localUser,
+          'permissions': fresh['permissions'] ?? {},
+          'allowedClasses': fresh['allowedClasses'] ?? [],
+          'designation': fresh['designation'] ?? '',
+          'assignedClass': fresh['assignedClass'],
+          'subjects': fresh['subjects'] ?? localUser['subjects'] ?? [],
+          'baseSalary': fresh['baseSalary'] ?? localUser['baseSalary'] ?? 0,
+        };
+        await prefs.setString('user', jsonEncode(merged));
+
+        // Update inside saved_accounts too
+        final accountsJson = prefs.getString('saved_accounts');
+        if (accountsJson != null) {
+          final List<dynamic> list = jsonDecode(accountsJson);
+          final uid = merged['_id'] ?? merged['id'] ?? merged['email'];
+          final idx = list.indexWhere(
+              (a) => (a['_id'] ?? a['id'] ?? a['email']) == uid);
+          if (idx != -1) {
+            list[idx] = merged;
+            await prefs.setString('saved_accounts', jsonEncode(list));
+          }
+        }
+        return merged;
+      }
+      return localUser;
+    } catch (_) {
+      return null;
+    }
+  }
+
 }
 
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {

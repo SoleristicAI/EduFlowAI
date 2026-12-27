@@ -8,11 +8,13 @@ import API from '../api';
 import Loader from '../components/Loader';
 import Toast from '../components/Toast';
 import { motion, AnimatePresence } from 'framer-motion';
+import { hasPermission } from '../utils/permissions';
 
 const ROLE_LABELS = {
     admin: 'Principal / Admin',
     superadmin: 'Super Admin',
     teacher: 'Teacher',
+    coordinator: 'Coordinator',
     finance: 'Finance Office',
     librarian: 'Librarian',
     transport_incharge: 'Transport Incharge',
@@ -38,6 +40,8 @@ const NoticeFeed = ({ user: propUser }) => {
     const userRole = (user?.role || '').toLowerCase();
     const isMasterAdmin = userRole === 'admin' || userRole === 'superadmin';
     const isInAdminLayout = userRole === 'admin';
+    const canPublishGlobal = hasPermission(user, 'manageNotices');
+    const canPublishLocal = ['teacher', 'coordinator'].includes(userRole);
     const currentUserId = user?._id || user?.id;
 
     const [notices, setNotices] = useState([]);
@@ -207,12 +211,19 @@ const NoticeFeed = ({ user: propUser }) => {
                         </div>
                     </div>
 
-                    {isMasterAdmin ? (
+                    {(isMasterAdmin || canPublishGlobal) ? (
                         <button
                             onClick={() => navigate('/admin/global-notice')}
                             className="px-4 py-2.5 bg-white text-[#42A5F5] hover:bg-blue-50 rounded-2xl text-xs font-black uppercase tracking-wider shadow-md flex items-center gap-1.5 active:scale-95 transition-all"
                         >
                             <Plus size={15} /> Publish
+                        </button>
+                    ) : canPublishLocal ? (
+                        <button
+                            onClick={() => navigate('/teacher/notices')}
+                            className="px-4 py-2.5 bg-white text-[#42A5F5] hover:bg-blue-50 rounded-2xl text-xs font-black uppercase tracking-wider shadow-md flex items-center gap-1.5 active:scale-95 transition-all"
+                        >
+                            <Plus size={15} /> New Notice
                         </button>
                     ) : (
                         <div className="p-3 bg-white/20 rounded-2xl border border-white/30">

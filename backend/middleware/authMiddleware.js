@@ -47,10 +47,10 @@ const adminOnly = (req, res, next) => {
 };
 
 const teacherOnly = (req, res, next) => {
-    if (req.user && req.user.role === 'teacher') {
+    if (req.user && ['teacher', 'coordinator'].includes(req.user.role)) {
         next();
     } else {
-        res.status(403).json({ message: 'Access denied. Teachers only.' });
+        res.status(403).json({ message: 'Access denied. Faculty only.' });
     }
 };
 // --- DAY 98: FINANCE ACCESS ONLY ---
@@ -62,5 +62,51 @@ const financeOnly = (req, res, next) => {
     }
 };
 
-// module.exports mein isey add kar do
-module.exports = { protect, superAdminOnly, adminOnly, teacherOnly, financeOnly };
+const coordinatorOnly = (req, res, next) => {
+    if (req.user && (req.user.role === 'coordinator' || req.user.role === 'admin')) {
+        next();
+    } else {
+        res.status(403).json({ message: 'Access denied. Coordinator or Admin only.' });
+    }
+};
+
+const staffOnly = (req, res, next) => {
+    const staffRoles = ['teacher', 'coordinator', 'finance', 'librarian', 'transport_incharge', 'driver', 'admin'];
+    if (req.user && staffRoles.includes(req.user.role)) {
+        next();
+    } else {
+        res.status(403).json({ message: 'Access denied. Campus Staff only.' });
+    }
+};
+
+// Reusable helper: Admin has all powers; Coordinator has default ops powers unless turned off; Teacher/Staff gets delegated powers
+const hasPermission = (user, permKey) => {
+    if (!user) return false;
+    if (user.role === 'admin' || user.role === 'superadmin') return true;
+    if (user.permissions && user.permissions[permKey] === true) return true;
+    if (user.role === 'coordinator') {
+        // Coordinator default ON unless Admin explicitly set false
+        if (user.permissions && user.permissions[permKey] === false) return false;
+        return ['proxyAttendance', 'manageStaffAttendance', 'viewTeachingLogs', 'manageArrangements'].includes(permKey);
+    }
+    return false;
+};
+
+const requirePermission = (permKey) => (req, res, next) => {
+    if (hasPermission(req.user, permKey)) {
+        return next();
+    }
+    return res.status(403).json({ message: `Access denied. Missing permission: ${permKey}` });
+};
+
+module.exports = {
+    protect,
+    superAdminOnly,
+    adminOnly,
+    teacherOnly,
+    financeOnly,
+    coordinatorOnly,
+    staffOnly,
+    hasPermission,
+    requirePermission
+};

@@ -8,6 +8,9 @@ import '../../../core/network/api_client.dart';
 import '../../../core/theme/theme_provider.dart';
 
 import '../../../shared/widgets/global_sidebar_wrapper.dart';
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mobile/core/utils/permissions_helper.dart';
 
 // In-memory cache so returning from modules never flickers
 Map<String, dynamic>? _cachedTeacherDashboard;
@@ -42,6 +45,8 @@ class _TeacherHomeState extends ConsumerState<TeacherHome> {
   String? latestNoticeTitle;
   List<Map<String, dynamic>> absentStudents = [];
   List<Map<String, dynamic>> lateStudents = [];
+  Map<String, dynamic>? currentUser;
+  List<Map<String, dynamic>> arrangementDuties = [];
 
   @override
   void initState() {
@@ -94,6 +99,11 @@ class _TeacherHomeState extends ConsumerState<TeacherHome> {
   // Silent Fetch: No full-screen loader on Home
   Future<void> _fetchDashboard() async {
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final rawU = prefs.getString('user');
+      Map<String, dynamic>? localUser =
+          rawU != null ? Map<String, dynamic>.from(jsonDecode(rawU)) : null;
+
       final results = await Future.wait([
         ApiClient.dio
             .get('/attendance/teacher/home-summary')
@@ -111,7 +121,42 @@ class _TeacherHomeState extends ConsumerState<TeacherHome> {
             .get('/leaves/pending-count')
             .then<dynamic>((r) => r.data)
             .catchError((_) => null),
+        ApiClient.dio
+            .get('/staff-ops/arrangements/my-duties')
+            .then<dynamic>((r) => r.data)
+            .catchError((_) => {'duties': []}),
+        ApiClient.dio
+            .get('/auth/me')
+            .then<dynamic>((r) => r.data)
+            .catchError((_) => null),
       ]);
+
+      // Live permission sync
+      if (results[5] is Map && localUser != null) {
+        final fresh = Map<String, dynamic>.from(results[5]);
+        localUser = {
+          ...localUser,
+          'permissions': fresh['permissions'] ?? {},
+          'allowedClasses': fresh['allowedClasses'] ?? [],
+          'assignedClass': fresh['assignedClass'],
+        };
+        await prefs.setString('user', jsonEncode(localUser));
+      }
+
+      final List<Map<String, dynamic>> dutiesList =
+          (results[4] is Map && results[4]['duties'] is List)
+              ? (results[4]['duties'] as List)
+                  .whereType()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList()
+              : <Map<String, dynamic>>[];
+
+      if (mounted) {
+        setState(() {
+          currentUser = localUser;
+          arrangementDuties = dutiesList;
+        });
+      }
 
       final Map<String, dynamic> sum =
           results[0] is Map ? Map<String, dynamic>.from(results[0]) : {};
@@ -253,6 +298,9 @@ class _TeacherHomeState extends ConsumerState<TeacherHome> {
       {'title': 'Datesheet', 'icon': Icons.event_note_rounded, 'path': '/teacher/datesheet'},
       {'title': 'Results', 'icon': Icons.bar_chart_rounded, 'path': '/teacher/results'},
       {'title': 'Calendar', 'icon': Icons.event_available_rounded, 'path': '/teacher/calendar'},
+      {'title': 'Teach Log', 'icon': Icons.edit_note_rounded, 'path': '/teaching-logs'},
+      {'title': 'My QR Att.', 'icon': Icons.qr_code_scanner_rounded, 'path': '/staff/my-attendance'},
+      {'title': 'Payslips', 'icon': Icons.account_balance_wallet_rounded, 'path': '/staff/my-payslips'},
     ];
 
     // If user is searching from Navbar, search across ALL modules
@@ -599,6 +647,103 @@ class _TeacherHomeState extends ConsumerState<TeacherHome> {
                   const SizedBox(height: 14),
                 ],
 
+                if (arrangementDuties.isNotEmpty) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(15),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF4F46E5)
+                          .withValues(alpha: isDarkMode ? 0.22 : 0.08),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(
+                        color: const Color(0xFF4F46E5).withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              "TODAY'S ARRANGEMENTS (${arrangementDuties.length})",
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF4F46E5),
+                                letterSpacing: 0.8,
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: () => _openRoute('/teacher/timetable'),
+                              child: const Text(
+                                "Schedule →",
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF4F46E5),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        ...arrangementDuties.map(
+                          (d) => Container(
+                            margin: const EdgeInsets.only(bottom: 7),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: cardColor,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        "Class ${d['grade']} • ${d['subject']}",
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: textPrimary,
+                                        ),
+                                      ),
+                                      Text(
+                                        "${d['startTime']} - ${d['endTime']} • For ${d['absentTeacherName'] ?? 'Absent'}",
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () =>
+                                      _openRoute('/teaching-logs'),
+                                  child: const Text(
+                                    "Log",
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+
                 // ============================================================
                 // 2. ACTIONABLE QUICK STRIP (LEAVES + SUPPORT + NOTICE)
                 // ============================================================
@@ -849,6 +994,83 @@ class _TeacherHomeState extends ConsumerState<TeacherHome> {
                     ],
                   ),
                 ),
+                ...(() {
+                  final delegated = <Map<String, dynamic>>[
+                    if (hasUserPermission(currentUser, 'proxyAttendance'))
+                      {'title': 'Proxy Att.', 'icon': Icons.fact_check_rounded, 'path': '/teacher/attendance'},
+                    if (hasUserPermission(currentUser, 'manageStaffAttendance'))
+                      {'title': 'Staff QR', 'icon': Icons.qr_code_2_rounded, 'path': '/staff/attendance'},
+                    if (hasUserPermission(currentUser, 'manageArrangements'))
+                      {'title': 'Arrange', 'icon': Icons.shuffle_rounded, 'path': '/staff/arrangements'},
+                    if (hasUserPermission(currentUser, 'viewTeachingLogs'))
+                      {'title': 'Audit Logs', 'icon': Icons.menu_book_rounded, 'path': '/teaching-logs/audit'},
+                    if (hasUserPermission(currentUser, 'manageTimetable'))
+                      {'title': 'Timetable', 'icon': Icons.table_chart_rounded, 'path': '/admin/timetable'},
+                    if (hasUserPermission(currentUser, 'manageDatesheet'))
+                      {'title': 'Datesheet', 'icon': Icons.calendar_month_rounded, 'path': '/admin/datesheet'},
+                    if (hasUserPermission(currentUser, 'manageAdmitCards'))
+                      {'title': 'Admit Card', 'icon': Icons.badge_rounded, 'path': '/admin/admit-card'},
+                    if (hasUserPermission(currentUser, 'manageCalendar'))
+                      {'title': 'Calendar', 'icon': Icons.event_note_rounded, 'path': '/admin/academic-calendar'},
+                    if (hasUserPermission(currentUser, 'manageNotices'))
+                      {'title': 'Global Msg', 'icon': Icons.campaign_rounded, 'path': '/admin/global-notice'},
+                    if (hasUserPermission(currentUser, 'manageFeedback'))
+                      {'title': 'Feedback', 'icon': Icons.reviews_rounded, 'path': '/admin/feedback'},
+                    if (hasUserPermission(currentUser, 'manageSessionUpgrade'))
+                      {'title': 'Session', 'icon': Icons.bolt_rounded, 'path': '/admin/session-upgrade'},
+                  ];
+                  if (delegated.isEmpty) return <Widget>[];
+                  return [
+                    const SizedBox(height: 16),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(12, 16, 12, 14),
+                      decoration: BoxDecoration(
+                        color: cardColor,
+                        borderRadius: BorderRadius.circular(30),
+                        border: Border.all(
+                          color: const Color(0xFF42A5F5).withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(left: 8, bottom: 14),
+                            child: Text(
+                              "DELEGATED ADMIN POWERS",
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF1E6FD9),
+                                letterSpacing: 1.3,
+                                fontStyle: FontStyle.italic,
+                              ),
+                            ),
+                          ),
+                          GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            padding: EdgeInsets.zero,
+                            itemCount: delegated.length,
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 4,
+                              childAspectRatio: 0.86,
+                              crossAxisSpacing: 6,
+                              mainAxisSpacing: 12,
+                            ),
+                            itemBuilder: (_, i) => _buildDockItem(
+                              delegated[i],
+                              isDarkMode,
+                              textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ];
+                })(),
               ],
             ],
           ),

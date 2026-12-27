@@ -92,6 +92,16 @@ const schoolSchema = new mongoose.Schema({
         minPartialAmount: { type: Number, default: 500 }
     },
 
+    // 🔥 STAFF ATTENDANCE, QR & PAYROLL RULES 🔥
+    staffSettings: {
+        checkInCutOff: { type: String, default: '08:15' },    // IST HH:mm — iske baad Late
+        halfDayCutOff: { type: String, default: '10:30' },    // IST HH:mm — iske baad Half-Day
+        qrSecret: { type: String, default: '' },              // Auto-generated per school for rotating QR
+        lateToHalfDayRatio: { type: Number, default: 3 },     // e.g. 3 Late = 1 Half-Day deduction
+        paidLeavesPerMonth: { type: Number, default: 1 },     // Free CL/SL per month
+        workingDaysPerMonth: { type: Number, default: 26 }    // Salary per-day divisor
+    },
+
     isDeleted: { type: Boolean, default: false }
 }, { timestamps: true });
 

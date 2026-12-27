@@ -4,7 +4,8 @@ const AdmitCard = require('../models/AdmitCard');
 const Datesheet = require('../models/Datesheet');
 const School = require('../models/School');
 const User = require('../models/User');
-const { protect, adminOnly } = require('../middleware/authMiddleware');
+const { protect, requirePermission } = require('../middleware/authMiddleware');
+const canManageAdmitCards = requirePermission('manageAdmitCards');
 const { compileExecutiveOverview } = require('../utils/feeExecutiveEngine');
 
 // Uses the school's exact master fee engine (Academic + Transport + Extra Charges + Concessions + Carry Forward)
@@ -59,7 +60,7 @@ const fetchStudentsForDatesheet = async (schoolId, classes = []) => {
 };
 
 // 1. ADMIN: Fetch available datesheets (only those with a mapped subject-date schedule)
-router.get('/available-datesheets', protect, adminOnly, async (req, res) => {
+router.get('/available-datesheets', protect, canManageAdmitCards, async (req, res) => {
     try {
         const school = await School.findById(req.user.schoolId).select('activeSession');
         const targetSession = school?.activeSession || '2026-2027';
@@ -80,7 +81,7 @@ router.get('/available-datesheets', protect, adminOnly, async (req, res) => {
 });
 
 // 2. ADMIN: Fetch Student Roster + EXACT Live Fee Dues Status
-router.get('/eligible-students/:datesheetId', protect, adminOnly, async (req, res) => {
+router.get('/eligible-students/:datesheetId', protect, canManageAdmitCards, async (req, res) => {
     try {
         const ds = await Datesheet.findOne({
             _id: req.params.datesheetId,
@@ -122,7 +123,7 @@ router.get('/eligible-students/:datesheetId', protect, adminOnly, async (req, re
 });
 
 // 3. ADMIN: Publish Admit Card Event (with Fee Dues Hold & Individual Overrides)
-router.post('/publish', protect, adminOnly, async (req, res) => {
+router.post('/publish', protect, canManageAdmitCards, async (req, res) => {
     try {
         const {
             datesheetId,
@@ -164,7 +165,7 @@ router.post('/publish', protect, adminOnly, async (req, res) => {
 });
 
 // 4. ADMIN: Fetch all published admit cards (Filtered by Session)
-router.get('/all', protect, adminOnly, async (req, res) => {
+router.get('/all', protect, canManageAdmitCards, async (req, res) => {
     try {
         const school = await School.findById(req.user.schoolId).select('activeSession');
         const targetSession = req.query.session || school?.activeSession || '2026-2027';
@@ -183,7 +184,7 @@ router.get('/all', protect, adminOnly, async (req, res) => {
 });
 
 // 5. ADMIN: Update Fee Hold / Student Exemptions on an already-published Admit Card
-router.put('/update-holds/:id', protect, adminOnly, async (req, res) => {
+router.put('/update-holds/:id', protect, canManageAdmitCards, async (req, res) => {
     try {
         const { blockFeeDefaulters, exemptStudents, heldStudents } = req.body;
         const updated = await AdmitCard.findOneAndUpdate(
@@ -203,7 +204,7 @@ router.put('/update-holds/:id', protect, adminOnly, async (req, res) => {
 });
 
 // 6. ADMIN: Delete / Revoke Admit Card
-router.delete('/:id', protect, adminOnly, async (req, res) => {
+router.delete('/:id', protect, canManageAdmitCards, async (req, res) => {
     try {
         await AdmitCard.findOneAndDelete({ _id: req.params.id, schoolId: req.user.schoolId });
         res.json({ message: 'Admit Card revoked & deleted permanently. 🗑️' });

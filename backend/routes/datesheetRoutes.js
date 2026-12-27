@@ -4,7 +4,8 @@ const Datesheet = require('../models/Datesheet');
 const Timetable = require('../models/Timetable');
 const School = require('../models/School');
 const AcademicEvent = require('../models/AcademicEvent');
-const { protect, adminOnly } = require('../middleware/authMiddleware');
+const { protect, adminOnly, requirePermission } = require('../middleware/authMiddleware');
+const canManageDatesheet = requirePermission('manageDatesheet');
 
 // Timezone-safe flexible date parser (handles YYYY-MM-DD, DD-MM-YYYY, or Date strings)
 const parseFlexibleDate = (raw) => {
@@ -41,7 +42,7 @@ const formatDMY = (dt) => {
 };
 
 // --- 1. THE HOLIDAY-AWARE AUTO-GENERATION ENGINE ---
-router.post('/generate-preview', protect, adminOnly, async (req, res) => {
+router.post('/generate-preview', protect, canManageDatesheet, async (req, res) => {
     try {
         const { classes, startDate, gapDays, skipHolidays = true } = req.body;
         const schoolId = req.user.schoolId;
@@ -175,7 +176,7 @@ router.post('/generate-preview', protect, adminOnly, async (req, res) => {
 });
 
 // --- 2. FETCH LIVE SUBJECTS FOR MANUAL WIZARD ---
-router.get('/class-subjects/:baseClass', protect, adminOnly, async (req, res) => {
+router.get('/class-subjects/:baseClass', protect, canManageDatesheet, async (req, res) => {
     try {
         const baseClass = String(req.params.baseClass || '').trim();
         const timetables = await Timetable.find({
@@ -210,7 +211,7 @@ router.get('/class-subjects/:baseClass', protect, adminOnly, async (req, res) =>
 });
 
 // --- 3. SAVE AI / MATRIX DATESHEET ---
-router.post('/save', protect, adminOnly, async (req, res) => {
+router.post('/save', protect, canManageDatesheet, async (req, res) => {
     try {
         const { title, classes, startDate, resultDate, timing, gapDays, notes, schedule, signatures } = req.body;
         if (!title || !Array.isArray(classes) || classes.length === 0 || !Array.isArray(schedule) || schedule.length === 0) {
@@ -244,7 +245,7 @@ router.post('/save', protect, adminOnly, async (req, res) => {
 });
 
 // --- 4. SAVE MANUAL DATESHEET (DOCUMENT + ADMIT CARD MATRIX) ---
-router.post('/save-manual', protect, adminOnly, async (req, res) => {
+router.post('/save-manual', protect, canManageDatesheet, async (req, res) => {
     try {
         const { title, classes, fileData, schedule, timing, signatures } = req.body;
         if (!title || !String(title).trim()) {
@@ -305,7 +306,7 @@ router.get('/my-datesheet', protect, async (req, res) => {
 });
 
 // --- 6. ADMIN: FETCH ALL PUBLISHED DATESHEETS ---
-router.get('/all', protect, adminOnly, async (req, res) => {
+router.get('/all', protect, canManageDatesheet, async (req, res) => {
     try {
         const school = await School.findById(req.user.schoolId).select('activeSession');
         const targetSession = req.query.session || school?.activeSession || '2026-2027';
@@ -325,7 +326,7 @@ router.get('/all', protect, adminOnly, async (req, res) => {
 });
 
 // --- 7. ADMIN: DELETE DATESHEET (SCHOOL SCOPED) ---
-router.delete('/:id', protect, adminOnly, async (req, res) => {
+router.delete('/:id', protect, canManageDatesheet, async (req, res) => {
     try {
         const deleted = await Datesheet.findOneAndDelete({
             _id: req.params.id,

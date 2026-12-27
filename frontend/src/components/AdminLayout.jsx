@@ -4,7 +4,7 @@ import {
     ClipboardList, Database, UserCheck, Calendar, ClipboardCheck,
     MessageSquare, Zap, Bus, Search, Bell, Plus, School,
     LayoutDashboard, CheckCircle, User, Settings, LogOut,
-    BookOpen, X, Edit3, Trophy, Menu, Percent, Wallet, Receipt, Moon, Sun, GraduationCap, ShieldCheck
+    BookOpen, X, Edit3, Trophy, Menu, Percent, Wallet, Receipt, Moon, Sun, GraduationCap, ShieldCheck, QrCode, Shuffle
 } from 'lucide-react';
 import { getAdminDarkMode, setAdminDarkMode, applyAdminThemeToDom } from '../utils/adminTheme';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -115,7 +115,7 @@ const AdminShell = ({ onSupportClick, children }) => {
                 const { data } = await API.get(`/users/search?query=${globalSearch}`);
                 setSearchResults({
                     students: data.filter(u => u.role === 'student'),
-                    faculty: data.filter(u => u.role === 'teacher' || u.role === 'staff'),
+                    faculty: data.filter(u => ['teacher', 'coordinator', 'staff'].includes(u.role)),
                     finance: data.filter(u => u.role === 'finance')
                 });
             } catch (err) {
@@ -164,6 +164,15 @@ const AdminShell = ({ onSupportClick, children }) => {
                 { id: 'admin-concessions', title: 'Discounts & Scholarships', route: '/admin/concessions', icon: <Percent size={18} /> },
                 { id: 'admin-extra-charges', title: 'Extra Charges & Fines', route: '/admin/extra-charges', icon: <Receipt size={18} /> },
                 { id: 'admin-alumni-dues', title: 'Alumni Dues & TC', route: '/admin/alumni-dues', icon: <GraduationCap size={18} /> },
+            ]
+        },
+        {
+            category: 'Staff & Payroll',
+            items: [
+                { id: 'staff-attendance', title: 'Staff Attendance & QR', route: '/staff/attendance', icon: <QrCode size={18} /> },
+                { id: 'staff-arrangements', title: 'Morning Arrangements', route: '/staff/arrangements', icon: <Shuffle size={18} /> },
+                { id: 'teaching-audit', title: 'Daily Teaching Logs', route: '/teaching-logs/audit', icon: <BookOpen size={18} /> },
+                { id: 'staff-payroll', title: 'Payroll & Approvals', route: '/payroll', icon: <Wallet size={18} /> },
             ]
         },
         {

@@ -707,9 +707,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           context.go('/superadmin/dashboard');
         } else if (role == 'finance') {
           context.go('/finance/dashboard');
+        } else if (role == 'teacher') {
+          context.go('/teacher/home');
+        } else if (role == 'coordinator') {
+          context.go('/coordinator/dashboard');
         } else if (role == 'transport_incharge') {
-          // 👇🔥 NAYA ROUTE ADD KIYA 🔥👇
           context.go('/transporter/dashboard');
+        } else if (role == 'driver') {
+          context.go('/driver/home');
+        } else if (role == 'librarian') {
+          context.go('/librarian/dashboard');
         } else {
           context.go('/');
         }

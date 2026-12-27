@@ -1,13 +1,10 @@
 import 'dart:async';
-import 'dart:math';
-import 'dart:ui';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// ============================================================
-/// EDUFLOW AI — "MST BHAYANKAR" LIGHT PREMIUM SPLASH SCREEN
-/// ============================================================
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -15,442 +12,283 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen>
-    with TickerProviderStateMixin {
-  late AnimationController floatController;
-  late AnimationController shimmerController;
+class _SplashScreenState extends State<SplashScreen> {
+  static const String _kLastOpenedKey = 'eduflow_last_app_opened_ms';
+  static const int _kCooldownMs = 60 * 60 * 1000; // 1 hour
+
+  bool _showSplash = false;
+  Timer? _navTimer;
 
   @override
   void initState() {
     super.initState();
-
-    floatController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 3),
-    )..repeat(reverse: true);
-
-    shimmerController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1800),
-    )..repeat();
-
-    Future.delayed(const Duration(milliseconds: 6200), () {
-      if (mounted) context.go('/login');
-    });
+    _decideAndRoute();
   }
 
   @override
   void dispose() {
-    floatController.dispose();
-    shimmerController.dispose();
+    _navTimer?.cancel();
     super.dispose();
+  }
+
+  String _resolveHomeRoute(String? userStr) {
+    if (userStr == null || userStr.isEmpty) return '/login';
+    try {
+      final role = (jsonDecode(userStr)['role'] ?? 'student').toString();
+      switch (role) {
+        case 'superadmin':
+          return '/superadmin/dashboard';
+        case 'finance':
+          return '/finance/dashboard';
+        case 'teacher':
+          return '/teacher/home';
+        case 'coordinator':
+          return '/coordinator/dashboard';
+        case 'transport_incharge':
+          return '/transporter/dashboard';
+        case 'driver':
+          return '/driver/home';
+        case 'librarian':
+          return '/librarian/dashboard';
+        default:
+          return '/';
+      }
+    } catch (_) {
+      return '/login';
+    }
+  }
+
+  Future<void> _decideAndRoute() async {
+    final prefs = await SharedPreferences.getInstance();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final lastOpenedMs = prefs.getInt(_kLastOpenedKey) ?? 0;
+    final targetRoute = _resolveHomeRoute(prefs.getString('user'));
+
+    // Update last opened timestamp on every launch
+    await prefs.setInt(_kLastOpenedKey, nowMs);
+
+    final bool withinOneHour =
+        lastOpenedMs > 0 && (nowMs - lastOpenedMs) < _kCooldownMs;
+
+    if (withinOneHour) {
+      // Re-opened within 1 hour -> skip splash completely
+      if (mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) context.go(targetRoute);
+        });
+      }
+      return;
+    }
+
+    // Fresh launch or opened after >= 1 hour -> play sleek 2.2s splash
+    if (mounted) setState(() => _showSplash = true);
+    _navTimer = Timer(const Duration(milliseconds: 2200), () {
+      if (mounted) context.go(targetRoute);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-    const navy = Color(0xFF1E293B);
-    const blue = Color(0xFF2F80FF);
-    const purple = Color(0xFF9C6BFF);
-    const gold = Color(0xFFFFB020);
+    if (!_showSplash) {
+      return const Scaffold(backgroundColor: Color(0xFFF8FAFC));
+    }
+
+    const Color navy = Color(0xFF0F172A);
+    const Color primary = Color(0xFF42A5F5);
+    const Color primaryDark = Color(0xFF1E6FD9);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: Stack(
         children: [
-          /// 1. PREMIUM LIGHT GRADIENT BASE
+          // Clean subtle gradient background
           Container(
             decoration: const BoxDecoration(
               gradient: LinearGradient(
-                colors: [Color(0xFFEFF6FF), Color(0xFFF8FAFC), Color(0xFFF3E8FF)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                stops: [0.0, 0.5, 1.0],
+                colors: [
+                  Color(0xFFEFF6FF),
+                  Color(0xFFF8FAFC),
+                  Color(0xFFE0F2FE),
+                ],
               ),
             ),
           ),
 
-          /// 2. BIG SOFT GLOW ORBS
+          // Soft ambient top-right glow
           Positioned(
-            top: -90,
-            left: -60,
-            child: Container(
-              width: 320,
-              height: 320,
-              decoration: BoxDecoration(
-                  shape: BoxShape.circle, color: blue.withValues(alpha: 0.28)),
-            )
-                .animate(onPlay: (c) => c.repeat(reverse: true))
-                .scale(
-                    duration: 5.seconds,
-                    begin: const Offset(1, 1),
-                    end: const Offset(1.35, 1.35))
-                .moveX(begin: 0, end: 35, duration: 4.seconds),
-          ),
-          Positioned(
-            bottom: -140,
+            top: -110,
             right: -90,
             child: Container(
-              width: 380,
-              height: 380,
+              width: 280,
+              height: 280,
               decoration: BoxDecoration(
-                  shape: BoxShape.circle, color: purple.withValues(alpha: 0.24)),
-            )
-                .animate(onPlay: (c) => c.repeat(reverse: true))
-                .scale(
-                    duration: 6.seconds,
-                    begin: const Offset(1, 1),
-                    end: const Offset(1.4, 1.4))
-                .moveY(begin: 0, end: -35, duration: 5.seconds),
-          ),
-          Positioned(
-            top: size.height * 0.35,
-            right: -70,
-            child: Container(
-              width: 200,
-              height: 200,
-              decoration: BoxDecoration(
-                  shape: BoxShape.circle, color: gold.withValues(alpha: 0.18)),
-            )
-                .animate(onPlay: (c) => c.repeat(reverse: true))
-                .scale(
-                    duration: 4.seconds,
-                    begin: const Offset(1, 1),
-                    end: const Offset(1.25, 1.25)),
-          ),
-
-          // Glass blur layer
-          Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 45, sigmaY: 45),
-              child: Container(color: Colors.white.withValues(alpha: 0.18)),
+                shape: BoxShape.circle,
+                color: primary.withValues(alpha: 0.14),
+              ),
             ),
           ),
 
-          /// 3. SPARKLE PARTICLES
-          ...List.generate(28, (index) {
-            final double s = Random().nextDouble() * 5 + 2;
-            return Positioned(
-              left: Random().nextDouble() * size.width,
-              top: Random().nextDouble() * size.height,
-              child: Container(
-                width: s,
-                height: s,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white,
-                  boxShadow: [BoxShadow(color: blue.withValues(alpha: 0.7), blurRadius: s * 2.5)],
-                ),
-              )
-                  .animate(onPlay: (c) => c.repeat(reverse: true))
-                  .moveY(
-                      begin: 0,
-                      end: -45 - Random().nextDouble() * 55,
-                      duration: (2000 + index * 130).ms,
-                      curve: Curves.easeInOutSine)
-                  .fadeIn(duration: 700.ms, delay: (index * 40).ms)
-                  .then()
-                  .fadeOut(delay: 1200.ms, duration: 600.ms)
-                  .then()
-                  .fadeIn(duration: 400.ms),
-            );
-          }),
+          // Soft ambient bottom-left glow
+          Positioned(
+            bottom: -120,
+            left: -90,
+            child: Container(
+              width: 280,
+              height: 280,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: primaryDark.withValues(alpha: 0.1),
+              ),
+            ),
+          ),
 
-          /// 4. SPINNING SPARKLE STARS
-          ...List.generate(6, (i) {
-            final angle = (pi * 2 / 6) * i;
-            const radius = 150.0;
-            return Positioned(
-              top: size.height * 0.42 + radius * sin(angle),
-              left: size.width / 2 + radius * cos(angle) - 10,
-              child: Icon(Icons.auto_awesome_rounded,
-                      size: 16 + Random().nextInt(10).toDouble(),
-                      color: [blue, purple, gold][i % 3].withValues(alpha: 0.8))
-                  .animate(onPlay: (c) => c.repeat(reverse: true))
-                  .fadeIn(delay: (3800 + i * 150).ms, duration: 500.ms)
-                  .scale(
-                      begin: const Offset(0.4, 0.4),
-                      end: const Offset(1.1, 1.1),
-                      duration: 1200.ms)
-                  .then()
-                  .rotate(duration: 2.seconds, begin: 0, end: 0.15),
-            );
-          }),
-
-          /// 5. THE LOGO STAGE
+          // Center Brand Mark
           Center(
             child: Padding(
-              // 🔥 FIX: Added horizontal padding to give it breathing room on narrow screens
-              padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: size.height * 0.02),
-              // 🔥 THE MASTER FIX: FittedBox prevents any overflow and automatically scales down on iOS!
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    /// --- THE 'E' + GRADUATION CAP STACK ---
-                    Stack(
-                      clipBehavior: Clip.none,
-                      alignment: Alignment.center,
-                      children: [
-                        Text(
-                          "E",
-                          style: TextStyle(
-                            fontSize: 88,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -2,
-                            fontStyle: FontStyle.italic,
-                            color: navy,
-                            shadows: [
-                              Shadow(color: blue.withValues(alpha: 0.35), blurRadius: 25),
-                            ],
-                          ),
-                        )
-                            .animate()
-                            .fadeIn(duration: 400.ms)
-                            .slideY(
-                                begin: -3.5,
-                                end: 0,
-                                duration: 900.ms,
-                                curve: Curves.bounceOut)
-                            .then(delay: 100.ms)
-                            .shake(duration: 350.ms, hz: 5, rotation: 0.03),
-
-                        Positioned(
-                          top: -34,
-                          child: Icon(Icons.school_rounded, size: 40, color: gold)
-                              .animate()
-                              .fadeIn(delay: 1250.ms, duration: 250.ms)
-                              .slideY(
-                                  begin: -2.5,
-                                  end: 0,
-                                  delay: 1250.ms,
-                                  duration: 550.ms,
-                                  curve: Curves.bounceOut)
-                              .rotate(
-                                  delay: 1250.ms,
-                                  begin: -0.3,
-                                  end: -0.08,
-                                  duration: 550.ms,
-                                  curve: Curves.easeOutBack)
-                              .then()
-                              .shimmer(
-                                  delay: 300.ms,
-                                  duration: 1200.ms,
-                                  color: Colors.white.withValues(alpha: 0.8)),
+              padding: const EdgeInsets.symmetric(horizontal: 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Elevated App Emblem
+                  Container(
+                    width: 84,
+                    height: 84,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [primary, primaryDark],
+                      ),
+                      borderRadius: BorderRadius.circular(26),
+                      boxShadow: [
+                        BoxShadow(
+                          color: primaryDark.withValues(alpha: 0.3),
+                          blurRadius: 28,
+                          offset: const Offset(0, 12),
                         ),
                       ],
                     ),
+                    child: const Icon(
+                      Icons.school_rounded,
+                      size: 42,
+                      color: Colors.white,
+                    ),
+                  )
+                      .animate()
+                      .fadeIn(duration: 380.ms)
+                      .scale(
+                        begin: const Offset(0.8, 0.8),
+                        end: const Offset(1, 1),
+                        duration: 450.ms,
+                        curve: Curves.easeOutBack,
+                      ),
 
-                    /// --- "duFlow" ---
-                    ...("duFlow".split('')).asMap().entries.map((entry) {
-                      final i = entry.key;
-                      final letter = entry.value;
-                      final dirs = [
-                        const Offset(0, -2.2),
-                        const Offset(0, 2.2),
-                        const Offset(-2.5, 0),
-                        const Offset(2.5, 0),
-                        const Offset(0, -2.2),
-                        const Offset(0, 2.2),
-                      ];
-                      final dir = dirs[i % dirs.length];
-                      return Text(
-                        letter,
+                  const SizedBox(height: 22),
+
+                  // Wordmark
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      const Text(
+                        'EduFlow',
                         style: TextStyle(
-                          fontSize: size.width * 0.155, 
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -1,
+                          fontSize: 34,
+                          fontWeight: FontWeight.w900,
                           fontStyle: FontStyle.italic,
                           color: navy,
-                        ),
-                      )
-                          .animate()
-                          .fadeIn(delay: (1600 + i * 120).ms, duration: 350.ms)
-                          .slide(
-                              begin: dir,
-                              end: Offset.zero,
-                              delay: (1600 + i * 120).ms,
-                              duration: 450.ms,
-                              curve: Curves.easeOutBack)
-                          .then()
-                          .shake(duration: 200.ms, hz: 4, rotation: 0.015);
-                    }),
-
-                    /// --- "AI" ---
-                    AnimatedBuilder(
-                      animation: shimmerController,
-                      builder: (context, child) {
-                        return ShaderMask(
-                          shaderCallback: (bounds) {
-                            final t = shimmerController.value;
-                            return LinearGradient(
-                              colors: const [blue, purple, gold, blue],
-                              stops: const [0.0, 0.35, 0.65, 1.0],
-                              begin: Alignment(-1 + 2 * t, 0),
-                              end: Alignment(1 + 2 * t, 0),
-                            ).createShader(bounds);
-                          },
-                          child: child,
-                        );
-                      },
-                      child: Text(
-                        "AI",
-                        style: TextStyle(
-                          fontSize: size.width * 0.165,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -1,
-                          fontStyle: FontStyle.italic,
-                          color: Colors.white, 
+                          letterSpacing: -1.1,
                         ),
                       ),
-                    )
-                        .animate()
-                        .fadeIn(delay: 2450.ms, duration: 300.ms)
-                        .scale(
-                            begin: const Offset(0.2, 0.2),
-                            end: const Offset(1.25, 1.25),
-                            delay: 2450.ms,
-                            duration: 450.ms,
-                            curve: Curves.easeOutBack)
-                        .then()
-                        .scale(
-                            begin: const Offset(1.25, 1.25),
-                            end: const Offset(1, 1),
-                            duration: 200.ms)
-                        .then()
-                        .custom(
-                          duration: 1000.ms,
-                          builder: (context, value, child) => Container(
-                            decoration: BoxDecoration(
-                              boxShadow: [
-                                BoxShadow(
-                                    color: purple.withValues(alpha: 0.5 * value),
-                                    blurRadius: 45 * value),
-                              ],
-                            ),
-                            child: child,
+                      ShaderMask(
+                        shaderCallback: (bounds) => const LinearGradient(
+                          colors: [primary, primaryDark],
+                        ).createShader(bounds),
+                        child: const Text(
+                          'AI',
+                          style: TextStyle(
+                            fontSize: 34,
+                            fontWeight: FontWeight.w900,
+                            fontStyle: FontStyle.italic,
+                            color: Colors.white,
+                            letterSpacing: -0.8,
                           ),
                         ),
+                      ),
+                    ],
+                  )
+                      .animate()
+                      .fadeIn(delay: 220.ms, duration: 400.ms)
+                      .slideY(begin: 0.25, end: 0, curve: Curves.easeOutCubic),
 
-                    // --- V2.0 BADGE
-                    Container(
-                      margin: const EdgeInsets.only(left: 8, top: 22),
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: gold,
-                        borderRadius: BorderRadius.circular(10),
-                        boxShadow: [BoxShadow(color: gold.withValues(alpha: 0.5), blurRadius: 12)],
+                  const SizedBox(height: 8),
+
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: primary.withValues(alpha: 0.28),
                       ),
-                      child: const Text(
-                        "v2.0",
-                        style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                            fontStyle: FontStyle.italic),
+                    ),
+                    child: const Text(
+                      'SMART CAMPUS OPERATING SYSTEM',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        color: primaryDark,
+                        letterSpacing: 1.6,
                       ),
-                    ).animate().fadeIn(delay: 3100.ms).scale(curve: Curves.elasticOut),
-                  ],
-                ),
+                    ),
+                  ).animate().fadeIn(delay: 450.ms, duration: 380.ms),
+                ],
               ),
             ),
           ),
 
-          /// 6. LIGHT SWEEP
-          Positioned.fill(
-            child: Align(
-              alignment: const Alignment(0, -0.06),
-              child: Container(
-                width: 6,
-                height: 130,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  gradient: LinearGradient(colors: [
-                    Colors.white.withValues(alpha: 0.0),
-                    Colors.white.withValues(alpha: 0.95),
-                    Colors.white.withValues(alpha: 0.0),
-                  ]),
-                  boxShadow: [BoxShadow(color: blue.withValues(alpha: 0.6), blurRadius: 18)],
-                ),
-              )
-                  .animate()
-                  .fadeIn(delay: 3300.ms, duration: 100.ms)
-                  .moveX(
-                      begin: -size.width / 2 - 60,
-                      end: size.width / 2 + 60,
-                      duration: 900.ms,
-                      curve: Curves.easeInOutCubic)
-                  .fadeOut(delay: 4150.ms, duration: 150.ms),
-            ),
-          ),
-
-          /// 7. BOTTOM FEATURE ICONS
+          // Minimal Bottom Loader + Brand Footer
           Positioned(
-            bottom: size.height * 0.16,
             left: 0,
             right: 0,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                _bottomIcon(Icons.menu_book_rounded, navy, 4300.ms),
-                const SizedBox(width: 36),
-                _bottomIcon(Icons.auto_awesome_rounded, blue, 4450.ms, glow: blue),
-                const SizedBox(width: 36),
-                _bottomIcon(Icons.emoji_events_rounded, gold, 4600.ms),
-              ],
+            bottom: 42,
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 110,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: LinearProgressIndicator(
+                        minHeight: 3.5,
+                        backgroundColor: primary.withValues(alpha: 0.16),
+                        valueColor: const AlwaysStoppedAnimation(primaryDark),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'POWERED BY SOLERISTIC AI',
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF94A3B8),
+                      letterSpacing: 2,
+                    ),
+                  ),
+                ],
+              ).animate().fadeIn(delay: 550.ms, duration: 350.ms),
             ),
-          ),
-
-          /// 8. TAGLINE
-          Positioned(
-            bottom: size.height * 0.08,
-            left: 0,
-            right: 0,
-            child: const Center(
-              child: Text(
-                "SMART SCHOOL. SMART FUTURE.",
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w900,
-                  color: Color(0xFF64748B),
-                  fontStyle: FontStyle.italic,
-                  letterSpacing: 3,
-                ),
-              ),
-            )
-                .animate()
-                .fadeIn(delay: 5000.ms, duration: 500.ms)
-                .slideY(begin: 1, end: 0, curve: Curves.easeOutBack),
           ),
         ],
       ),
     );
-  }
-
-  Widget _bottomIcon(IconData icon, Color color, Duration delay, {Color? glow}) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-              color: (glow ?? Colors.black).withValues(alpha: glow != null ? 0.25 : 0.06),
-              blurRadius: 14,
-              offset: const Offset(0, 5)),
-        ],
-      ),
-      child: Icon(icon, size: 24, color: color),
-    )
-        .animate()
-        .fadeIn(delay: delay)
-        .slideY(begin: 1, end: 0, curve: Curves.easeOutBack)
-        .then()
-        .scale(
-            begin: const Offset(1, 1), end: const Offset(1.12, 1.12), duration: 300.ms)
-        .then()
-        .scale(begin: const Offset(1.12, 1.12), end: const Offset(1, 1), duration: 200.ms);
   }
 }

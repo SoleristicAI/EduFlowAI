@@ -169,6 +169,9 @@ app.use('/api/academic-calendar', academicCalendarRoutes);
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/leads', leadRoutes);
 app.use('/api/transport', transportRoutes);
+app.use('/api/staff-ops', require('./routes/staffOpsRoutes'));
+app.use('/api/teaching-logs', require('./routes/teachingLogRoutes'));
+app.use('/api/payroll', require('./routes/payrollRoutes'));
 app.use('/api/public', require('./routes/publicLandingRoutes'));
 
 app.get('/', (req, res) => {

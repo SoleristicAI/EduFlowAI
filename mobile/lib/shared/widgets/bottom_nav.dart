@@ -312,7 +312,9 @@ class _BottomNavState extends ConsumerState<BottomNav> {
 
   @override
   Widget build(BuildContext context) {
-    bool isHome = currentRoute == '/' || currentRoute == '/dashboard';
+   bool isHome = currentRoute == '/' ||
+        currentRoute == '/dashboard' ||
+        currentRoute == '/teacher/home';
     bool isFeed = currentRoute.contains('/notice-feed');
 
     final role = user?['role'] ?? 'student';
@@ -381,7 +383,7 @@ class _BottomNavState extends ConsumerState<BottomNav> {
                   isHome,
                   isDarkMode,
                   isBirthday,
-                  () => context.go('/'),
+                  () => context.go(role == 'teacher' ? '/teacher/home' : '/'),
                 ),
 
                 // Center button ke liye clean empty space (zero overflow)
@@ -394,7 +396,7 @@ class _BottomNavState extends ConsumerState<BottomNav> {
                   isFeed,
                   isDarkMode,
                   isBirthday,
-                  () => context.go('/notice-feed'),
+                  () => context.push('/notice-feed'),
                 ),
               ],
             ),

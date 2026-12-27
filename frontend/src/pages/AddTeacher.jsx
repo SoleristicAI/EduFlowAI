@@ -13,6 +13,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
+import { PERMISSION_CATALOG, DEFAULT_COORDINATOR_PERMISSIONS, EMPTY_PERMISSIONS } from '../utils/permissions';
+
 const GMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
 
 const QUICK_SUBJECTS = [
@@ -44,7 +46,13 @@ const AddTeacher = () => {
     const [loading, setLoading] = useState(false);
     const [showPass, setShowPass] = useState(false);
     const [confirmPass, setConfirmPass] = useState('');
-    const [isFinance, setIsFinance] = useState(false);
+    const [selectedRole, setSelectedRole] = useState('teacher'); // 'teacher' | 'coordinator' | 'finance'
+    const isFinance = selectedRole === 'finance';
+    const isCoordinator = selectedRole === 'coordinator';
+    const [designation, setDesignation] = useState('Academic Coordinator');
+    const [permissions, setPermissions] = useState(EMPTY_PERMISSIONS);
+    const [allSchoolClasses, setAllSchoolClasses] = useState([]);
+    const [allowedClasses, setAllowedClasses] = useState([]); // empty = All Classes
     const [isClassDropdownOpen, setIsClassDropdownOpen] = useState(false);
     const [msg, setMsg] = useState('');
 
@@ -85,6 +93,33 @@ const AddTeacher = () => {
         };
         if (!isFinance) fetchAvailable();
     }, [isFinance]);
+
+    useEffect(() => {
+        const fetchAllGrades = async () => {
+            try {
+                const { data } = await API.get('/users/grades/all');
+                setAllSchoolClasses(Array.isArray(data) ? data : []);
+            } catch {
+                console.error('All classes fetch failed');
+            }
+        };
+        fetchAllGrades();
+    }, []);
+
+    const handleRoleSwitch = (nextRole) => {
+        setSelectedRole(nextRole);
+        if (nextRole === 'coordinator') {
+            setPermissions(DEFAULT_COORDINATOR_PERMISSIONS);
+        } else {
+            setPermissions(EMPTY_PERMISSIONS);
+        }
+    };
+
+    const toggleAllowedClass = (cls) => {
+        setAllowedClasses((prev) =>
+            prev.includes(cls) ? prev.filter((c) => c !== cls) : [...prev, cls]
+        );
+    };
 
     // --- Parsed Subject Tags ---
     const parsedSubjects = useMemo(() => {
@@ -169,7 +204,9 @@ const AddTeacher = () => {
         }
         const suggested = isFinance
             ? `finance.${cleanName}@eduflow.ai`
-            : `${cleanName}.faculty@eduflow.ai`;
+            : isCoordinator
+                ? `coord.${cleanName}@eduflow.ai`
+                : `${cleanName}.faculty@eduflow.ai`;
         setTeacherData(prev => ({ ...prev, email: suggested }));
     };
 
@@ -188,7 +225,10 @@ const AddTeacher = () => {
         setTeacherData(INITIAL_TEACHER);
         setConfirmPass('');
         setShowPass(false);
-        setIsFinance(false);
+        setSelectedRole('teacher');
+        setPermissions(EMPTY_PERMISSIONS);
+        setAllowedClasses([]);
+        setDesignation('Academic Coordinator');
         setMsg('Form cleared.');
     };
 
@@ -230,8 +270,9 @@ const AddTeacher = () => {
     // --- Download CSV Template ---
     const handleDownloadTemplate = () => {
         const csvContent =
-            'name,role,registeredEmail,subjects,assignedClass,fatherName,motherName,dob,gender,religion,phone,pincode,district,state,fullAddress\n' +
-            'Ravi Kumar,teacher,ravi.kumar@gmail.com,Math,10-C,Deshwal,Neeta,1990-05-15,Male,Hindu,9876543210,110001,Delhi,Delhi,Noida Sec 15';
+            'name,role,designation,registeredEmail,subjects,assignedClass,fatherName,motherName,dob,gender,religion,phone,pincode,district,state,fullAddress\n' +
+            'Ravi Kumar,teacher,,ravi.kumar@gmail.com,"Mathematics,Physics",10-A,Deshwal,Neeta,1990-05-15,Male,Hindu,9876543210,110001,Delhi,Delhi,Noida Sec 15\n' +
+            'Sunita Sharma,coordinator,Senior Wing Coordinator,sunita.sharma@gmail.com,English,11-B,Rajesh,Kamla,1988-08-20,Female,Hindu,9876543211,110001,Delhi,Delhi,Noida Sec 18';
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -320,6 +361,33 @@ const AddTeacher = () => {
 
         setLoading(true);
         try {
+            if (isCoordinator) {
+                const { data } = await API.post('/users/add-coordinator', {
+                    name: teacherData.name.trim(),
+                    email: cleanLoginId,
+                    registeredEmail: cleanRegEmail,
+                    password: teacherData.password,
+                    phone: teacherData.phone,
+                    dob: teacherData.dob,
+                    gender: teacherData.gender,
+                    fatherName: teacherData.fatherName.trim(),
+                    motherName: teacherData.motherName.trim(),
+                    religion: teacherData.religion.trim(),
+                    designation: designation.trim() || 'Academic Coordinator',
+                    subjects: parsedSubjects,
+                    assignedClass: teacherData.assignedClass?.trim().toUpperCase() || null,
+                    allowedClasses,
+                    permissions,
+                    fullAddress: teacherData.address.fullAddress.trim(),
+                    district: teacherData.address.district.trim(),
+                    state: teacherData.address.state.trim(),
+                    pincode: teacherData.address.pincode.trim()
+                });
+                setMsg(data.message || 'Coordinator Authorized Successfully! ✅');
+                setTimeout(() => navigate('/admin/manage-users'), 1800);
+                return;
+            }
+
             const currentUser = JSON.parse(localStorage.getItem('user'));
             const processedData = {
                 ...teacherData,
@@ -336,6 +404,16 @@ const AddTeacher = () => {
             };
 
             const { data } = await API.post('/auth/register', processedData);
+
+            // Agar teacher ko koi extra power di hai toh turant sync karo
+            const hasAnyDelegated = !isFinance && Object.values(permissions).some(Boolean);
+            if (hasAnyDelegated && data?._id) {
+                await API.put(`/users/permissions/${data._id}`, {
+                    permissions,
+                    allowedClasses
+                });
+            }
+
             setMsg(`${isFinance ? 'Finance Officer' : 'Faculty Member'} Active: EMP ID ${data.generatedId} ✅`);
             setTimeout(() => navigate('/admin/manage-users'), 1800);
         } catch (err) {
@@ -464,7 +542,7 @@ const AddTeacher = () => {
                                                 Required Columns
                                             </p>
                                             <div className="flex flex-wrap gap-1.5">
-                                                {['name', 'role', 'registeredEmail (@gmail)', 'subjects', 'assignedClass', 'fatherName', 'motherName', 'dob', 'gender', 'phone', 'address'].map(col => (
+                                                {['name', 'role (teacher/coordinator/finance)', 'designation', 'registeredEmail (@gmail)', 'subjects', 'assignedClass', 'fatherName', 'motherName', 'dob', 'gender', 'phone', 'address'].map(col => (
                                                     <span
                                                         key={col}
                                                         className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-black text-slate-600 dark:text-slate-300"
@@ -633,31 +711,50 @@ const AddTeacher = () => {
                                     </div>
                                 </div>
 
-                                {/* 2-Card Role Selector */}
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                {/* 3-Card Role Selector (Teacher / Coordinator / Finance) */}
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                                     <button
                                         type="button"
-                                        onClick={() => setIsFinance(false)}
-                                        className={`p-4 rounded-2xl border text-left flex items-center gap-3.5 transition-all ${
-                                            !isFinance
+                                        onClick={() => handleRoleSwitch('teacher')}
+                                        className={`p-4 rounded-2xl border text-left flex items-center gap-3 transition-all ${
+                                            selectedRole === 'teacher'
                                                 ? 'bg-blue-50/80 dark:bg-blue-500/15 border-[#42A5F5] shadow-sm'
                                                 : 'bg-slate-50 dark:bg-[#0B1120] border-slate-200 dark:border-slate-800 hover:border-slate-300'
                                         }`}
                                     >
-                                        <div className={`p-2.5 rounded-xl ${!isFinance ? 'bg-[#42A5F5] text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'}`}>
+                                        <div className={`p-2.5 rounded-xl ${selectedRole === 'teacher' ? 'bg-[#42A5F5] text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'}`}>
                                             <BookOpen size={18} />
                                         </div>
                                         <div className="flex-1 min-w-0">
-                                            <p className="text-sm font-black text-slate-800 dark:text-white">Teaching Faculty</p>
-                                            <p className="text-[11px] font-semibold text-slate-400">Attendance, Marks, Diary &amp; Live Classes</p>
+                                            <p className="text-sm font-black text-slate-800 dark:text-white">Teacher</p>
+                                            <p className="text-[11px] font-semibold text-slate-400">Class, Marks &amp; Diary</p>
                                         </div>
-                                        {!isFinance && <CheckCircle2 size={18} className="text-[#42A5F5] shrink-0" />}
+                                        {selectedRole === 'teacher' && <CheckCircle2 size={17} className="text-[#42A5F5] shrink-0" />}
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => handleRoleSwitch('coordinator')}
+                                        className={`p-4 rounded-2xl border text-left flex items-center gap-3 transition-all ${
+                                            isCoordinator
+                                                ? 'bg-indigo-50/80 dark:bg-indigo-500/15 border-indigo-500 shadow-sm'
+                                                : 'bg-slate-50 dark:bg-[#0B1120] border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                                        }`}
+                                    >
+                                        <div className={`p-2.5 rounded-xl ${isCoordinator ? 'bg-indigo-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'}`}>
+                                            <ShieldCheck size={18} />
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                            <p className="text-sm font-black text-slate-800 dark:text-white">Coordinator</p>
+                                            <p className="text-[11px] font-semibold text-slate-400">Staff Att., Proxy &amp; Ops</p>
+                                        </div>
+                                        {isCoordinator && <CheckCircle2 size={17} className="text-indigo-500 shrink-0" />}
                                     </button>
 
                                     <button
                                         type="button"
                                         disabled={financeExists}
-                                        onClick={() => !financeExists && setIsFinance(true)}
+                                        onClick={() => !financeExists && handleRoleSwitch('finance')}
                                         className={`p-4 rounded-2xl border text-left flex items-center gap-3.5 transition-all ${
                                             financeExists
                                                 ? 'bg-amber-50/50 dark:bg-amber-500/5 border-amber-200/80 dark:border-amber-500/20 opacity-75 cursor-not-allowed'
@@ -699,7 +796,7 @@ const AddTeacher = () => {
                                         </label>
                                         <input
                                             type="text"
-                                            placeholder="e.g. Dr. Ravi Kumar"
+                                            placeholder="e.g. MR. Ravi Kumar"
                                             className={`${inputBase} uppercase`}
                                             value={teacherData.name}
                                             onChange={(e) => setTeacherData({ ...teacherData, name: e.target.value })}
@@ -724,7 +821,7 @@ const AddTeacher = () => {
                                     </div>
                                 </div>
 
-                                {/* Teacher-Only Fields: Subjects & Vacant Class Assignment */}
+                                {/* Teaching Fields (For Both Teacher & Coordinator): Subjects & Class Teacher */}
                                 {!isFinance && (
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-1">
                                         <div className="space-y-2">
@@ -848,6 +945,107 @@ const AddTeacher = () => {
                                                 )}
                                             </AnimatePresence>
                                         </div>
+                                    </div>
+                                )}
+
+                                {/* Coordinator Designation + Delegated Powers (For Coordinator OR Teacher) */}
+                                {!isFinance && (
+                                    <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+                                        {isCoordinator && (
+                                            <div className="space-y-1.5">
+                                                <label className="text-[11px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wider ml-1">
+                                                    Coordinator Designation / Wing Title
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    placeholder="e.g. Primary Wing Coordinator / Vice Principal"
+                                                    className={inputBase}
+                                                    value={designation}
+                                                    onChange={(e) => setDesignation(e.target.value)}
+                                                />
+                                            </div>
+                                        )}
+
+                                        <div className="space-y-2">
+                                            <div className="flex items-center justify-between px-1">
+                                                <label className="text-[11px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                                                    <Zap size={13} className="text-[#42A5F5]" />
+                                                    {isCoordinator ? 'Coordinator Operational Powers' : 'Optional Delegated Powers (Admin Can Toggle Later Too)'}
+                                                </label>
+                                                <span className="text-[10px] font-black text-[#42A5F5]">
+                                                    {Object.values(permissions).filter(Boolean).length} Enabled
+                                                </span>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                {PERMISSION_CATALOG.map((perm) => {
+                                                    const active = Boolean(permissions[perm.key]);
+                                                    return (
+                                                        <button
+                                                            key={perm.key}
+                                                            type="button"
+                                                            onClick={() => setPermissions((prev) => ({ ...prev, [perm.key]: !prev[perm.key] }))}
+                                                            className={`p-3.5 rounded-2xl border text-left flex items-start justify-between gap-3 transition-all ${
+                                                                active
+                                                                    ? 'bg-blue-50/80 dark:bg-blue-500/15 border-[#42A5F5]'
+                                                                    : 'bg-slate-50 dark:bg-[#0B1120] border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                                                            }`}
+                                                        >
+                                                            <div className="min-w-0">
+                                                                <p className="text-xs font-black text-slate-800 dark:text-white">{perm.label}</p>
+                                                                <p className="text-[10.5px] font-semibold text-slate-400 mt-0.5 leading-snug">{perm.desc}</p>
+                                                            </div>
+                                                            <span className={`w-5 h-5 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                                                                active ? 'bg-[#42A5F5] text-white' : 'bg-slate-200 dark:bg-slate-700'
+                                                            }`}>
+                                                                {active && <Check size={12} />}
+                                                            </span>
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+
+                                        {/* Wing Class Scope (when Proxy Attendance or Teaching Audit enabled) */}
+                                        {(isCoordinator || permissions.proxyAttendance || permissions.viewTeachingLogs) && allSchoolClasses.length > 0 && (
+                                            <div className="space-y-2 p-4 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200/80 dark:border-slate-800">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                                                        Class / Wing Scope
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setAllowedClasses([])}
+                                                        className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase ${
+                                                            allowedClasses.length === 0
+                                                                ? 'bg-[#42A5F5] text-white'
+                                                                : 'bg-white dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700'
+                                                        }`}
+                                                    >
+                                                        {allowedClasses.length === 0 ? '✓ All Classes' : 'Reset to All'}
+                                                    </button>
+                                                </div>
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {allSchoolClasses.map((cls) => {
+                                                        const active = allowedClasses.includes(cls);
+                                                        return (
+                                                            <button
+                                                                key={cls}
+                                                                type="button"
+                                                                onClick={() => toggleAllowedClass(cls)}
+                                                                className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase border transition-all ${
+                                                                    active
+                                                                        ? 'bg-indigo-600 text-white border-indigo-600'
+                                                                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#42A5F5]'
+                                                                }`}
+                                                            >
+                                                                Class {cls}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>
@@ -1328,7 +1526,7 @@ const AddTeacher = () => {
                                 ) : (
                                     <>
                                         <Check size={18} />
-                                        <span>{isFinance ? 'Authorize Finance Officer' : 'Enroll Faculty & Sync Account'}</span>
+                                        <span>{isFinance ? 'Authorize Finance Officer' : isCoordinator ? 'Authorize Coordinator Account' : 'Enroll Faculty & Sync Account'}</span>
                                     </>
                                 )}
                             </button>

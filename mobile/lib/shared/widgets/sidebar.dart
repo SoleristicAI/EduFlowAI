@@ -11,6 +11,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../core/constants/app_config.dart';
 import 'global_sidebar_wrapper.dart';
+import 'package:mobile/core/utils/permissions_helper.dart';
 
 class Sidebar extends ConsumerStatefulWidget {
   const Sidebar({super.key});
@@ -68,6 +69,8 @@ class _SidebarState extends ConsumerState<Sidebar> {
         return '/finance/dashboard';
       case 'teacher':
         return '/teacher/home';
+      case 'coordinator':
+        return '/coordinator/dashboard';
       case 'transport_incharge':
         return '/transporter/dashboard';
       case 'driver':
@@ -85,6 +88,8 @@ class _SidebarState extends ConsumerState<Sidebar> {
         return 'TRANSPORT MANAGER';
       case 'driver':
         return 'FLEET CAPTAIN';
+      case 'coordinator':
+        return 'ACADEMIC COORDINATOR';
       case 'superadmin':
         return 'SUPER ADMIN';
       default:
@@ -829,6 +834,13 @@ class _SidebarState extends ConsumerState<Sidebar> {
                                   onTap: () =>
                                       _navigate('/transport/route-students'),
                                 )
+                              else if (role == 'coordinator')
+                                _QuickAction(
+                                  icon: Icons.qr_code_2_rounded,
+                                  label: "Staff QR",
+                                  onTap: () =>
+                                      _navigate('/staff/attendance?tab=qr'),
+                                )
                               else if (role != 'superadmin')
                                 _QuickAction(
                                   icon: role == 'finance'
@@ -1240,6 +1252,34 @@ class _SidebarState extends ConsumerState<Sidebar> {
             ],
             isDarkMode,
           ),
+          _buildCategory(
+            "Staff & Self Service",
+            [
+              if (role == 'finance')
+                _MenuItem(
+                  icon: Icons.payments_rounded,
+                  label: "Staff Payroll",
+                  path: '/payroll',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              _MenuItem(
+                icon: Icons.qr_code_scanner_rounded,
+                label: "My Attendance & QR",
+                path: '/staff/my-attendance',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+              _MenuItem(
+                icon: Icons.account_balance_wallet_outlined,
+                label: "My Payslips",
+                path: '/staff/my-payslips',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+            ],
+            isDarkMode,
+          ),
         ];
 
       case 'librarian':
@@ -1298,6 +1338,34 @@ class _SidebarState extends ConsumerState<Sidebar> {
             ],
             isDarkMode,
           ),
+          _buildCategory(
+            "Staff & Self Service",
+            [
+              if (role == 'finance')
+                _MenuItem(
+                  icon: Icons.payments_rounded,
+                  label: "Staff Payroll",
+                  path: '/payroll',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              _MenuItem(
+                icon: Icons.qr_code_scanner_rounded,
+                label: "My Attendance & QR",
+                path: '/staff/my-attendance',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+              _MenuItem(
+                icon: Icons.account_balance_wallet_outlined,
+                label: "My Payslips",
+                path: '/staff/my-payslips',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+            ],
+            isDarkMode,
+          ),
         ];
 
       case 'transport_incharge':
@@ -1349,6 +1417,34 @@ class _SidebarState extends ConsumerState<Sidebar> {
             ],
             isDarkMode,
           ),
+          _buildCategory(
+            "Staff & Self Service",
+            [
+              if (role == 'finance')
+                _MenuItem(
+                  icon: Icons.payments_rounded,
+                  label: "Staff Payroll",
+                  path: '/payroll',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              _MenuItem(
+                icon: Icons.qr_code_scanner_rounded,
+                label: "My Attendance & QR",
+                path: '/staff/my-attendance',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+              _MenuItem(
+                icon: Icons.account_balance_wallet_outlined,
+                label: "My Payslips",
+                path: '/staff/my-payslips',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+            ],
+            isDarkMode,
+          ),
         ];
 
       case 'driver':
@@ -1380,6 +1476,257 @@ class _SidebarState extends ConsumerState<Sidebar> {
                 icon: Icons.campaign_outlined,
                 label: "Notice Feed",
                 path: '/notice-feed',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+            ],
+            isDarkMode,
+          ),
+          _buildCategory(
+            "Staff & Self Service",
+            [
+              if (role == 'finance')
+                _MenuItem(
+                  icon: Icons.payments_rounded,
+                  label: "Staff Payroll",
+                  path: '/payroll',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              _MenuItem(
+                icon: Icons.qr_code_scanner_rounded,
+                label: "My Attendance & QR",
+                path: '/staff/my-attendance',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+              _MenuItem(
+                icon: Icons.account_balance_wallet_outlined,
+                label: "My Payslips",
+                path: '/staff/my-payslips',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+            ],
+            isDarkMode,
+          ),
+        ];
+
+      case 'coordinator':
+        final String? assignedCls = user?['assignedClass']?.toString();
+        final bool hasAssignedCls =
+            assignedCls != null && assignedCls.trim().isNotEmpty;
+        final List<Widget> opsItems = [
+          if (hasUserPermission(user, 'manageStaffAttendance'))
+            _MenuItem(
+              icon: Icons.qr_code_2_rounded,
+              label: "Staff Attendance & QR",
+              path: '/staff/attendance',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+          if (hasUserPermission(user, 'proxyAttendance'))
+            _MenuItem(
+              icon: Icons.fact_check_rounded,
+              label: "Proxy Class Attendance",
+              path: '/teacher/attendance',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+          if (hasUserPermission(user, 'manageArrangements'))
+            _MenuItem(
+              icon: Icons.shuffle_rounded,
+              label: "Morning Arrangements",
+              path: '/staff/arrangements',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+        ];
+
+        final List<Widget> acadItems = [
+          // Always-ON for Coordinator
+          _MenuItem(
+            icon: Icons.radar_rounded,
+            label: "Faculty Schedule",
+            path: '/admin/faculty-tracking',
+            onTap: _navigate,
+            isDarkMode: isDarkMode,
+          ),
+          if (hasUserPermission(user, 'viewTeachingLogs'))
+            _MenuItem(
+              icon: Icons.menu_book_rounded,
+              label: "Teaching Audit",
+              path: '/teaching-logs/audit',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+          if (hasUserPermission(user, 'manageTimetable'))
+            _MenuItem(
+              icon: Icons.table_chart_rounded,
+              label: "Manage Timetable",
+              path: '/admin/timetable',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+          if (hasUserPermission(user, 'manageDatesheet'))
+            _MenuItem(
+              icon: Icons.calendar_month_rounded,
+              label: "Manage Datesheet",
+              path: '/admin/datesheet',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+          if (hasUserPermission(user, 'manageAdmitCards'))
+            _MenuItem(
+              icon: Icons.badge_rounded,
+              label: "Admit Cards",
+              path: '/admin/admit-card',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+          if (hasUserPermission(user, 'manageCalendar'))
+            _MenuItem(
+              icon: Icons.event_note_rounded,
+              label: "Academic Calendar",
+              path: '/admin/academic-calendar',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+          if (hasUserPermission(user, 'manageNotices'))
+            _MenuItem(
+              icon: Icons.campaign_rounded,
+              label: "Publish Global Notice",
+              path: '/admin/global-notice',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+          if (hasUserPermission(user, 'manageFeedback'))
+            _MenuItem(
+              icon: Icons.reviews_rounded,
+              label: "Feedback Engine",
+              path: '/admin/feedback',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+          if (hasUserPermission(user, 'manageSessionUpgrade'))
+            _MenuItem(
+              icon: Icons.bolt_rounded,
+              label: "Session Upgrade",
+              path: '/admin/session-upgrade',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+        ];
+
+        final List<Widget> myTeachingItems = [
+          if (!hasUserPermission(user, 'proxyAttendance') && hasAssignedCls)
+            _MenuItem(
+              icon: Icons.check_box_outlined,
+              label: "Class $assignedCls Attendance",
+              path: '/teacher/attendance',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+          if (hasAssignedCls)
+            _MenuItem(
+              icon: Icons.people_outline,
+              label: "Class $assignedCls List",
+              path: '/teacher/students',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+          if (hasAssignedCls)
+            _MenuItem(
+              icon: Icons.event_available_outlined,
+              label: "Student Leaves",
+              path: '/teacher/leave-requests',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
+          _MenuItem(
+            icon: Icons.schedule_rounded,
+            label: "My Schedule",
+            path: '/teacher/timetable',
+            onTap: _navigate,
+            isDarkMode: isDarkMode,
+          ),
+          _MenuItem(
+            icon: Icons.edit_note_rounded,
+            label: "My Teaching Log",
+            path: '/teaching-logs',
+            onTap: _navigate,
+            isDarkMode: isDarkMode,
+          ),
+          _MenuItem(
+            icon: Icons.note_add_outlined,
+            label: "Assignments",
+            path: '/teacher/assignments',
+            onTap: _navigate,
+            isDarkMode: isDarkMode,
+          ),
+          _MenuItem(
+            icon: Icons.layers_outlined,
+            label: "Syllabus",
+            path: '/teacher/upload-syllabus',
+            onTap: _navigate,
+            isDarkMode: isDarkMode,
+          ),
+          _MenuItem(
+            icon: Icons.videocam_outlined,
+            label: "Live Class",
+            path: '/teacher/live-class',
+            onTap: _navigate,
+            isDarkMode: isDarkMode,
+          ),
+          _MenuItem(
+            icon: Icons.bar_chart_outlined,
+            label: "Exam Results",
+            path: '/teacher/results',
+            onTap: _navigate,
+            isDarkMode: isDarkMode,
+          ),
+          _MenuItem(
+            icon: Icons.chat_bubble_outline,
+            label: "Support Center",
+            path: '/teacher/support',
+            onTap: _navigate,
+            isDarkMode: isDarkMode,
+          ),
+        ];
+
+        return [
+          if (opsItems.isNotEmpty)
+            _buildCategory("Daily Operations", opsItems, isDarkMode),
+          _buildCategory("Academic & Schedules", acadItems, isDarkMode),
+          _buildCategory("My Teaching", myTeachingItems, isDarkMode),
+          _buildCategory(
+            "Self Service & Notices",
+            [
+              _MenuItem(
+                icon: Icons.send_rounded,
+                label: "Send Notice",
+                path: '/teacher/notices',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+              _MenuItem(
+                icon: Icons.campaign_outlined,
+                label: "Notice Board",
+                path: '/notice-feed',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+              _MenuItem(
+                icon: Icons.qr_code_scanner_rounded,
+                label: "My Attendance & QR",
+                path: '/staff/my-attendance',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+              _MenuItem(
+                icon: Icons.account_balance_wallet_outlined,
+                label: "My Payslips",
+                path: '/staff/my-payslips',
                 onTap: _navigate,
                 isDarkMode: isDarkMode,
               ),
@@ -1499,6 +1846,119 @@ class _SidebarState extends ConsumerState<Sidebar> {
             ],
             isDarkMode,
           ),
+          _buildCategory(
+            "My Staff Portal",
+            [
+              _MenuItem(
+                icon: Icons.edit_note_rounded,
+                label: "Daily Teaching Log",
+                path: '/teaching-logs',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+              _MenuItem(
+                icon: Icons.qr_code_scanner_rounded,
+                label: "My Attendance & QR",
+                path: '/staff/my-attendance',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+              _MenuItem(
+                icon: Icons.account_balance_wallet_outlined,
+                label: "My Payslips",
+                path: '/staff/my-payslips',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+            ],
+            isDarkMode,
+          ),
+          ...(() {
+            final delegated = <Widget>[
+              if (hasUserPermission(user, 'manageStaffAttendance'))
+                _MenuItem(
+                  icon: Icons.qr_code_2_rounded,
+                  label: "Staff Attendance & QR",
+                  path: '/staff/attendance',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              if (hasUserPermission(user, 'manageArrangements'))
+                _MenuItem(
+                  icon: Icons.shuffle_rounded,
+                  label: "Morning Arrangements",
+                  path: '/staff/arrangements',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              if (hasUserPermission(user, 'viewTeachingLogs'))
+                _MenuItem(
+                  icon: Icons.menu_book_rounded,
+                  label: "Teaching Audit",
+                  path: '/teaching-logs/audit',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              if (hasUserPermission(user, 'manageTimetable'))
+                _MenuItem(
+                  icon: Icons.table_chart_rounded,
+                  label: "Manage Timetable",
+                  path: '/admin/timetable',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              if (hasUserPermission(user, 'manageDatesheet'))
+                _MenuItem(
+                  icon: Icons.calendar_month_rounded,
+                  label: "Manage Datesheet",
+                  path: '/admin/datesheet',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              if (hasUserPermission(user, 'manageAdmitCards'))
+                _MenuItem(
+                  icon: Icons.badge_rounded,
+                  label: "Admit Cards",
+                  path: '/admin/admit-card',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              if (hasUserPermission(user, 'manageCalendar'))
+                _MenuItem(
+                  icon: Icons.event_note_rounded,
+                  label: "Academic Calendar",
+                  path: '/admin/academic-calendar',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              if (hasUserPermission(user, 'manageNotices'))
+                _MenuItem(
+                  icon: Icons.campaign_rounded,
+                  label: "Publish Global Notice",
+                  path: '/admin/global-notice',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              if (hasUserPermission(user, 'manageFeedback'))
+                _MenuItem(
+                  icon: Icons.reviews_rounded,
+                  label: "Feedback Engine",
+                  path: '/admin/feedback',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              if (hasUserPermission(user, 'manageSessionUpgrade'))
+                _MenuItem(
+                  icon: Icons.bolt_rounded,
+                  label: "Session Upgrade",
+                  path: '/admin/session-upgrade',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+            ];
+            if (delegated.isEmpty) return <Widget>[];
+            return [_buildCategory("Delegated Powers", delegated, isDarkMode)];
+          })(),
         ];
 
       case 'admin':
