@@ -119,6 +119,16 @@ const CoordinatorHome = ({ user, searchQuery = '' }) => {
                     path: '/teaching-logs/audit',
                     accent: 'bg-amber-50 text-amber-600 group-hover:bg-amber-500 group-hover:text-white'
                 },
+                
+                hasPermission(user, 'manageTeachingPlans') && {
+                    title: 'Teaching Planner & PDFs',
+                    subtitle: 'Assign daily targets & upload PDF briefs to teachers',
+                    tag: 'Planner',
+                    highlight: true,
+                    icon: <ClipboardCheck size={21} />,
+                    path: '/teaching-planner',
+                    accent: 'bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white'
+                },
                 // Always-ON for Coordinator
                 {
                     title: 'Faculty Schedule',
@@ -224,6 +234,14 @@ const CoordinatorHome = ({ user, searchQuery = '' }) => {
                     icon: <CalendarDays size={21} />,
                     path: '/timetable',
                     accent: 'bg-indigo-50 text-indigo-600 group-hover:bg-indigo-500 group-hover:text-white'
+                },
+                {
+                    title: 'My Teaching Plans',
+                    subtitle: 'View assigned daily targets & planner PDFs',
+                    tag: 'Planner',
+                    icon: <BookOpen size={21} />,
+                    path: '/my-teaching-plan',
+                    accent: 'bg-blue-50 text-[#1E6FD9] group-hover:bg-[#42A5F5] group-hover:text-white'
                 },
                 {
                     title: 'My Teaching Log',
@@ -357,11 +375,10 @@ const CoordinatorHome = ({ user, searchQuery = '' }) => {
                     whileHover={{ y: -3 }}
                     whileTap={{ scale: 0.98 }}
                     onClick={() => navigate(mod.path)}
-                    className={`cursor-pointer group bg-white p-5 rounded-[2rem] border shadow-sm hover:shadow-lg transition-all relative overflow-hidden flex flex-col justify-between gap-4 min-h-[148px] ${
-                        mod.highlight
+                    className={`cursor-pointer group bg-white p-5 rounded-[2rem] border shadow-sm hover:shadow-lg transition-all relative overflow-hidden flex flex-col justify-between gap-4 min-h-[148px] ${mod.highlight
                             ? 'border-blue-200/90 hover:border-[#42A5F5] bg-gradient-to-br from-white to-blue-50/40'
                             : 'border-slate-200/80 hover:border-[#42A5F5]'
-                    }`}
+                        }`}
                 >
                     {mod.badge > 0 && (
                         <span className="absolute top-4 right-4 bg-rose-500 text-white min-w-[26px] h-[26px] px-1.5 rounded-full flex items-center justify-center text-[11px] font-black shadow-md border-2 border-white">
@@ -374,11 +391,10 @@ const CoordinatorHome = ({ user, searchQuery = '' }) => {
                             {mod.icon}
                         </div>
                         {!mod.badge && (
-                            <span className={`text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg ${
-                                mod.highlight
+                            <span className={`text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg ${mod.highlight
                                     ? 'bg-blue-100 text-[#1E6FD9]'
                                     : 'bg-slate-100 text-slate-500'
-                            }`}>
+                                }`}>
                                 {mod.tag}
                             </span>
                         )}
@@ -565,11 +581,10 @@ const CoordinatorHome = ({ user, searchQuery = '' }) => {
                     <motion.div
                         whileHover={{ y: -3 }}
                         onClick={() => navigate('/staff/attendance?tab=leaves')}
-                        className={`cursor-pointer group bg-white p-5 rounded-[1.85rem] border shadow-sm hover:shadow-md transition-all flex items-center justify-between gap-3 ${
-                            (summary?.pendingStaffLeaves || 0) > 0
+                        className={`cursor-pointer group bg-white p-5 rounded-[1.85rem] border shadow-sm hover:shadow-md transition-all flex items-center justify-between gap-3 ${(summary?.pendingStaffLeaves || 0) > 0
                                 ? 'border-amber-200 hover:border-amber-400'
                                 : 'border-slate-200/80 hover:border-[#42A5F5]'
-                        }`}
+                            }`}
                     >
                         <div className="flex items-center gap-4 min-w-0">
                             <div className="p-3.5 rounded-2xl bg-amber-50 text-amber-600 shrink-0 relative">

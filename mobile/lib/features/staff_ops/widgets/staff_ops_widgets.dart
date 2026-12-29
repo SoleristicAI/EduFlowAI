@@ -3,15 +3,36 @@ import 'package:flutter/material.dart';
 class StaffOpsColors {
   static const Color primary = Color(0xFF42A5F5);
   static const Color primaryDark = Color(0xFF1E6FD9);
-  static const Color bg = Color(0xFFF4F7FB);
+  static const Color bg = Color(0xFFF8FAFC);
   static const Color card = Colors.white;
   static const Color border = Color(0xFFDDE3EA);
-  static const Color textDark = Color(0xFF0F172A);
+  static const Color textDark = Color(0xFF1E293B);
   static const Color textMuted = Color(0xFF64748B);
   static const Color emerald = Color(0xFF10B981);
   static const Color amber = Color(0xFFF59E0B);
   static const Color rose = Color(0xFFF43F5E);
   static const Color indigo = Color(0xFF4F46E5);
+
+  static bool isDark(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark;
+
+  static Color bgOf(BuildContext context) =>
+      isDark(context) ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+
+  static Color cardOf(BuildContext context) =>
+      isDark(context) ? const Color(0xFF1E293B) : Colors.white;
+
+  static Color inputBgOf(BuildContext context) =>
+      isDark(context) ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+
+  static Color borderOf(BuildContext context) =>
+      isDark(context) ? const Color(0xFF334155) : const Color(0xFFDDE3EA);
+
+  static Color textDarkOf(BuildContext context) =>
+      isDark(context) ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
+
+  static Color textMutedOf(BuildContext context) =>
+      isDark(context) ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 }
 
 class StaffOpsHeader extends StatelessWidget {
@@ -34,115 +55,126 @@ class StaffOpsHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bool isDarkMode = StaffOpsColors.isDark(context);
+
     return Container(
       width: double.infinity,
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            StaffOpsColors.primary,
-            Color(0xFF2B8CEE),
-            StaffOpsColors.primaryDark,
-          ],
-        ),
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(30),
-          bottomRight: Radius.circular(30),
-        ),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        MediaQuery.of(context).padding.top + 16,
+        20,
+        bottom != null ? 24 : 34,
       ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isDarkMode
+              ? const [Color(0xFF1E3A8A), Color(0xFF3B82F6)]
+              : const [Color(0xFF64B5F6), Color(0xFF42A5F5)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(55)),
+        boxShadow: const [
+          BoxShadow(
+            color: Colors.black12,
+            blurRadius: 15,
+            offset: Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
-                children: [
-                  if (onBack != null)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: InkWell(
-                        onTap: onBack,
-                        borderRadius: BorderRadius.circular(14),
-                        child: Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withAlpha(45),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: Colors.white.withAlpha(70),
-                            ),
-                          ),
-                          child: const Icon(
-                            Icons.arrow_back_rounded,
+              if (onBack != null)
+                GestureDetector(
+                  onTap: onBack,
+                  child: Container(
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.arrow_back,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(width: 44),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (badgeText != null && badgeText!.isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(
+                          badgeText!.toUpperCase(),
+                          style: const TextStyle(
                             color: Colors.white,
-                            size: 20,
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.2,
                           ),
                         ),
                       ),
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                        fontStyle: FontStyle.italic,
+                        letterSpacing: -0.5,
+                      ),
                     ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (badgeText != null && badgeText!.isNotEmpty)
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 4),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withAlpha(40),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              badgeText!.toUpperCase(),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.8,
-                              ),
-                            ),
-                          ),
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 21,
-                            fontWeight: FontWeight.w900,
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white.withAlpha(220),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white.withValues(alpha: 0.9),
+                        letterSpacing: 1.5,
+                      ),
                     ),
-                  ),
-                  if (actions != null) ...actions!,
-                ],
+                  ],
+                ),
               ),
-              if (bottom != null) ...[
-                const SizedBox(height: 14),
-                bottom!,
-              ],
+              const SizedBox(width: 12),
+              if (actions != null && actions!.isNotEmpty)
+                Row(mainAxisSize: MainAxisSize.min, children: actions!)
+              else
+                const SizedBox(width: 44),
             ],
           ),
-        ),
+          if (bottom != null) ...[
+            const SizedBox(height: 16),
+            bottom!,
+          ],
+        ],
       ),
     );
   }
@@ -168,20 +200,21 @@ class OpsKpiCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = StaffOpsColors.isDark(context);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(24),
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: StaffOpsColors.card,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: StaffOpsColors.border),
+          color: StaffOpsColors.cardOf(context),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: StaffOpsColors.borderOf(context)),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withAlpha(10),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
+              color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
+              blurRadius: 12,
+              offset: const Offset(0, 5),
             ),
           ],
         ),
@@ -197,19 +230,19 @@ class OpsKpiCard extends StatelessWidget {
                     label.toUpperCase(),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: StaffOpsColors.textMuted,
-                      letterSpacing: 0.5,
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w900,
+                      color: StaffOpsColors.textMutedOf(context),
+                      letterSpacing: 0.6,
                     ),
                   ),
                 ),
                 Container(
                   padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
-                    color: accentColor.withAlpha(28),
-                    borderRadius: BorderRadius.circular(11),
+                    color: accentColor.withValues(alpha: isDark ? 0.2 : 0.12),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(icon, size: 16, color: accentColor),
                 ),
@@ -221,7 +254,7 @@ class OpsKpiCard extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 22,
+                fontSize: 21,
                 fontWeight: FontWeight.w900,
                 color: accentColor,
               ),
@@ -232,10 +265,10 @@ class OpsKpiCard extends StatelessWidget {
                 subtext!,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
+                style: TextStyle(
+                  fontSize: 10.5,
                   fontWeight: FontWeight.w600,
-                  color: StaffOpsColors.textMuted,
+                  color: StaffOpsColors.textMutedOf(context),
                 ),
               ),
             ],
@@ -258,18 +291,19 @@ class OpsStatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = StaffOpsColors.isDark(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withAlpha(28),
+        color: color.withValues(alpha: isDark ? 0.2 : 0.12),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withAlpha(75)),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Text(
         text.toUpperCase(),
         style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w800,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w900,
           color: color,
           letterSpacing: 0.4,
         ),
@@ -298,20 +332,21 @@ class OpsModuleTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = StaffOpsColors.isDark(context);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(24),
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: StaffOpsColors.card,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: StaffOpsColors.border),
+          color: StaffOpsColors.cardOf(context),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: StaffOpsColors.borderOf(context)),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withAlpha(8),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
+              color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
             ),
           ],
         ),
@@ -324,7 +359,7 @@ class OpsModuleTile extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: color.withAlpha(28),
+                    color: color.withValues(alpha: isDark ? 0.2 : 0.12),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Icon(icon, size: 22, color: color),
@@ -337,10 +372,10 @@ class OpsModuleTile extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: StaffOpsColors.textDark,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w900,
+                        color: StaffOpsColors.textDarkOf(context),
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -348,10 +383,10 @@ class OpsModuleTile extends StatelessWidget {
                       subtitle,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: StaffOpsColors.textMuted,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: StaffOpsColors.textMutedOf(context),
                       ),
                     ),
                   ],
@@ -406,32 +441,36 @@ class OpsEmptyState extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
       decoration: BoxDecoration(
-        color: StaffOpsColors.card,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: StaffOpsColors.border),
+        color: StaffOpsColors.cardOf(context),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: StaffOpsColors.borderOf(context)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 42, color: StaffOpsColors.primary.withAlpha(140)),
+          Icon(
+            icon,
+            size: 44,
+            color: StaffOpsColors.primary.withValues(alpha: 0.65),
+          ),
           const SizedBox(height: 12),
           Text(
             title,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: StaffOpsColors.textDark,
+              fontWeight: FontWeight.w900,
+              color: StaffOpsColors.textDarkOf(context),
             ),
           ),
           const SizedBox(height: 4),
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: StaffOpsColors.textMuted,
+              fontWeight: FontWeight.w600,
+              color: StaffOpsColors.textMutedOf(context),
             ),
           ),
         ],

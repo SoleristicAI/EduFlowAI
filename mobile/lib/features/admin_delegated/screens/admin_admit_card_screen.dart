@@ -75,13 +75,13 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
       setState(() {
         _datesheets = results[0].data is List
             ? (results[0].data as List)
-                .whereType<Map<String, dynamic>>()
+                .whereType()
                 .map((e) => Map<String, dynamic>.from(e))
                 .toList()
             : [];
         _published = results[1].data is List
             ? (results[1].data as List)
-                .whereType<Map<String, dynamic>>()
+                .whereType()
                 .map((e) => Map<String, dynamic>.from(e))
                 .toList()
             : [];
@@ -112,12 +112,13 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
 
     try {
       final res = await ApiClient.dio.get('/admitcard/eligible-students/$dsId');
-      final raw =
-          (res.data is Map && res.data['students'] is List) ? res.data['students'] as List : [];
+      final raw = (res.data is Map && res.data['students'] is List)
+          ? res.data['students'] as List
+          : [];
       if (!mounted) return;
       setState(() {
         _roster = raw
-            .whereType<Map<String, dynamic>>()
+            .whereType()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
         _loadingRoster = false;
@@ -210,7 +211,7 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: StaffOpsColors.bg,
+      backgroundColor: StaffOpsColors.bgOf(context),
       body: Column(
         children: [
           StaffOpsHeader(
@@ -244,7 +245,7 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: active ? Colors.white : Colors.white.withAlpha(38),
+          color: active ? Colors.white : Colors.white.withValues(alpha: 0.16),
           borderRadius: BorderRadius.circular(13),
         ),
         child: Text(
@@ -260,6 +261,12 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
   }
 
   Widget _buildPublishTab() {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final inputBg = StaffOpsColors.inputBgOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     final defaultersCount = _roster.where((s) => s['hasFeeDue'] == true).length;
     final filteredRoster = _roster.where((s) {
       final q = _studentSearch.trim().toLowerCase();
@@ -269,15 +276,30 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
           (s['grade'] ?? '').toString().toLowerCase().contains(q);
     }).toList();
 
+    InputDecoration dec(String lbl, {bool isDense = false}) => InputDecoration(
+          labelText: lbl,
+          filled: true,
+          fillColor: inputBg,
+          isDense: isDense,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: borderCol),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: borderCol),
+          ),
+        );
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
       children: [
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: cardBg,
             borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: StaffOpsColors.border),
+            border: Border.all(color: borderCol),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -296,15 +318,9 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
                   value: _selectedDatesheetId.isEmpty
                       ? null
                       : _selectedDatesheetId,
+                  dropdownColor: cardBg,
                   isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: '1. Select Mapped Datesheet *',
-                    filled: true,
-                    fillColor: StaffOpsColors.bg,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
+                  decoration: dec('1. Select Mapped Datesheet *'),
                   items: _datesheets
                       .map((ds) => DropdownMenuItem(
                             value: ds['_id'].toString(),
@@ -324,30 +340,16 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
                   Expanded(
                     child: TextField(
                       controller: _batchCtrl,
-                      decoration: InputDecoration(
-                        labelText: 'Batch / Session *',
-                        filled: true,
-                        fillColor: StaffOpsColors.bg,
-                        isDense: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
+                      style: TextStyle(color: textPrimary),
+                      decoration: dec('Batch / Session *', isDense: true),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
                       controller: _examTypeCtrl,
-                      decoration: InputDecoration(
-                        labelText: 'Exam Title *',
-                        filled: true,
-                        fillColor: StaffOpsColors.bg,
-                        isDense: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
+                      style: TextStyle(color: textPrimary),
+                      decoration: dec('Exam Title *', isDense: true),
                     ),
                   ),
                 ],
@@ -356,28 +358,26 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
               TextField(
                 controller: _instructionsCtrl,
                 maxLines: 3,
-                decoration: InputDecoration(
-                  labelText: 'Hall Ticket Instructions (1 per line)',
-                  filled: true,
-                  fillColor: StaffOpsColors.bg,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
+                style: TextStyle(color: textPrimary),
+                decoration: dec('Hall Ticket Instructions (1 per line)'),
               ),
               const SizedBox(height: 6),
               SwitchListTile(
                 value: _blockFeeDefaulters,
                 contentPadding: EdgeInsets.zero,
-                title: const Text(
+                title: Text(
                   'Auto-Hold Students with Pending Fee Dues',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
+                  ),
                 ),
                 subtitle: Text(
                   _roster.isEmpty
                       ? 'Uses live fee ledger to lock hall tickets automatically'
                       : '$defaultersCount of ${_roster.length} eligible students have pending dues',
-                  style: const TextStyle(fontSize: 11.5),
+                  style: TextStyle(fontSize: 11.5, color: textMuted),
                 ),
                 onChanged: (v) => setState(() => _blockFeeDefaulters = v),
               ),
@@ -414,14 +414,20 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
           const SizedBox(height: 14),
           TextField(
             onChanged: (v) => setState(() => _studentSearch = v),
+            style: TextStyle(color: textPrimary),
             decoration: InputDecoration(
               hintText: 'Search eligible students to Exempt or Hold...',
               prefixIcon: const Icon(Icons.search, size: 18),
               filled: true,
-              fillColor: Colors.white,
+              fillColor: cardBg,
               isDense: true,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: borderCol),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: borderCol),
               ),
             ),
           ),
@@ -439,12 +445,12 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
               margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: cardBg,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
                   color: effectiveHeld
-                      ? StaffOpsColors.rose.withAlpha(110)
-                      : StaffOpsColors.border,
+                      ? StaffOpsColors.rose.withValues(alpha: 0.45)
+                      : borderCol,
                 ),
               ),
               child: Row(
@@ -455,9 +461,10 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
                       children: [
                         Text(
                           '${s['name']} (Class ${s['grade']})',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
+                            color: textPrimary,
                           ),
                         ),
                         Text(
@@ -516,6 +523,11 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
   }
 
   Widget _buildPublishedTab() {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     if (_published.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(20),
@@ -540,9 +552,9 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(15),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: cardBg,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: StaffOpsColors.border),
+              border: Border.all(color: borderCol),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -554,24 +566,25 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
                       child: Text(
                         (ac['examType'] ?? ds['title'] ?? 'Admit Card')
                             .toString(),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w900,
+                          color: textPrimary,
                         ),
                       ),
                     ),
                     OpsStatusPill(
                       text: (ac['batch'] ?? '').toString(),
-                      color: StaffOpsColors.primaryDark,
+                      color: StaffOpsColors.primary,
                     ),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Text(
                   'Classes: ${ds['classes'] is List ? (ds['classes'] as List).join(', ') : 'N/A'}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: StaffOpsColors.textMuted,
+                    color: textMuted,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -580,9 +593,13 @@ class _AdminAdmitCardScreenState extends State<AdminAdmitCardScreen> {
                   value: blocked,
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text(
+                  title: Text(
                     'Auto-Hold Fee Defaulters',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: textPrimary,
+                    ),
                   ),
                   onChanged: (_) => _togglePublishedFeeHold(ac),
                 ),

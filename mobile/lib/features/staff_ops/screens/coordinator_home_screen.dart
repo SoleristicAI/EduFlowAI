@@ -141,7 +141,7 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
           title: 'Staff Attendance',
           subtitle: 'Roll call, 45s QR & leaves',
           icon: Icons.qr_code_2_rounded,
-          color: StaffOpsColors.primaryDark,
+          color: StaffOpsColors.primary,
           path: '/staff/attendance',
           badge: staffLeaves,
         ),
@@ -172,7 +172,14 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
           color: StaffOpsColors.amber,
           path: '/teaching-logs/audit',
         ),
-      // Always-ON for Coordinator
+      if (hasUserPermission(u, 'manageTeachingPlans'))
+        _CoordModule(
+          title: 'Teaching Planner',
+          subtitle: 'Daily plans & PDF briefs',
+          icon: Icons.event_note_rounded,
+          color: StaffOpsColors.indigo,
+          path: '/teaching-planner',
+        ),
       _CoordModule(
         title: 'Faculty Schedule',
         subtitle: 'Live in-class & free radar',
@@ -278,6 +285,13 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
         path: '/teacher/timetable',
       ),
       _CoordModule(
+        title: 'My Teaching Plans',
+        subtitle: 'Assigned targets & PDFs',
+        icon: Icons.assignment_turned_in_rounded,
+        color: StaffOpsColors.primary,
+        path: '/my-teaching-plan',
+      ),
+      _CoordModule(
         title: 'My Teaching Log',
         subtitle: 'Log topics & sync diary',
         icon: Icons.edit_note_rounded,
@@ -333,7 +347,7 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
           title: 'Academic Calendar',
           subtitle: 'School holidays & events',
           icon: Icons.date_range_rounded,
-          color: StaffOpsColors.primaryDark,
+          color: StaffOpsColors.primary,
           path: '/teacher/calendar',
         ),
     ];
@@ -345,7 +359,7 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
         title: 'Send Notice',
         subtitle: 'Classes, teachers or Admin',
         icon: Icons.send_rounded,
-        color: StaffOpsColors.primaryDark,
+        color: StaffOpsColors.primary,
         path: '/teacher/notices',
       ),
       _CoordModule(
@@ -382,6 +396,12 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final bool isDark = StaffOpsColors.isDark(context);
+    final Color cardBg = StaffOpsColors.cardOf(context);
+    final Color borderCol = StaffOpsColors.borderOf(context);
+    final Color textPrimary = StaffOpsColors.textDarkOf(context);
+    final Color textMuted = StaffOpsColors.textMutedOf(context);
+
     final ops = _filter(_buildOperationsModules());
     final teaching = _filter(_buildTeachingModules());
     final self = _filter(_buildSelfServiceModules());
@@ -393,7 +413,9 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
         ? _summary!['studentClasses'] as Map<String, dynamic>
         : <String, dynamic>{};
     final unmarked = (stuClasses['unmarkedClasses'] is List)
-        ? (stuClasses['unmarkedClasses'] as List).map((e) => e.toString()).toList()
+        ? (stuClasses['unmarkedClasses'] as List)
+            .map((e) => e.toString())
+            .toList()
         : <String>[];
 
     final staffPresent = ((staff['present'] as num?)?.toInt() ?? 0) +
@@ -423,15 +445,20 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [StaffOpsColors.primary, StaffOpsColors.primaryDark],
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: isDark
+                    ? const [Color(0xFF1E3A8A), Color(0xFF3B82F6)]
+                    : const [Color(0xFF64B5F6), Color(0xFF42A5F5)],
               ),
-              borderRadius: BorderRadius.circular(26),
+              borderRadius: BorderRadius.circular(28),
               boxShadow: [
                 BoxShadow(
-                  color: StaffOpsColors.primaryDark.withAlpha(55),
+                  color: (isDark
+                          ? const Color(0xFF1E3A8A)
+                          : StaffOpsColors.primary)
+                      .withValues(alpha: 0.35),
                   blurRadius: 16,
                   offset: const Offset(0, 6),
                 ),
@@ -440,48 +467,68 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withAlpha(42),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        designation.toUpperCase(),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.7,
-                        ),
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              designation.toUpperCase(),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.7,
+                              ),
+                            ),
+                          ),
+                          if (assignedClass != null && assignedClass.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: StaffOpsColors.emerald,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                'CLASS TEACHER • $assignedClass',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                    if (assignedClass != null && assignedClass.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: StaffOpsColors.emerald,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          'CLASS TEACHER • $assignedClass',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
+                    IconButton(
+                      onPressed: () async {
+                        await _syncPermissionsSilently();
+                        await _fetchDashboard();
+                      },
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        color: Colors.white,
+                        size: 20,
                       ),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -498,7 +545,7 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
                 Text(
                   '$todayLabel • Session ${_summary?['session'] ?? '...'}',
                   style: TextStyle(
-                    color: Colors.white.withAlpha(220),
+                    color: Colors.white.withValues(alpha: 0.88),
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
@@ -538,7 +585,8 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
                           icon: const Icon(Icons.shuffle_rounded, size: 17),
                           label: const Text('Arrangements'),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.white.withAlpha(42),
+                            backgroundColor:
+                                Colors.white.withValues(alpha: 0.2),
                             foregroundColor: Colors.white,
                             elevation: 0,
                             padding: const EdgeInsets.symmetric(vertical: 11),
@@ -549,7 +597,7 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
                               side: BorderSide(
-                                color: Colors.white.withAlpha(90),
+                                color: Colors.white.withValues(alpha: 0.35),
                               ),
                             ),
                           ),
@@ -578,7 +626,7 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
                 subtext:
                     '${staff['late'] ?? 0} Late • ${staff['absent'] ?? 0} Absent',
                 icon: Icons.people_rounded,
-                accentColor: StaffOpsColors.primaryDark,
+                accentColor: StaffOpsColors.primary,
                 onTap: () => context.push('/staff/attendance'),
               ),
               OpsKpiCard(
@@ -611,14 +659,18 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
           ),
 
           // 3. UNMARKED CLASSES ALERT
-          if (unmarked.isNotEmpty && _summary?['offDayInfo']?['isOffDay'] != true)
+          if (unmarked.isNotEmpty &&
+              _summary?['offDayInfo']?['isOffDay'] != true)
             Container(
               margin: const EdgeInsets.only(top: 14),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: StaffOpsColors.rose.withAlpha(18),
+                color:
+                    StaffOpsColors.rose.withValues(alpha: isDark ? 0.16 : 0.08),
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: StaffOpsColors.rose.withAlpha(70)),
+                border: Border.all(
+                  color: StaffOpsColors.rose.withValues(alpha: 0.35),
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -675,10 +727,11 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: cardBg,
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
-                                color: StaffOpsColors.rose.withAlpha(70),
+                                color:
+                                    StaffOpsColors.rose.withValues(alpha: 0.35),
                               ),
                             ),
                             child: Text(
@@ -703,9 +756,12 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: StaffOpsColors.indigo.withAlpha(18),
+                color: StaffOpsColors.indigo
+                    .withValues(alpha: isDark ? 0.2 : 0.08),
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: StaffOpsColors.indigo.withAlpha(70)),
+                border: Border.all(
+                  color: StaffOpsColors.indigo.withValues(alpha: 0.35),
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -724,8 +780,9 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
                       margin: const EdgeInsets.only(bottom: 6),
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: cardBg,
                         borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: borderCol),
                       ),
                       child: Row(
                         children: [
@@ -735,17 +792,17 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
                               children: [
                                 Text(
                                   'Class ${d.grade} • ${d.subject}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w800,
-                                    color: StaffOpsColors.textDark,
+                                    color: textPrimary,
                                   ),
                                 ),
                                 Text(
                                   '${d.startTime} - ${d.endTime} • For ${d.absentTeacherName}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
-                                    color: StaffOpsColors.textMuted,
+                                    color: textMuted,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -770,6 +827,7 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
             _sectionHeader(
               'Operations & Delegated Controls',
               '${ops.length} Modules',
+              textMuted,
             ),
             _moduleGrid(ops),
           ],
@@ -779,6 +837,7 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
             _sectionHeader(
               'My Teaching Workspace',
               '${teaching.length} Modules',
+              textMuted,
             ),
             _moduleGrid(teaching),
           ],
@@ -788,13 +847,18 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
             _sectionHeader(
               'Communication & Self Service',
               '${self.length} Modules',
+              textMuted,
             ),
             _moduleGrid(self),
           ],
 
           // 8. PENDING STAFF LEAVES QUICK QUEUE
           if (_pendingLeaves.isNotEmpty) ...[
-            _sectionHeader('Pending Staff Leaves', '${_pendingLeaves.length}'),
+            _sectionHeader(
+              'Pending Staff Leaves',
+              '${_pendingLeaves.length}',
+              textMuted,
+            ),
             ..._pendingLeaves.map(
               (lv) => InkWell(
                 onTap: () => context.push('/staff/attendance?tab=leaves'),
@@ -803,9 +867,9 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: cardBg,
                     borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: StaffOpsColors.border),
+                    border: Border.all(color: borderCol),
                   ),
                   child: Row(
                     children: [
@@ -815,10 +879,10 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
                           children: [
                             Text(
                               lv.staffName,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w800,
-                                color: StaffOpsColors.textDark,
+                                color: textPrimary,
                               ),
                             ),
                             const SizedBox(height: 2),
@@ -827,16 +891,16 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
                               style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
-                                color: StaffOpsColors.primaryDark,
+                                color: StaffOpsColors.primary,
                               ),
                             ),
                             Text(
                               lv.reason,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
-                                color: StaffOpsColors.textMuted,
+                                color: textMuted,
                               ),
                             ),
                           ],
@@ -857,7 +921,7 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
     );
   }
 
-  Widget _sectionHeader(String title, String count) {
+  Widget _sectionHeader(String title, String count, Color textMuted) {
     return Padding(
       padding: const EdgeInsets.only(top: 22, bottom: 10, left: 2, right: 2),
       child: Row(
@@ -865,20 +929,20 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
         children: [
           Text(
             title.toUpperCase(),
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w900,
-              color: StaffOpsColors.textMuted,
+              color: textMuted,
               letterSpacing: 0.9,
               fontStyle: FontStyle.italic,
             ),
           ),
           Text(
             count,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: StaffOpsColors.textMuted,
+              color: textMuted,
             ),
           ),
         ],

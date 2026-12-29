@@ -47,8 +47,9 @@ class _FacultyScheduleScreenState extends State<FacultyScheduleScreen> {
     try {
       final res = await ApiClient.dio
           .get('/timetable/admin/teacher-schedule/${widget.empId}');
-      final raw =
-          res.data is Map && res.data['schedule'] is List ? res.data['schedule'] as List : [];
+      final raw = res.data is Map && res.data['schedule'] is List
+          ? res.data['schedule'] as List
+          : [];
       if (mounted) {
         setState(() {
           _schedule = raw.whereType<Map<String, dynamic>>().toList();
@@ -71,15 +72,22 @@ class _FacultyScheduleScreenState extends State<FacultyScheduleScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     final dayPeriods = _periodsFor(_selectedDay);
     final weeklyTotal = _schedule.fold<int>(
       0,
-      (sum, d) => sum + ((d['periods'] is List) ? (d['periods'] as List).length : 0),
+      (sum, d) =>
+          sum + ((d['periods'] is List) ? (d['periods'] as List).length : 0),
     );
-    final teacherName = (_teacher?['name'] ?? 'Faculty ${widget.empId}').toString();
+    final teacherName =
+        (_teacher?['name'] ?? 'Faculty ${widget.empId}').toString();
 
     return Scaffold(
-      backgroundColor: StaffOpsColors.bg,
+      backgroundColor: StaffOpsColors.bgOf(context),
       body: Column(
         children: [
           StaffOpsHeader(
@@ -102,8 +110,9 @@ class _FacultyScheduleScreenState extends State<FacultyScheduleScreen> {
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color:
-                              active ? Colors.white : Colors.white.withAlpha(35),
+                          color: active
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.16),
                           borderRadius: BorderRadius.circular(13),
                         ),
                         child: Text(
@@ -148,19 +157,24 @@ class _FacultyScheduleScreenState extends State<FacultyScheduleScreen> {
                             final isSub = p['isArrangement'] == true;
                             final isCovered =
                                 p['isCoveredBySubstitute'] == true;
+                            final slotAccent = isSub
+                                ? const Color(0xFF7C3AED)
+                                : StaffOpsColors.primary;
 
                             return Container(
                               margin: const EdgeInsets.only(bottom: 11),
                               padding: const EdgeInsets.all(15),
                               decoration: BoxDecoration(
-                                color: Colors.white,
+                                color: cardBg,
                                 borderRadius: BorderRadius.circular(20),
                                 border: Border.all(
                                   color: isSub
-                                      ? const Color(0xFF7C3AED).withAlpha(130)
+                                      ? const Color(0xFF7C3AED)
+                                          .withValues(alpha: 0.5)
                                       : isCovered
-                                          ? StaffOpsColors.amber.withAlpha(130)
-                                          : StaffOpsColors.border,
+                                          ? StaffOpsColors.amber
+                                              .withValues(alpha: 0.5)
+                                          : borderCol,
                                 ),
                               ),
                               child: Row(
@@ -172,35 +186,32 @@ class _FacultyScheduleScreenState extends State<FacultyScheduleScreen> {
                                       horizontal: 6,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: (isSub
-                                              ? const Color(0xFF7C3AED)
-                                              : StaffOpsColors.primaryDark)
-                                          .withAlpha(22),
+                                      color: slotAccent.withValues(alpha: 0.14),
                                       borderRadius: BorderRadius.circular(14),
                                     ),
                                     child: Column(
                                       children: [
                                         Text(
                                           (p['startTime'] ?? '').toString(),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w900,
-                                            color: StaffOpsColors.primaryDark,
+                                            color: slotAccent,
                                           ),
                                         ),
-                                        const Text(
+                                        Text(
                                           'TO',
                                           style: TextStyle(
                                             fontSize: 8.5,
-                                            color: StaffOpsColors.textMuted,
+                                            color: textMuted,
                                           ),
                                         ),
                                         Text(
                                           (p['endTime'] ?? '').toString(),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w900,
-                                            color: StaffOpsColors.primaryDark,
+                                            color: slotAccent,
                                           ),
                                         ),
                                       ],
@@ -214,19 +225,19 @@ class _FacultyScheduleScreenState extends State<FacultyScheduleScreen> {
                                       children: [
                                         Text(
                                           (p['subject'] ?? '').toString(),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 15,
                                             fontWeight: FontWeight.w900,
-                                            color: StaffOpsColors.textDark,
+                                            color: textPrimary,
                                           ),
                                         ),
                                         const SizedBox(height: 3),
                                         Text(
                                           'Class ${p['grade'] ?? 'N/A'} • Room ${p['room'] ?? 'N/A'}',
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w700,
-                                            color: StaffOpsColors.textMuted,
+                                            color: textMuted,
                                           ),
                                         ),
                                         if (isSub) ...[

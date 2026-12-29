@@ -53,7 +53,8 @@ const PayrollHub = ({ user }) => {
         bankName: '',
         accountNumber: '',
         ifscCode: '',
-        upiId: ''
+        upiId: '',
+        reason: ''
     });
 
     const [showAdvanceModal, setShowAdvanceModal] = useState(false);
@@ -165,17 +166,19 @@ const PayrollHub = ({ user }) => {
         }
     };
 
-    // 5. Save Base Salary / Bank Profile
+  // 5. Save Base Salary / Bank Profile
     const openSalaryEdit = (st) => {
+        const pendingBase = (st.pendingProposals || []).find((p) => p.proposalType === 'BaseSalaryChange');
         setEditStaff(st);
         setSalaryForm({
-            baseSalary: st.baseSalary || '',
+            baseSalary: pendingBase ? pendingBase.proposedSalary : (st.baseSalary || ''),
             paidLeaveAllowance: st.paidLeaveAllowance ?? '',
             accountHolder: st.bankDetails?.accountHolder || st.name || '',
             bankName: st.bankDetails?.bankName || '',
             accountNumber: st.bankDetails?.accountNumber || '',
             ifscCode: st.bankDetails?.ifscCode || '',
-            upiId: st.bankDetails?.upiId || ''
+            upiId: st.bankDetails?.upiId || '',
+            reason: pendingBase?.reason || ''
         });
     };
 
@@ -191,11 +194,10 @@ const PayrollHub = ({ user }) => {
                     accountNumber: salaryForm.accountNumber,
                     ifscCode: salaryForm.ifscCode,
                     upiId: salaryForm.upiId
-                }
+                },
+                reason: salaryForm.reason
             };
-            // Only send baseSalary if allowed (Admin OR initial setup on someone else)
-            const canDirectSalary = isAdmin || (!editStaff.isSelf && Number(editStaff.baseSalary || 0) === 0);
-            if (canDirectSalary && salaryForm.baseSalary !== '') {
+            if (salaryForm.baseSalary !== '' && salaryForm.baseSalary !== null) {
                 payload.baseSalary = Number(salaryForm.baseSalary);
             }
             if (isAdmin || !editStaff.isSelf) {
@@ -203,7 +205,7 @@ const PayrollHub = ({ user }) => {
             }
 
             const { data } = await API.put(`/payroll/staff-salary/${editStaff._id}`, payload);
-            showToast(data.message || 'Salary profile updated! ✅');
+            showToast(data.message || 'Salary profile updated!');
             setEditStaff(null);
             fetchAll(month);
         } catch (err) {
@@ -627,13 +629,18 @@ const PayrollHub = ({ user }) => {
                                     <div className="text-right shrink-0">
                                         <p className="text-[10px] font-black uppercase text-slate-400">Monthly Gross</p>
                                         <p className="text-lg font-black text-emerald-600">{formatINR(st.baseSalary)}</p>
+                                        {st.pendingProposals?.some((p) => p.proposalType === 'BaseSalaryChange') && (
+                                            <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-700 text-[9px] font-black uppercase">
+                                                Pending: {formatINR(st.pendingProposals.find((p) => p.proposalType === 'BaseSalaryChange')?.proposedSalary)}
+                                            </span>
+                                        )}
                                     </div>
                                 </div>
 
                                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                                     <span className="text-[11px] font-bold text-slate-400">
-                                        {st.bankDetails?.bankName || st.bankDetails?.upiId
-                                            ? `Payout: ${st.bankDetails.bankName || st.bankDetails.upiId}`
+                                        {st.bankDetails?.upiId || st.bankDetails?.bankName || st.bankDetails?.accountNumber
+                                            ? `Payout: ${[st.bankDetails.bankName, st.bankDetails.upiId].filter(Boolean).join(' • ') || st.bankDetails.accountNumber}`
                                             : 'Bank / UPI not added'}
                                     </span>
 
@@ -642,7 +649,7 @@ const PayrollHub = ({ user }) => {
                                             onClick={() => openSalaryEdit(st)}
                                             className="px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-[#1E6FD9] dark:text-[#42A5F5] text-[11px] font-black uppercase"
                                         >
-                                            {isAdmin || (!st.isSelf && !st.baseSalary) ? 'Set Salary / Bank' : 'Bank Details'}
+                                            Set Salary &amp; Bank
                                         </button>
                                         {!isAdmin && st.baseSalary > 0 && (
                                             <button
@@ -772,7 +779,9 @@ const PayrollHub = ({ user }) => {
                                                 <h4 className="font-black text-slate-800 dark:text-white capitalize">{p.staffId?.name}</h4>
                                                 <p className="text-[11px] font-bold text-slate-400 uppercase">
                                                     {p.proposalType === 'BaseSalaryChange'
-                                                        ? `Base Salary: ${formatINR(p.currentSalary)} → ${formatINR(p.proposedSalary)}`
+                                                        ? (Number(p.currentSalary) === 0
+                                                            ? `Initial Salary Setup: ${formatINR(p.proposedSalary)} / mo`
+                                                            : `Base Salary: ${formatINR(p.currentSalary)} → ${formatINR(p.proposedSalary)}`)
                                                         : `${p.proposalType}: ${formatINR(p.adjustmentAmount)} (${p.targetMonth})`}
                                                 </p>
                                             </div>
@@ -875,15 +884,23 @@ const PayrollHub = ({ user }) => {
                 </div>
             )}
 
-            {/* MODAL 2: EDIT STAFF SALARY & BANK */}
+{/* MODAL 2: EDIT STAFF SALARY & BANK */}
             {editStaff && (
                 <div className="fixed inset-0 z-[250] flex items-center justify-center p-4">
                     <div onClick={() => setEditStaff(null)} className="absolute inset-0 bg-slate-950/70 backdrop-blur-sm" />
                     <form onSubmit={handleSaveStaffSalary} className="relative z-10 w-full max-w-lg bg-white dark:bg-[#131C31] rounded-[2.2rem] p-6 border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4">
                         <div className="flex items-center justify-between">
-                            <h3 className="text-base font-black text-slate-800 dark:text-white capitalize">Salary &amp; Payout — {editStaff.name}</h3>
+                            <h3 className="text-base font-black text-slate-800 dark:text-white capitalize">
+                                Salary &amp; Payout — {editStaff.name}
+                            </h3>
                             <button type="button" onClick={() => setEditStaff(null)} className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800"><X size={16} /></button>
                         </div>
+
+                        {!isAdmin && (
+                            <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-500/30 text-[11px] font-bold text-[#1E6FD9] dark:text-[#42A5F5]">
+                                Bank &amp; UPI details save immediately. Any salary entered or changed here goes to School Admin for approval.
+                            </div>
+                        )}
 
                         <div className="grid grid-cols-2 gap-3">
                             <div>
@@ -891,10 +908,10 @@ const PayrollHub = ({ user }) => {
                                 <input
                                     type="number"
                                     min="0"
-                                    disabled={!isAdmin && (editStaff.isSelf || Number(editStaff.baseSalary || 0) > 0)}
+                                    placeholder="e.g. 25000"
                                     value={salaryForm.baseSalary}
                                     onChange={(e) => setSalaryForm({ ...salaryForm, baseSalary: e.target.value })}
-                                    className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-sm font-bold disabled:opacity-50"
+                                    className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-sm font-bold"
                                 />
                             </div>
                             <div>
@@ -909,10 +926,21 @@ const PayrollHub = ({ user }) => {
                                     className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-sm font-bold disabled:opacity-50"
                                 />
                             </div>
+                            <div className="col-span-2">
+                                <label className="text-[10px] font-black uppercase text-slate-400 block mb-1">Account Holder Name</label>
+                                <input
+                                    type="text"
+                                    placeholder="Name as per bank passbook"
+                                    value={salaryForm.accountHolder}
+                                    onChange={(e) => setSalaryForm({ ...salaryForm, accountHolder: e.target.value })}
+                                    className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-sm font-bold"
+                                />
+                            </div>
                             <div>
                                 <label className="text-[10px] font-black uppercase text-slate-400 block mb-1">Bank Name</label>
                                 <input
                                     type="text"
+                                    placeholder="e.g. SBI, HDFC"
                                     value={salaryForm.bankName}
                                     onChange={(e) => setSalaryForm({ ...salaryForm, bankName: e.target.value })}
                                     className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-sm font-bold"
@@ -922,6 +950,7 @@ const PayrollHub = ({ user }) => {
                                 <label className="text-[10px] font-black uppercase text-slate-400 block mb-1">Account Number</label>
                                 <input
                                     type="text"
+                                    placeholder="Bank A/C Number"
                                     value={salaryForm.accountNumber}
                                     onChange={(e) => setSalaryForm({ ...salaryForm, accountNumber: e.target.value })}
                                     className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-sm font-bold"
@@ -931,6 +960,7 @@ const PayrollHub = ({ user }) => {
                                 <label className="text-[10px] font-black uppercase text-slate-400 block mb-1">IFSC Code</label>
                                 <input
                                     type="text"
+                                    placeholder="e.g. SBIN0001234"
                                     value={salaryForm.ifscCode}
                                     onChange={(e) => setSalaryForm({ ...salaryForm, ifscCode: e.target.value.toUpperCase() })}
                                     className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-sm font-bold"
@@ -940,11 +970,24 @@ const PayrollHub = ({ user }) => {
                                 <label className="text-[10px] font-black uppercase text-slate-400 block mb-1">UPI ID</label>
                                 <input
                                     type="text"
+                                    placeholder="e.g. staff@okaxis"
                                     value={salaryForm.upiId}
                                     onChange={(e) => setSalaryForm({ ...salaryForm, upiId: e.target.value })}
                                     className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-sm font-bold"
                                 />
                             </div>
+                            {!isAdmin && (
+                                <div className="col-span-2">
+                                    <label className="text-[10px] font-black uppercase text-slate-400 block mb-1">Note for Admin Approval (Optional)</label>
+                                    <input
+                                        type="text"
+                                        placeholder="e.g. Initial salary setup / Annual increment"
+                                        value={salaryForm.reason}
+                                        onChange={(e) => setSalaryForm({ ...salaryForm, reason: e.target.value })}
+                                        className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 text-sm font-bold"
+                                    />
+                                </div>
+                            )}
                         </div>
 
                         <button
@@ -952,7 +995,9 @@ const PayrollHub = ({ user }) => {
                             disabled={busyAction === 'saveSalary'}
                             className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#42A5F5] to-[#1E6FD9] text-white text-xs font-black uppercase tracking-widest shadow-md"
                         >
-                            {busyAction === 'saveSalary' ? 'Saving...' : 'Save Salary Profile'}
+                            {busyAction === 'saveSalary'
+                                ? 'Saving...'
+                                : (isAdmin ? 'Save Salary & Bank Profile' : 'Save Bank & Send Salary to Admin')}
                         </button>
                     </form>
                 </div>

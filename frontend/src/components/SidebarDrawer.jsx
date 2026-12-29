@@ -863,6 +863,19 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
 
                                                 <div className="space-y-3.5 relative z-10">
                                                     <button
+                                                        onClick={() => handleNavigation('/my-teaching-plan')}
+                                                        className="w-full flex items-center justify-between group/item"
+                                                    >
+                                                        <div className="flex items-center gap-4 text-left">
+                                                            <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                <BookOpen size={20} />
+                                                            </div>
+                                                            <span className="font-bold text-slate-700 text-[15px] italic">My Teaching Plans</span>
+                                                        </div>
+                                                        <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
+                                                    </button>
+
+                                                    <button
                                                         onClick={() => handleNavigation('/teaching-logs')}
                                                         className="w-full flex items-center justify-between group/item"
                                                     >
@@ -910,6 +923,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                 hasPermission(user, 'manageStaffAttendance') && { label: 'Staff Attendance & QR', path: '/staff/attendance', icon: <QrCode size={20} /> },
                                                 hasPermission(user, 'manageArrangements') && { label: 'Morning Arrangements', path: '/staff/arrangements', icon: <Shuffle size={20} /> },
                                                 hasPermission(user, 'viewTeachingLogs') && { label: 'Teaching Audit', path: '/teaching-logs/audit', icon: <BookOpenCheck size={20} /> },
+                                                hasPermission(user, 'manageTeachingPlans') && { label: 'Teaching Planner & PDFs', path: '/teaching-planner', icon: <ClipboardList size={20} /> },
                                                 hasPermission(user, 'manageTimetable') && { label: 'Manage Timetable', path: '/admin/timetable', icon: <Database size={20} /> },
                                                 hasPermission(user, 'manageTimetable') && { label: 'Edit Timetable', path: '/admin/edit-timetable', icon: <Database size={20} /> },
                                                 hasPermission(user, 'manageDatesheet') && { label: 'Manage Datesheet', path: '/admin/datesheet', icon: <Calendar size={20} /> },
@@ -981,6 +995,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                             items: [
                                                 { label: 'Faculty Schedule', path: '/admin/faculty-tracking', icon: <ClipboardList size={20} /> },
                                                 hasPermission(user, 'viewTeachingLogs') && { label: 'Teaching Audit', path: '/teaching-logs/audit', icon: <BookOpenCheck size={20} /> },
+                                                hasPermission(user, 'manageTeachingPlans') && { label: 'Teaching Planner & PDFs', path: '/teaching-planner', icon: <ClipboardList size={20} /> },
                                                 hasPermission(user, 'manageTimetable') && { label: 'Manage Timetable', path: '/admin/timetable', icon: <Database size={20} /> },
                                                 hasPermission(user, 'manageTimetable') && { label: 'Edit Timetable', path: '/admin/edit-timetable', icon: <Database size={20} /> },
                                                 hasPermission(user, 'manageDatesheet') && { label: 'Manage Datesheet', path: '/admin/datesheet', icon: <Calendar size={20} /> },
@@ -998,6 +1013,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                 user?.assignedClass && { label: `Class ${user.assignedClass} List`, path: '/teacher/students', icon: <Users size={20} /> },
                                                 user?.assignedClass && { label: 'Student Leaves', path: '/teacher/leave-requests', icon: <FileText size={20} /> },
                                                 { label: 'My Schedule', path: '/timetable', icon: <CalendarDays size={20} /> },
+                                                { label: 'My Teaching Plans', path: '/my-teaching-plan', icon: <BookOpen size={20} /> },
                                                 { label: 'My Teaching Log', path: '/teaching-logs', icon: <BookOpenCheck size={20} /> },
                                                 { label: 'Assignments', path: '/teacher/assignments', icon: <PlusCircle size={20} /> },
                                                 { label: 'Syllabus', path: '/teacher/upload-syllabus', icon: <Layers size={20} /> },
@@ -1200,6 +1216,20 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                                 <CalendarDays size={20} />
                                                             </div>
                                                             <span className="font-bold text-slate-700 text-[15px] italic">Academic Calendar</span>
+                                                        </div>
+                                                        <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
+                                                    </button>
+
+                                                    {/* teaching planner MODULE */}
+                                                    <button
+                                                        onClick={() => handleNavigation('/teaching-planner')}
+                                                        className="w-full flex items-center justify-between group/item"
+                                                    >
+                                                        <div className="flex items-center gap-4 text-left">
+                                                            <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                <ClipboardList size={20} />
+                                                            </div>
+                                                            <span className="font-bold text-slate-700 text-[15px] italic">Teaching Planner &amp; PDFs</span>
                                                         </div>
                                                         <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
                                                     </button>

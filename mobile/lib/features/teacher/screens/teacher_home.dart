@@ -298,6 +298,7 @@ class _TeacherHomeState extends ConsumerState<TeacherHome> {
       {'title': 'Datesheet', 'icon': Icons.event_note_rounded, 'path': '/teacher/datesheet'},
       {'title': 'Results', 'icon': Icons.bar_chart_rounded, 'path': '/teacher/results'},
       {'title': 'Calendar', 'icon': Icons.event_available_rounded, 'path': '/teacher/calendar'},
+      {'title': 'Teach Plans', 'icon': Icons.assignment_turned_in_rounded, 'path': '/my-teaching-plan'},
       {'title': 'Teach Log', 'icon': Icons.edit_note_rounded, 'path': '/teaching-logs'},
       {'title': 'My QR Att.', 'icon': Icons.qr_code_scanner_rounded, 'path': '/staff/my-attendance'},
       {'title': 'Payslips', 'icon': Icons.account_balance_wallet_rounded, 'path': '/staff/my-payslips'},
@@ -1004,6 +1005,8 @@ class _TeacherHomeState extends ConsumerState<TeacherHome> {
                       {'title': 'Arrange', 'icon': Icons.shuffle_rounded, 'path': '/staff/arrangements'},
                     if (hasUserPermission(currentUser, 'viewTeachingLogs'))
                       {'title': 'Audit Logs', 'icon': Icons.menu_book_rounded, 'path': '/teaching-logs/audit'},
+                    if (hasUserPermission(currentUser, 'manageTeachingPlans'))
+                      {'title': 'Planner', 'icon': Icons.event_note_rounded, 'path': '/teaching-planner'},
                     if (hasUserPermission(currentUser, 'manageTimetable'))
                       {'title': 'Timetable', 'icon': Icons.table_chart_rounded, 'path': '/admin/timetable'},
                     if (hasUserPermission(currentUser, 'manageDatesheet'))

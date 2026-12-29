@@ -32,6 +32,11 @@ const List<PermissionItem> permissionCatalog = [
     description: 'View, fill & verify daily topics taught across classes',
   ),
   PermissionItem(
+  key: 'manageTeachingPlans',
+  label: 'Daily Teaching Planner',
+  description: 'Assign daily lesson plans & target topics to teachers from timetable',
+),
+  PermissionItem(
     key: 'manageTimetable',
     label: 'Timetable Management',
     description: 'Create, edit & manage school class timetables',
@@ -73,6 +78,7 @@ const Map<String, bool> defaultCoordinatorPermissions = {
   'manageStaffAttendance': true,
   'manageArrangements': true,
   'viewTeachingLogs': true,
+  'manageTeachingPlans': false,
   'manageTimetable': false,
   'manageDatesheet': false,
   'manageAdmitCards': false,
@@ -87,6 +93,7 @@ const Map<String, bool> emptyPermissions = {
   'manageStaffAttendance': false,
   'manageArrangements': false,
   'viewTeachingLogs': false,
+  'manageTeachingPlans': false,
   'manageTimetable': false,
   'manageDatesheet': false,
   'manageAdmitCards': false,

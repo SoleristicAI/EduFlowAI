@@ -24,6 +24,12 @@ export const PERMISSION_CATALOG = [
         color: 'amber'
     },
     {
+        key: 'manageTeachingPlans',
+        label: 'Daily Teaching Planner',
+        desc: 'Assign daily lesson plans, targets & upload PDF briefs to teachers',
+        color: 'teal'
+    },
+    {
         key: 'manageTimetable',
         label: 'Timetable Management',
         desc: 'Create, edit & bulk-import school class timetables',
@@ -73,6 +79,7 @@ export const DEFAULT_COORDINATOR_PERMISSIONS = {
     manageArrangements: true,
     viewTeachingLogs: true,
     manageTimetable: false,
+    manageTeachingPlans: false,
     manageDatesheet: false,
     manageAdmitCards: false,
     manageCalendar: false,
@@ -86,6 +93,7 @@ export const EMPTY_PERMISSIONS = {
     manageStaffAttendance: false,
     manageArrangements: false,
     viewTeachingLogs: false,
+    manageTeachingPlans: false,
     manageTimetable: false,
     manageDatesheet: false,
     manageAdmitCards: false,

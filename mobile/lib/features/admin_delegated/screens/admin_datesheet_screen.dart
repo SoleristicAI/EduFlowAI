@@ -129,7 +129,7 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
       if (!mounted) return;
       setState(() {
         _schedule = rawSched
-            .whereType<Map<String, dynamic>>()
+            .whereType()
             .map((e) => {
                   'date': (e['date'] ?? '').toString(),
                   'day': (e['day'] ?? '').toString(),
@@ -231,7 +231,8 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
       );
 
       final dir = await getTemporaryDirectory();
-      final safe = _titleCtrl.text.trim().replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
+      final safe =
+          _titleCtrl.text.trim().replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
       final file = File('${dir.path}/Datesheet_$safe.pdf');
       await file.writeAsBytes(await doc.save());
       await OpenFilex.open(file.path);
@@ -277,13 +278,27 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
     final next = await showDialog<String>(
       context: context,
       builder: (dlgCtx) => AlertDialog(
-        title: Text('Class $cls • ${_schedule![colIdx]['date']}'),
+        backgroundColor: StaffOpsColors.cardOf(dlgCtx),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Text(
+          'Class $cls • ${_schedule![colIdx]['date']}',
+          style: TextStyle(
+            fontWeight: FontWeight.w900,
+            color: StaffOpsColors.textDarkOf(dlgCtx),
+          ),
+        ),
         content: TextField(
           controller: ctrl,
           textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(
+          style: TextStyle(color: StaffOpsColors.textDarkOf(dlgCtx)),
+          decoration: InputDecoration(
             labelText: 'Subject (leave blank for Holiday/Off)',
-            border: OutlineInputBorder(),
+            filled: true,
+            fillColor: StaffOpsColors.inputBgOf(dlgCtx),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: StaffOpsColors.borderOf(dlgCtx)),
+            ),
           ),
         ),
         actions: [
@@ -292,7 +307,12 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(dlgCtx, ctrl.text.trim().toUpperCase()),
+            onPressed: () =>
+                Navigator.pop(dlgCtx, ctrl.text.trim().toUpperCase()),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: StaffOpsColors.primaryDark,
+              foregroundColor: Colors.white,
+            ),
             child: const Text('Update'),
           ),
         ],
@@ -308,7 +328,7 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: StaffOpsColors.bg,
+      backgroundColor: StaffOpsColors.bgOf(context),
       body: Column(
         children: [
           StaffOpsHeader(
@@ -337,15 +357,35 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
   }
 
   Widget _buildFormView() {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final inputBg = StaffOpsColors.inputBgOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
+    InputDecoration dec(String lbl) => InputDecoration(
+          labelText: lbl,
+          filled: true,
+          fillColor: inputBg,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: borderCol),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: borderCol),
+          ),
+        );
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
       children: [
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: cardBg,
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: StaffOpsColors.border),
+            border: Border.all(color: borderCol),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -353,14 +393,8 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
               TextField(
                 controller: _titleCtrl,
                 textCapitalization: TextCapitalization.characters,
-                decoration: InputDecoration(
-                  labelText: 'Examination Title *',
-                  filled: true,
-                  fillColor: StaffOpsColors.bg,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
+                style: TextStyle(color: textPrimary),
+                decoration: dec('Examination Title *'),
               ),
               const SizedBox(height: 8),
               Wrap(
@@ -368,7 +402,8 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
                 runSpacing: 6,
                 children: _kTitlePresets
                     .map((p) => ActionChip(
-                          label: Text(p, style: const TextStyle(fontSize: 10.5)),
+                          label:
+                              Text(p, style: const TextStyle(fontSize: 10.5)),
                           onPressed: () => setState(() => _titleCtrl.text = p),
                         ))
                     .toList(),
@@ -379,16 +414,17 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
                 children: [
                   Text(
                     'SELECT CLASSES (${_selectedClasses.length}/${_availableClasses.length})',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w900,
-                      color: StaffOpsColors.textMuted,
+                      color: textMuted,
                     ),
                   ),
                   TextButton(
                     onPressed: () {
                       setState(() {
-                        if (_selectedClasses.length == _availableClasses.length) {
+                        if (_selectedClasses.length ==
+                            _availableClasses.length) {
                           _selectedClasses.clear();
                         } else {
                           _selectedClasses
@@ -464,12 +500,12 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
                 ],
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'PREPARATION GAP (DAYS)',
                 style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w900,
-                  color: StaffOpsColors.textMuted,
+                  color: textMuted,
                 ),
               ),
               const SizedBox(height: 6),
@@ -491,35 +527,27 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
               const SizedBox(height: 12),
               TextField(
                 controller: _timingCtrl,
-                decoration: InputDecoration(
-                  labelText: 'Exam Timing *',
-                  filled: true,
-                  fillColor: StaffOpsColors.bg,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
+                style: TextStyle(color: textPrimary),
+                decoration: dec('Exam Timing *'),
               ),
               SwitchListTile(
                 value: _skipHolidays,
                 contentPadding: EdgeInsets.zero,
-                title: const Text(
+                title: Text(
                   'Auto-Skip Sundays & School Holidays',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
+                  ),
                 ),
                 onChanged: (v) => setState(() => _skipHolidays = v),
               ),
               TextField(
                 controller: _notesCtrl,
                 maxLines: 3,
-                decoration: InputDecoration(
-                  labelText: 'Important Instructions',
-                  filled: true,
-                  fillColor: StaffOpsColors.bg,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
+                style: TextStyle(color: textPrimary),
+                decoration: dec('Important Instructions'),
               ),
               const SizedBox(height: 16),
               SizedBox(
@@ -548,6 +576,11 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
   }
 
   Widget _buildPreviewView() {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final inputBg = StaffOpsColors.inputBgOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -556,7 +589,7 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: StaffOpsColors.emerald.withAlpha(24),
+              color: StaffOpsColors.emerald.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(16),
             ),
             child: Text(
@@ -599,9 +632,9 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: cardBg,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: StaffOpsColors.border),
+              border: Border.all(color: borderCol),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -611,10 +644,10 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w900,
-                    color: StaffOpsColors.primaryDark,
+                    color: StaffOpsColors.primary,
                   ),
                 ),
-                const Divider(),
+                Divider(color: borderCol),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -629,15 +662,16 @@ class _AdminDatesheetScreenState extends State<AdminDatesheetScreen> {
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: StaffOpsColors.bg,
+                          color: inputBg,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: StaffOpsColors.border),
+                          border: Border.all(color: borderCol),
                         ),
                         child: Text(
                           'Class $cls: ${sub.isEmpty ? '—' : sub}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
+                            color: textPrimary,
                           ),
                         ),
                       ),

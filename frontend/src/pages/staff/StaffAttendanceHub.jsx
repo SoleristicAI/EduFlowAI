@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-    ArrowLeft, QrCode, Users, FileText, Settings, CheckCircle2, Clock,
-    XCircle, Lock, Save, RefreshCw, ChevronLeft, ChevronRight, Calendar,
-    Check, Ban, ShieldAlert, CheckCheck, Copy, Sparkles
+    ArrowLeft, QrCode, Users, FileText, Settings, CheckCircle2,
+    Lock, Save, RefreshCw, ChevronLeft, ChevronRight, Calendar,
+    Check, Ban, ShieldAlert, CheckCheck, Copy, Sparkles, Maximize2, Minimize2
 } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import API from '../../api';
@@ -44,10 +44,15 @@ const StaffAttendanceHub = ({ user }) => {
     const [roleFilter, setRoleFilter] = useState('ALL');
     const [searchQuery, setSearchQuery] = useState('');
 
-    // Dynamic Rotating QR states
+    // Dynamic Rotating QR + Fullscreen Kiosk + Live Scan Banner
     const [qrData, setQrData] = useState(null);
     const [qrCountdown, setQrCountdown] = useState(0);
     const [loadingQr, setLoadingQr] = useState(false);
+    const [kioskFullscreen, setKioskFullscreen] = useState(false);
+    const [recentQrScans, setRecentQrScans] = useState([]);
+    const [liveScanAlert, setLiveScanAlert] = useState(null);
+    const knownQrSigsRef = useRef(new Set());
+    const seededQrRef = useRef(false);
 
     // Staff Leaves states
     const [leaves, setLeaves] = useState([]);
@@ -112,6 +117,36 @@ const StaffAttendanceHub = ({ user }) => {
         }
     };
 
+    const pollTodayQrScans = async () => {
+        try {
+            const { data } = await API.get(`/staff-ops/attendance/sheet?date=${todayStr}`);
+            const qrRows = (data?.sheet || []).filter((r) => r.markedVia === 'QR' && r.isMarked);
+
+            let newlyScanned = null;
+            qrRows.forEach((r) => {
+                const sig = `${r.staffId}|${r.status}|${r.checkInTime || ''}|${r.checkOutTime || ''}`;
+                if (seededQrRef.current && !knownQrSigsRef.current.has(sig)) {
+                    newlyScanned = {
+                        name: r.name,
+                        status: r.status,
+                        isOut: Boolean(r.checkOutTime),
+                        role: ROLE_LABELS[r.role] || r.role
+                    };
+                }
+                knownQrSigsRef.current.add(sig);
+            });
+            seededQrRef.current = true;
+            setRecentQrScans(qrRows);
+
+            if (newlyScanned) {
+                setLiveScanAlert(newlyScanned);
+                setTimeout(() => {
+                    setLiveScanAlert((curr) => (curr === newlyScanned ? null : curr));
+                }, 5500);
+            }
+        } catch {}
+    };
+
     useEffect(() => {
         fetchSheet(selectedDate);
     }, [selectedDate]);
@@ -121,10 +156,12 @@ const StaffAttendanceHub = ({ user }) => {
         fetchSettings();
     }, []);
 
-    // Live 45-second auto-rotating QR timer
+    // Live 45-second QR rotation + 3.5s scan detection polling
     useEffect(() => {
-        if (activeTab !== 'qr') return;
+        if (activeTab !== 'qr' && !kioskFullscreen) return;
         fetchQrToken();
+        pollTodayQrScans();
+
         const timer = setInterval(() => {
             setQrCountdown((prev) => {
                 if (prev <= 1) {
@@ -134,8 +171,16 @@ const StaffAttendanceHub = ({ user }) => {
                 return prev - 1;
             });
         }, 1000);
-        return () => clearInterval(timer);
-    }, [activeTab]);
+
+        const poll = setInterval(() => {
+            pollTodayQrScans();
+        }, 3500);
+
+        return () => {
+            clearInterval(timer);
+            clearInterval(poll);
+        };
+    }, [activeTab, kioskFullscreen]);
 
     const setRowStatus = (staffId, nextStatus) => {
         setRows((prev) =>
@@ -168,10 +213,10 @@ const StaffAttendanceHub = ({ user }) => {
                 date: selectedDate,
                 records: recordsToSave
             });
-            showToast(data.message || 'Staff attendance saved! ✅');
+            showToast(data.message || 'Staff attendance saved!');
             fetchSheet(selectedDate);
         } catch (err) {
-            showToast(err.response?.data?.message || 'Save failed ❌', 'error');
+            showToast(err.response?.data?.message || 'Save failed', 'error');
         } finally {
             setSaving(false);
         }
@@ -181,11 +226,11 @@ const StaffAttendanceHub = ({ user }) => {
         try {
             setReviewingId(leaveId);
             const { data } = await API.put(`/staff-ops/leaves/review/${leaveId}`, { status, isPaid });
-            showToast(data.message || `Leave ${status}! ✅`);
+            showToast(data.message || `Leave ${status}!`);
             fetchLeaves();
             fetchSheet(selectedDate);
         } catch (err) {
-            showToast(err.response?.data?.message || 'Action failed ❌', 'error');
+            showToast(err.response?.data?.message || 'Action failed', 'error');
         } finally {
             setReviewingId(null);
         }
@@ -196,7 +241,7 @@ const StaffAttendanceHub = ({ user }) => {
         try {
             setSavingSettings(true);
             const { data } = await API.put('/staff-ops/settings', settings);
-            showToast(data.message || 'Rules updated! ✅');
+            showToast(data.message || 'Rules updated!');
         } catch (err) {
             showToast(err.response?.data?.message || 'Failed to save rules', 'error');
         } finally {
@@ -241,6 +286,79 @@ const StaffAttendanceHub = ({ user }) => {
                     type={toast.type}
                     onClose={() => setToast({ show: false, message: '', type: 'success' })}
                 />
+            )}
+
+            {/* ==================== FULL-SCREEN QR KIOSK OVERLAY ==================== */}
+            {kioskFullscreen && (
+                <div className="fixed inset-0 z-[300] bg-slate-950 text-white flex flex-col items-center justify-between p-6 md:p-10 overflow-y-auto">
+                    <div className="w-full max-w-4xl flex items-center justify-between">
+                        <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-black uppercase tracking-wider">
+                            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                            Live Kiosk • {recentQrScans.length} Scanned Today
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => setKioskFullscreen(false)}
+                            className="px-4 py-2 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-black uppercase flex items-center gap-2"
+                        >
+                            <Minimize2 size={15} /> Exit Full Screen
+                        </button>
+                    </div>
+
+                    <div className="text-center space-y-2 my-4">
+                        <h2 className="text-3xl md:text-4xl font-black italic tracking-tight">
+                            {qrData?.schoolName || 'Campus'} Staff Attendance Kiosk
+                        </h2>
+                        <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                            Scan from EduFlowAI App or Mobile Browser to Mark Check-In / Check-Out
+                        </p>
+                    </div>
+
+                    {liveScanAlert && (
+                        <div className="w-full max-w-xl mb-4 p-4 rounded-3xl bg-emerald-500 text-white shadow-2xl shadow-emerald-500/30 flex items-center gap-4 animate-bounce">
+                            <CheckCircle2 size={34} className="shrink-0" />
+                            <div>
+                                <p className="text-[10px] font-black uppercase tracking-widest text-emerald-100">
+                                    {liveScanAlert.isOut ? 'CHECK-OUT RECORDED ✓' : 'ATTENDANCE MARKED ✓'}
+                                </p>
+                                <p className="text-xl font-black capitalize">
+                                    {liveScanAlert.name} • {liveScanAlert.status}
+                                </p>
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="p-6 md:p-8 rounded-[2.5rem] bg-white shadow-2xl shadow-blue-500/25">
+                        {loadingQr || !qrData?.qrPayload ? (
+                            <div className="w-72 h-72 md:w-80 md:h-80 flex items-center justify-center">
+                                <RefreshCw size={40} className="animate-spin text-[#42A5F5]" />
+                            </div>
+                        ) : (
+                            <img
+                                src={`https://api.qrserver.com/v1/create-qr-code/?size=360x360&margin=12&data=${encodeURIComponent(qrData.qrPayload)}`}
+                                alt="Fullscreen Staff Check-In QR"
+                                className="w-72 h-72 md:w-80 md:h-80 rounded-2xl"
+                            />
+                        )}
+                    </div>
+
+                    <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                        <span className="px-5 py-2.5 rounded-full bg-[#42A5F5] text-white text-sm font-black tracking-wider">
+                            AUTO-ROTATES IN {qrCountdown}s
+                        </span>
+                        <button
+                            type="button"
+                            onClick={fetchQrToken}
+                            className="px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-black uppercase flex items-center gap-1.5"
+                        >
+                            <RefreshCw size={14} /> Rotate Now
+                        </button>
+                    </div>
+
+                    <p className="mt-4 text-xs font-bold text-slate-400">
+                        Late After: {qrData?.checkInCutOff || settings.checkInCutOff} IST • Half-Day After: {qrData?.halfDayCutOff || settings.halfDayCutOff} IST
+                    </p>
+                </div>
             )}
 
             {/* BLUE CURVED HEADER */}
@@ -333,7 +451,6 @@ const StaffAttendanceHub = ({ user }) => {
                 {/* ========================================================== */}
                 {activeTab === 'register' && (
                     <div className="space-y-4">
-                        {/* 5 Live Stat Tiles */}
                         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                             {[
                                 { label: 'Present', val: liveCounts.present, cls: 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/25' },
@@ -359,7 +476,6 @@ const StaffAttendanceHub = ({ user }) => {
                             </div>
                         ) : (
                             <>
-                                {/* Toolbar: Search + Role Filter + Mark All + Save */}
                                 <div className="bg-white dark:bg-[#131C31] p-4 rounded-3xl border border-slate-200/80 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                                     <div className="flex flex-wrap items-center gap-2 flex-1">
                                         <input
@@ -400,7 +516,6 @@ const StaffAttendanceHub = ({ user }) => {
                                     </div>
                                 </div>
 
-                                {/* Staff Rows */}
                                 {loading ? (
                                     <div className="bg-white dark:bg-[#131C31] rounded-3xl p-16 text-center text-xs font-black uppercase text-slate-400">
                                         Loading Staff Register...
@@ -448,7 +563,6 @@ const StaffAttendanceHub = ({ user }) => {
                                                         </div>
                                                     </div>
 
-                                                    {/* Right Controls OR Self-Edit Security Lock */}
                                                     {st.isSelfLocked ? (
                                                         <div className="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs font-black shrink-0">
                                                             <ShieldAlert size={14} />
@@ -496,74 +610,123 @@ const StaffAttendanceHub = ({ user }) => {
                 {/* TAB 2: LIVE DYNAMIC ROTATING QR CHECK-IN DESK              */}
                 {/* ========================================================== */}
                 {activeTab === 'qr' && (
-                    <div className="bg-white dark:bg-[#131C31] rounded-[2.5rem] border border-slate-200/80 dark:border-slate-800 shadow-lg p-6 md:p-10 text-center max-w-2xl mx-auto space-y-6">
-                        <div className="space-y-1.5">
-                            <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[11px] font-black uppercase tracking-wider">
-                                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Anti-Proxy Dynamic QR • Auto-Rotates Every 45s
-                            </span>
-                            <h2 className="text-2xl font-black text-slate-900 dark:text-white italic">
-                                {qrData?.schoolName || 'Campus'} Staff Check-In Kiosk
-                            </h2>
-                            <p className="text-xs font-semibold text-slate-400">
-                                Keep this screen open at the reception / staffroom. Staff scans from their EduFlowAI app on arrival &amp; departure.
-                            </p>
-                        </div>
-
-                        <div className="inline-flex flex-col items-center p-6 rounded-[2rem] bg-slate-50 dark:bg-[#0B1120] border-2 border-blue-200 dark:border-blue-500/30 shadow-inner">
-                            {loadingQr || !qrData?.qrPayload ? (
-                                <div className="w-64 h-64 flex items-center justify-center">
-                                    <RefreshCw size={32} className="animate-spin text-[#42A5F5]" />
+                    <div className="max-w-3xl mx-auto space-y-5">
+                        {liveScanAlert && (
+                            <div className="p-4 rounded-3xl bg-emerald-500 text-white shadow-lg flex items-center gap-3.5">
+                                <CheckCircle2 size={28} className="shrink-0" />
+                                <div>
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-emerald-100">
+                                        {liveScanAlert.isOut ? 'Check-Out Recorded' : 'Attendance Marked'}
+                                    </p>
+                                    <p className="text-base font-black capitalize">
+                                        {liveScanAlert.name} ({liveScanAlert.role}) • {liveScanAlert.status}
+                                    </p>
                                 </div>
-                            ) : (
-                                <img
-                                    src={`https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=10&data=${encodeURIComponent(qrData.qrPayload)}`}
-                                    alt="Staff Check-In QR"
-                                    className="w-64 h-64 rounded-2xl bg-white p-2 shadow-sm"
-                                />
-                            )}
+                            </div>
+                        )}
 
-                            <div className="mt-4 flex items-center gap-3">
-                                <span className="px-4 py-1.5 rounded-full bg-[#42A5F5] text-white text-xs font-black">
-                                    Refreshes in {qrCountdown}s
+                        <div className="bg-white dark:bg-[#131C31] rounded-[2.5rem] border border-slate-200/80 dark:border-slate-800 shadow-lg p-6 md:p-10 text-center space-y-6">
+                            <div className="space-y-1.5">
+                                <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[11px] font-black uppercase tracking-wider">
+                                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Anti-Proxy Dynamic QR • Auto-Rotates Every 45s
                                 </span>
-                                <button
-                                    type="button"
-                                    onClick={fetchQrToken}
-                                    className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-[#42A5F5]"
-                                    title="Rotate Now"
-                                >
-                                    <RefreshCw size={15} />
-                                </button>
-                                {qrData?.qrPayload && (
+                                <h2 className="text-2xl font-black text-slate-900 dark:text-white italic">
+                                    {qrData?.schoolName || 'Campus'} Staff Check-In Kiosk
+                                </h2>
+                                <p className="text-xs font-semibold text-slate-400">
+                                    Open Full-Screen Kiosk at reception / staffroom. Scans appear live with teacher name confirmation.
+                                </p>
+                            </div>
+
+                            <div className="inline-flex flex-col items-center p-6 rounded-[2rem] bg-slate-50 dark:bg-[#0B1120] border-2 border-blue-200 dark:border-blue-500/30 shadow-inner">
+                                {loadingQr || !qrData?.qrPayload ? (
+                                    <div className="w-64 h-64 flex items-center justify-center">
+                                        <RefreshCw size={32} className="animate-spin text-[#42A5F5]" />
+                                    </div>
+                                ) : (
+                                    <img
+                                        onClick={() => setKioskFullscreen(true)}
+                                        src={`https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=10&data=${encodeURIComponent(qrData.qrPayload)}`}
+                                        alt="Staff Check-In QR"
+                                        className="w-64 h-64 rounded-2xl bg-white p-2 shadow-sm cursor-pointer hover:scale-[1.02] transition-transform"
+                                        title="Click for Full-Screen Kiosk"
+                                    />
+                                )}
+
+                                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
                                     <button
                                         type="button"
-                                        onClick={() => {
-                                            navigator.clipboard.writeText(qrData.qrPayload);
-                                            showToast('QR Token copied for manual check-in! ✅');
-                                        }}
-                                        className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-black text-slate-600 dark:text-slate-300 flex items-center gap-1"
+                                        onClick={() => setKioskFullscreen(true)}
+                                        className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-black uppercase flex items-center gap-1.5 shadow-md"
                                     >
-                                        <Copy size={13} /> Copy Token
+                                        <Maximize2 size={14} /> Full-Screen Kiosk
                                     </button>
-                                )}
+                                    <span className="px-4 py-2 rounded-full bg-[#42A5F5] text-white text-xs font-black">
+                                        Refreshes in {qrCountdown}s
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={fetchQrToken}
+                                        className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-[#42A5F5]"
+                                        title="Rotate Now"
+                                    >
+                                        <RefreshCw size={15} />
+                                    </button>
+                                    {qrData?.qrPayload && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                navigator.clipboard.writeText(qrData.qrPayload);
+                                                showToast('QR Token copied for manual check-in!');
+                                            }}
+                                            className="px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-black text-slate-600 dark:text-slate-300 flex items-center gap-1"
+                                        >
+                                            <Copy size={13} /> Copy Token
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3 text-left max-w-md mx-auto">
+                                <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25">
+                                    <p className="text-[10px] font-black uppercase text-amber-700 dark:text-amber-400">Late After (IST)</p>
+                                    <p className="text-lg font-black text-amber-800 dark:text-amber-300">{qrData?.checkInCutOff || settings.checkInCutOff}</p>
+                                </div>
+                                <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25">
+                                    <p className="text-[10px] font-black uppercase text-rose-700 dark:text-rose-400">Half-Day After (IST)</p>
+                                    <p className="text-lg font-black text-rose-800 dark:text-rose-300">{qrData?.halfDayCutOff || settings.halfDayCutOff}</p>
+                                </div>
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-3 text-left max-w-md mx-auto">
-                            <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25">
-                                <p className="text-[10px] font-black uppercase text-amber-700 dark:text-amber-400">Late After (IST)</p>
-                                <p className="text-lg font-black text-amber-800 dark:text-amber-300">{qrData?.checkInCutOff || settings.checkInCutOff}</p>
+                        {/* TODAY'S LIVE QR SCANS LIST */}
+                        {recentQrScans.length > 0 && (
+                            <div className="bg-white dark:bg-[#131C31] rounded-[2rem] border border-slate-200/80 dark:border-slate-800 p-5 space-y-3">
+                                <h3 className="text-xs font-black uppercase tracking-widest text-slate-400">
+                                    Today&apos;s Live QR Check-Ins ({recentQrScans.length})
+                                </h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    {recentQrScans.map((r) => (
+                                        <div key={r.staffId} className="p-3 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <p className="text-sm font-black text-slate-800 dark:text-white capitalize truncate">{r.name}</p>
+                                                <p className="text-[10px] font-bold text-slate-400 uppercase">{ROLE_LABELS[r.role] || r.role} • {r.employeeId}</p>
+                                            </div>
+                                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                                                r.status === 'Present' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                                            }`}>
+                                                {r.status}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
                             </div>
-                            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25">
-                                <p className="text-[10px] font-black uppercase text-rose-700 dark:text-rose-400">Half-Day After (IST)</p>
-                                <p className="text-lg font-black text-rose-800 dark:text-rose-300">{qrData?.halfDayCutOff || settings.halfDayCutOff}</p>
-                            </div>
-                        </div>
+                        )}
                     </div>
                 )}
 
                 {/* ========================================================== */}
-                {/* TAB 3: STAFF LEAVE APPLICATIONS (SELF-APPROVAL LOCKED)     */}
+                {/* TAB 3: STAFF LEAVE APPLICATIONS                            */}
                 {/* ========================================================== */}
                 {activeTab === 'leaves' && (
                     <div className="space-y-4">

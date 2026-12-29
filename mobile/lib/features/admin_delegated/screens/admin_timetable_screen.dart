@@ -230,7 +230,8 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                 'startTime': nextStart,
                 'endTime': nextEnd,
                 'subject': '',
-                'room': lastRoom == 'N/A' || lastRoom.isEmpty ? 'R-101' : lastRoom,
+                'room':
+                    lastRoom == 'N/A' || lastRoom.isEmpty ? 'R-101' : lastRoom,
                 'teacherEmpId': '',
               },
       );
@@ -242,7 +243,10 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
     String endTime,
   ) async {
     if (_selectedGrade.isEmpty) {
-      return {'teacherStatuses': <String, dynamic>{}, 'occupiedRooms': <String>[]};
+      return {
+        'teacherStatuses': <String, dynamic>{},
+        'occupiedRooms': <String>[]
+      };
     }
     try {
       final res = await ApiClient.dio.post(
@@ -268,7 +272,10 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
         };
       }
     } catch (_) {}
-    return {'teacherStatuses': <String, dynamic>{}, 'occupiedRooms': <String>[]};
+    return {
+      'teacherStatuses': <String, dynamic>{},
+      'occupiedRooms': <String>[]
+    };
   }
 
   Future<void> _openSlotEditor(int index) async {
@@ -298,13 +305,18 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: StaffOpsColors.cardOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
+            final cardBg = StaffOpsColors.cardOf(ctx);
+            final inputBg = StaffOpsColors.inputBgOf(ctx);
+            final borderCol = StaffOpsColors.borderOf(ctx);
+            final textPrimary = StaffOpsColors.textDarkOf(ctx);
+
             final validEmpIds = _teachers
                 .map((t) => (t['employeeId'] ?? '').toString().trim())
                 .where((id) => id.isNotEmpty)
@@ -324,6 +336,29 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
             final isRoomBusy = currentRoom.isNotEmpty &&
                 currentRoom != 'N/A' &&
                 occupiedRooms.contains(currentRoom);
+
+            InputDecoration dec(String lbl, {Widget? suffix, bool errorBorder = false}) =>
+                InputDecoration(
+                  labelText: lbl,
+                  suffixIcon: suffix,
+                  filled: true,
+                  fillColor: inputBg,
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(
+                      color: errorBorder ? StaffOpsColors.rose : borderCol,
+                      width: errorBorder ? 1.6 : 1,
+                    ),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(
+                      color: errorBorder ? StaffOpsColors.rose : borderCol,
+                      width: errorBorder ? 1.6 : 1,
+                    ),
+                  ),
+                );
 
             Future<void> pickSlotTime(bool isStart) async {
               final ctrl = isStart ? startCtrl : endCtrl;
@@ -370,10 +405,13 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isBreak ? 'Edit Recess / Break' : 'Edit Period P${index + 1}',
-                      style: const TextStyle(
+                      isBreak
+                          ? 'Edit Recess / Break'
+                          : 'Edit Period P${index + 1}',
+                      style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w900,
+                        color: textPrimary,
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -383,12 +421,12 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                           child: TextField(
                             controller: startCtrl,
                             readOnly: true,
+                            style: TextStyle(color: textPrimary),
                             onTap: () => pickSlotTime(true),
-                            decoration: const InputDecoration(
-                              labelText: 'Start Time',
-                              suffixIcon: Icon(Icons.access_time_rounded, size: 18),
-                              border: OutlineInputBorder(),
-                              isDense: true,
+                            decoration: dec(
+                              'Start Time',
+                              suffix: const Icon(Icons.access_time_rounded,
+                                  size: 18),
                             ),
                           ),
                         ),
@@ -397,12 +435,12 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                           child: TextField(
                             controller: endCtrl,
                             readOnly: true,
+                            style: TextStyle(color: textPrimary),
                             onTap: () => pickSlotTime(false),
-                            decoration: const InputDecoration(
-                              labelText: 'End Time',
-                              suffixIcon: Icon(Icons.access_time_rounded, size: 18),
-                              border: OutlineInputBorder(),
-                              isDense: true,
+                            decoration: dec(
+                              'End Time',
+                              suffix: const Icon(Icons.access_time_rounded,
+                                  size: 18),
                             ),
                           ),
                         ),
@@ -412,14 +450,12 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                         value: safeSelectedEmp,
+                        dropdownColor: cardBg,
                         isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Faculty (Live Free/Busy)',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
+                        decoration: dec('Faculty (Live Free/Busy)'),
                         items: _teachers.map((t) {
-                          final empId = (t['employeeId'] ?? '').toString().trim();
+                          final empId =
+                              (t['employeeId'] ?? '').toString().trim();
                           final status =
                               (teacherStatuses[empId] ?? 'Free').toString();
                           return DropdownMenuItem(
@@ -429,7 +465,7 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: status == 'Free'
-                                    ? StaffOpsColors.textDark
+                                    ? textPrimary
                                     : StaffOpsColors.rose,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 12.5,
@@ -472,33 +508,19 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                             flex: 2,
                             child: TextField(
                               controller: subjectCtrl,
+                              style: TextStyle(color: textPrimary),
                               textCapitalization: TextCapitalization.characters,
-                              decoration: const InputDecoration(
-                                labelText: 'Subject *',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
+                              decoration: dec('Subject *'),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: TextField(
                               controller: roomCtrl,
+                              style: TextStyle(color: textPrimary),
                               textCapitalization: TextCapitalization.characters,
                               onChanged: (_) => setSheetState(() {}),
-                              decoration: InputDecoration(
-                                labelText: 'Room',
-                                border: const OutlineInputBorder(),
-                                enabledBorder: isRoomBusy
-                                    ? const OutlineInputBorder(
-                                        borderSide: BorderSide(
-                                          color: StaffOpsColors.rose,
-                                          width: 1.6,
-                                        ),
-                                      )
-                                    : null,
-                                isDense: true,
-                              ),
+                              decoration: dec('Room', errorBorder: isRoomBusy),
                             ),
                           ),
                         ],
@@ -542,6 +564,9 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                           backgroundColor: StaffOpsColors.primaryDark,
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                         ),
                         child: const Text('Apply Slot'),
                       ),
@@ -610,8 +635,14 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final bool isDark = StaffOpsColors.isDark(context);
+    final cardBg = StaffOpsColors.cardOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     return Scaffold(
-      backgroundColor: StaffOpsColors.bg,
+      backgroundColor: StaffOpsColors.bgOf(context),
       body: Column(
         children: [
           StaffOpsHeader(
@@ -650,19 +681,19 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                       Container(
                         padding: const EdgeInsets.all(15),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: cardBg,
                           borderRadius: BorderRadius.circular(22),
-                          border: Border.all(color: StaffOpsColors.border),
+                          border: Border.all(color: borderCol),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               '1. SELECT TARGET CLASS',
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w900,
-                                color: StaffOpsColors.textMuted,
+                                color: textMuted,
                               ),
                             ),
                             const SizedBox(height: 8),
@@ -681,16 +712,16 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                                 );
                               }).toList(),
                             ),
-                            const Divider(height: 22),
+                            Divider(height: 22, color: borderCol),
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text(
+                                Text(
                                   '2. APPLY TO DAYS',
                                   style: TextStyle(
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w900,
-                                    color: StaffOpsColors.textMuted,
+                                    color: textMuted,
                                   ),
                                 ),
                                 Row(
@@ -759,12 +790,12 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                             const SizedBox(height: 6),
                             Row(
                               children: [
-                                const Text(
+                                Text(
                                   'Slot Length:',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
-                                    color: StaffOpsColors.textMuted,
+                                    color: textMuted,
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -818,7 +849,8 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                             Expanded(
                               child: OutlinedButton.icon(
                                 onPressed: () => _addSlot(isBreak: true),
-                                icon: const Icon(Icons.coffee_rounded, size: 17),
+                                icon:
+                                    const Icon(Icons.coffee_rounded, size: 17),
                                 label: const Text('Add Break'),
                               ),
                             ),
@@ -840,13 +872,15 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                               padding: const EdgeInsets.all(14),
                               decoration: BoxDecoration(
                                 color: isBreak
-                                    ? StaffOpsColors.amber.withAlpha(22)
-                                    : Colors.white,
+                                    ? StaffOpsColors.amber
+                                        .withValues(alpha: isDark ? 0.18 : 0.1)
+                                    : cardBg,
                                 borderRadius: BorderRadius.circular(18),
                                 border: Border.all(
                                   color: isBreak
-                                      ? StaffOpsColors.amber.withAlpha(90)
-                                      : StaffOpsColors.border,
+                                      ? StaffOpsColors.amber
+                                          .withValues(alpha: 0.45)
+                                      : borderCol,
                                 ),
                               ),
                               child: Row(
@@ -855,7 +889,7 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                                     text: isBreak ? 'BRK' : 'P${idx + 1}',
                                     color: isBreak
                                         ? StaffOpsColors.amber
-                                        : StaffOpsColors.primaryDark,
+                                        : StaffOpsColors.primary,
                                   ),
                                   const SizedBox(width: 10),
                                   Expanded(
@@ -868,25 +902,25 @@ class _AdminTimetableScreenState extends State<AdminTimetableScreen> {
                                           style: const TextStyle(
                                             fontSize: 11.5,
                                             fontWeight: FontWeight.w900,
-                                            color: StaffOpsColors.primaryDark,
+                                            color: StaffOpsColors.primary,
                                           ),
                                         ),
                                         Text(
                                           isBreak
                                               ? 'Scheduled Recess / Break'
                                               : '${sub.isEmpty ? 'Tap to assign subject' : sub} • ${emp.isEmpty ? 'Select Teacher' : _teacherName(emp)}',
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 12.5,
                                             fontWeight: FontWeight.w800,
-                                            color: StaffOpsColors.textDark,
+                                            color: textPrimary,
                                           ),
                                         ),
                                         if (!isBreak)
                                           Text(
                                             'Room: ${p['room'] ?? 'N/A'} • Tap to edit',
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 11,
-                                              color: StaffOpsColors.textMuted,
+                                              color: textMuted,
                                             ),
                                           ),
                                       ],

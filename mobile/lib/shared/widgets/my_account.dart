@@ -73,7 +73,8 @@ class _NavbarHeader extends StatelessWidget {
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
               ),
-              child: const Icon(Icons.arrow_back, color: Colors.white, size: 22),
+              child:
+                  const Icon(Icons.arrow_back, color: Colors.white, size: 22),
             ),
           ),
           const SizedBox(width: 14),
@@ -130,7 +131,8 @@ class _NavbarHeader extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
+                  border:
+                      Border.all(color: Colors.white.withValues(alpha: 0.3)),
                 ),
                 child: const Icon(
                   Icons.camera_alt_rounded,
@@ -734,7 +736,8 @@ class _MyAccountState extends ConsumerState<MyAccount> {
                         borderRadius: BorderRadius.circular(28),
                         child: ConstrainedBox(
                           constraints: BoxConstraints(
-                            maxHeight: MediaQuery.of(context).size.height * 0.65,
+                            maxHeight:
+                                MediaQuery.of(context).size.height * 0.65,
                           ),
                           child: InteractiveViewer(
                             child: Image.network(
@@ -843,8 +846,7 @@ class _MyAccountState extends ConsumerState<MyAccount> {
                           margin: const EdgeInsets.only(bottom: 12),
                           decoration: BoxDecoration(
                             color: isCurrent
-                                ? const Color(0xFF42A5F5)
-                                    .withValues(alpha: 0.1)
+                                ? const Color(0xFF42A5F5).withValues(alpha: 0.1)
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(20),
                             border: Border.all(
@@ -1012,15 +1014,23 @@ class _MyAccountState extends ConsumerState<MyAccount> {
 
                                     if (context.mounted) {
                                       final role = acc['role'];
-                                      if (role == 'superadmin') {
-                                        context.go('/superadmin/dashboard');
-                                      } else if (role == 'finance') {
-                                        context.go('/finance/dashboard');
-                                      } else if (role == 'librarian') {
-                                        context.go('/librarian/dashboard');
-                                      } else {
-                                        context.go('/');
-                                      }
+                                   if (role == 'superadmin') {
+                                     context.go('/superadmin/dashboard');
+                                   } else if (role == 'finance') {
+                                     context.go('/finance/dashboard');
+                                   } else if (role == 'teacher') {
+                                     context.go('/teacher/home');
+                                   } else if (role == 'coordinator') {
+                                     context.go('/coordinator/dashboard');
+                                   } else if (role == 'transport_incharge') {
+                                     context.go('/transporter/dashboard');
+                                   } else if (role == 'driver') {
+                                     context.go('/driver/home');
+                                   } else if (role == 'librarian') {
+                                     context.go('/librarian/dashboard');
+                                   } else {
+                                     context.go('/');
+                                   }
                                     }
                                   },
                           ),
@@ -1100,6 +1110,8 @@ class _MyAccountState extends ConsumerState<MyAccount> {
         return 'Super Admin';
       case 'student':
         return 'Class ${grade ?? 'N/A'}';
+      case 'coordinator':
+        return 'Academic Coordinator';
       case 'transport_incharge':
         return 'Head of Transport';
       case 'librarian':
@@ -1209,17 +1221,19 @@ class _MyAccountState extends ConsumerState<MyAccount> {
                 user?['schoolId']?['affiliationNo'])
             ?.toString()
         : role == 'student'
-            ? user != null ? user!['enrollmentNo']?.toString() : null
+            ? user != null
+                ? user!['enrollmentNo']?.toString()
+                : null
             : (user?['employeeId'] ?? user?['customId'])?.toString();
 
-    final String primaryIdBadgeText = primaryIdCode != null &&
-            primaryIdCode.trim().isNotEmpty
-        ? (isAdmin
-            ? "AFF: $primaryIdCode"
-            : role == 'student'
-                ? "ROLL NO: $primaryIdCode"
-                : "EMP ID: $primaryIdCode")
-        : "";
+    final String primaryIdBadgeText =
+        primaryIdCode != null && primaryIdCode.trim().isNotEmpty
+            ? (isAdmin
+                ? "AFF: $primaryIdCode"
+                : role == 'student'
+                    ? "ROLL NO: $primaryIdCode"
+                    : "EMP ID: $primaryIdCode")
+            : "";
 
     return PopScope(
       canPop: false,
@@ -1333,22 +1347,25 @@ class _MyAccountState extends ConsumerState<MyAccount> {
                                                     ? Image.network(
                                                         avatarPreview!,
                                                         fit: BoxFit.cover,
-                                                        errorBuilder: (_, __,
-                                                                ___) =>
-                                                            Icon(
+                                                        errorBuilder:
+                                                            (_, __, ___) =>
+                                                                Icon(
                                                           Icons.account_circle,
                                                           size: 100,
-                                                          color: textColorSecondary
-                                                              .withValues(
-                                                                  alpha: 0.4),
+                                                          color:
+                                                              textColorSecondary
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.4),
                                                         ),
                                                       )
                                                     : Icon(
                                                         Icons.account_circle,
                                                         size: 100,
-                                                        color: textColorSecondary
-                                                            .withValues(
-                                                                alpha: 0.4),
+                                                        color:
+                                                            textColorSecondary
+                                                                .withValues(
+                                                                    alpha: 0.4),
                                                       ),
                                               ),
                                       ),
@@ -1499,7 +1516,7 @@ class _MyAccountState extends ConsumerState<MyAccount> {
                                         ),
                                       ),
 
-                                    if (role == 'teacher')
+                                   if (role == 'teacher' || role == 'coordinator')
                                       Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 14,
@@ -1528,10 +1545,10 @@ class _MyAccountState extends ConsumerState<MyAccount> {
                                           style: TextStyle(
                                             fontSize: 10,
                                             fontWeight: FontWeight.w900,
-                                            color: user?['assignedClass'] !=
-                                                    null
-                                                ? const Color(0xFF10B981)
-                                                : const Color(0xFFF43F5E),
+                                            color:
+                                                user?['assignedClass'] != null
+                                                    ? const Color(0xFF10B981)
+                                                    : const Color(0xFFF43F5E),
                                             letterSpacing: 0.5,
                                           ),
                                         ),
@@ -1688,10 +1705,9 @@ class _MyAccountState extends ConsumerState<MyAccount> {
       _buildInfoTile(
         icon: Icons.verified_user_rounded,
         label: "PRIMARY OPERATOR",
-        value: (schoolData?['adminDetails']?['fullName'] ??
-                user?['name'] ??
-                "N/A")
-            .toString(),
+        value:
+            (schoolData?['adminDetails']?['fullName'] ?? user?['name'] ?? "N/A")
+                .toString(),
         accent: const Color(0xFF10B981),
         boxBg: boxBg,
         cardBorder: cardBorder,
@@ -1702,10 +1718,9 @@ class _MyAccountState extends ConsumerState<MyAccount> {
       _buildInfoTile(
         icon: Icons.phone_android_rounded,
         label: "CONTACT NUMBER",
-        value: (schoolData?['adminDetails']?['mobile'] ??
-                user?['phone'] ??
-                "N/A")
-            .toString(),
+        value:
+            (schoolData?['adminDetails']?['mobile'] ?? user?['phone'] ?? "N/A")
+                .toString(),
         accent: const Color(0xFFF59E0B),
         boxBg: boxBg,
         cardBorder: cardBorder,
@@ -1716,11 +1731,10 @@ class _MyAccountState extends ConsumerState<MyAccount> {
       _buildInfoTile(
         icon: Icons.alternate_email_rounded,
         label: "REGISTERED EMAIL",
-        value: (schoolData?['adminDetails']?['email'] ??
-                user?['email'] ??
-                "N/A")
-            .toString()
-            .toLowerCase(),
+        value:
+            (schoolData?['adminDetails']?['email'] ?? user?['email'] ?? "N/A")
+                .toString()
+                .toLowerCase(),
         accent: const Color(0xFF42A5F5),
         boxBg: boxBg,
         cardBorder: cardBorder,
@@ -1756,9 +1770,8 @@ class _MyAccountState extends ConsumerState<MyAccount> {
         _buildInfoTile(
           icon: Icons.tag_rounded,
           label: "ADMISSION NUMBER",
-          value: (user?['admissionNo'] ?? "NOT LOGGED")
-              .toString()
-              .toUpperCase(),
+          value:
+              (user?['admissionNo'] ?? "NOT LOGGED").toString().toUpperCase(),
           accent: const Color(0xFF42A5F5),
           boxBg: boxBg,
           cardBorder: cardBorder,
@@ -1862,7 +1875,10 @@ class _MyAccountState extends ConsumerState<MyAccount> {
           isDarkMode: isDarkMode,
         ),
 
-      if (role == 'student' || role == 'teacher' || role == 'finance') ...[
+      if (role == 'student' ||
+       role == 'teacher' ||
+       role == 'coordinator' ||
+       role == 'finance') ...[
         _buildInfoTile(
           icon: Icons.fingerprint_rounded,
           label: "LOGIN ID",
@@ -1901,7 +1917,7 @@ class _MyAccountState extends ConsumerState<MyAccount> {
           isDarkMode: isDarkMode,
         ),
 
-      if (role == 'teacher')
+      if (role == 'teacher' || role == 'coordinator')
         _buildInfoTile(
           icon: Icons.menu_book_rounded,
           label: "ASSIGNED SUBJECTS",

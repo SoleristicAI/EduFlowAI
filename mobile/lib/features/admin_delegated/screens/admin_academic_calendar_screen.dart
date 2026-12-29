@@ -72,7 +72,7 @@ class _AdminAcademicCalendarScreenState
       setState(() {
         _events = res.data is List
             ? (res.data as List)
-                .whereType<Map<String, dynamic>>()
+                .whereType()
                 .map((e) => Map<String, dynamic>.from(e))
                 .toList()
             : [];
@@ -112,13 +112,16 @@ class _AdminAcademicCalendarScreenState
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: StaffOpsColors.cardOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
+            final inputBg = StaffOpsColors.inputBgOf(ctx);
+            final borderCol = StaffOpsColors.borderOf(ctx);
+            final textPrimary = StaffOpsColors.textDarkOf(ctx);
             return Padding(
               padding: EdgeInsets.fromLTRB(
                 18,
@@ -133,21 +136,28 @@ class _AdminAcademicCalendarScreenState
                   children: [
                     Text(
                       isEdit ? 'Edit Academic Event' : 'Declare Academic Event',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w900,
+                        color: textPrimary,
                       ),
                     ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: titleCtrl,
+                      style: TextStyle(color: textPrimary),
                       decoration: InputDecoration(
                         labelText: 'Event Title *',
                         hintText: 'e.g. Diwali Break / Term-1 PTM',
                         filled: true,
-                        fillColor: StaffOpsColors.bg,
+                        fillColor: inputBg,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: borderCol),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: borderCol),
                         ),
                       ),
                     ),
@@ -158,8 +168,7 @@ class _AdminAcademicCalendarScreenState
                         return ChoiceChip(
                           label: Text(t),
                           selected: eventType == t,
-                          onSelected: (_) =>
-                              setSheetState(() => eventType = t),
+                          onSelected: (_) => setSheetState(() => eventType = t),
                         );
                       }).toList(),
                     ),
@@ -171,8 +180,7 @@ class _AdminAcademicCalendarScreenState
                           final p = await showDatePicker(
                             context: ctx,
                             initialDate: pickedDate,
-                            firstDate:
-                                isEdit ? DateTime(2023) : DateTime.now(),
+                            firstDate: isEdit ? DateTime(2023) : DateTime.now(),
                             lastDate: DateTime(2032),
                           );
                           if (p != null) {
@@ -190,12 +198,18 @@ class _AdminAcademicCalendarScreenState
                     TextField(
                       controller: descCtrl,
                       maxLines: 3,
+                      style: TextStyle(color: textPrimary),
                       decoration: InputDecoration(
                         labelText: 'Description / Notes (Optional)',
                         filled: true,
-                        fillColor: StaffOpsColors.bg,
+                        fillColor: inputBg,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: borderCol),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: borderCol),
                         ),
                       ),
                     ),
@@ -290,10 +304,18 @@ class _AdminAcademicCalendarScreenState
     final ok = await showDialog<bool>(
       context: context,
       builder: (dlgCtx) => AlertDialog(
+        backgroundColor: StaffOpsColors.cardOf(dlgCtx),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: const Text('Reset Academic Year?'),
+        title: Text(
+          'Reset Academic Year?',
+          style: TextStyle(
+            fontWeight: FontWeight.w900,
+            color: StaffOpsColors.textDarkOf(dlgCtx),
+          ),
+        ),
         content: Text(
           'This will permanently wipe all calendar events for session $_selectedSession.',
+          style: TextStyle(color: StaffOpsColors.textMutedOf(dlgCtx)),
         ),
         actions: [
           TextButton(
@@ -332,18 +354,23 @@ class _AdminAcademicCalendarScreenState
       case 'PTM':
         return const Color(0xFF7C3AED);
       default:
-        return StaffOpsColors.primaryDark;
+        return StaffOpsColors.primary;
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     final filtered = _categoryFilter == 'ALL'
         ? _events
         : _events.where((e) => e['eventType'] == _categoryFilter).toList();
 
     return Scaffold(
-      backgroundColor: StaffOpsColors.bg,
+      backgroundColor: StaffOpsColors.bgOf(context),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openEventSheet(),
         backgroundColor: StaffOpsColors.primaryDark,
@@ -398,7 +425,7 @@ class _AdminAcademicCalendarScreenState
                               decoration: BoxDecoration(
                                 color: active
                                     ? Colors.white
-                                    : Colors.white.withAlpha(38),
+                                    : Colors.white.withValues(alpha: 0.16),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Text(
@@ -466,9 +493,9 @@ class _AdminAcademicCalendarScreenState
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: cardBg,
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: StaffOpsColors.border),
+                          border: Border.all(color: borderCol),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -482,7 +509,7 @@ class _AdminAcademicCalendarScreenState
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w900,
-                                    color: StaffOpsColors.primaryDark,
+                                    color: StaffOpsColors.primary,
                                   ),
                                 ),
                               ],
@@ -490,10 +517,10 @@ class _AdminAcademicCalendarScreenState
                             const SizedBox(height: 8),
                             Text(
                               (ev['title'] ?? '').toString(),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.w800,
-                                color: StaffOpsColors.textDark,
+                                color: textPrimary,
                               ),
                             ),
                             if ((ev['description'] ?? '')
@@ -503,9 +530,9 @@ class _AdminAcademicCalendarScreenState
                               const SizedBox(height: 4),
                               Text(
                                 ev['description'].toString(),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
-                                  color: StaffOpsColors.textMuted,
+                                  color: textMuted,
                                 ),
                               ),
                             ],
@@ -516,7 +543,8 @@ class _AdminAcademicCalendarScreenState
                                 TextButton.icon(
                                   onPressed: () =>
                                       _openEventSheet(existing: ev),
-                                  icon: const Icon(Icons.edit_rounded, size: 15),
+                                  icon:
+                                      const Icon(Icons.edit_rounded, size: 15),
                                   label: const Text('Edit'),
                                 ),
                                 TextButton.icon(

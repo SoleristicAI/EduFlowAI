@@ -106,11 +106,16 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: StaffOpsColors.cardOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (sheetCtx) {
+        final inputBg = StaffOpsColors.inputBgOf(sheetCtx);
+        final borderCol = StaffOpsColors.borderOf(sheetCtx);
+        final textPrimary = StaffOpsColors.textDarkOf(sheetCtx);
+        final textMuted = StaffOpsColors.textMutedOf(sheetCtx);
+
         return DraggableScrollableSheet(
           initialChildSize: 0.78,
           maxChildSize: 0.94,
@@ -136,9 +141,10 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                   children: [
                     Text(
                       (session['title'] ?? 'Feedback Results').toString(),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w900,
+                        color: textPrimary,
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -158,9 +164,9 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                           margin: const EdgeInsets.only(bottom: 12),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: StaffOpsColors.bg,
+                            color: inputBg,
                             borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: StaffOpsColors.border),
+                            border: Border.all(color: borderCol),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -172,14 +178,16 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                                   Expanded(
                                     child: Text(
                                       '${t['teacherName']} (${t['teacherEmpId']})',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontWeight: FontWeight.w900,
                                         fontSize: 14,
+                                        color: textPrimary,
                                       ),
                                     ),
                                   ),
                                   OpsStatusPill(
-                                    text: '★ ${t['averageRating']} (${t['totalReviews']})',
+                                    text:
+                                        '★ ${t['averageRating']} (${t['totalReviews']})',
                                     color: StaffOpsColors.amber,
                                   ),
                                 ],
@@ -194,12 +202,15 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                                 ),
                               ),
                               if (comments.isNotEmpty) ...[
-                                const Divider(height: 14),
+                                Divider(height: 14, color: borderCol),
                                 ...comments.take(5).map((c) => Padding(
                                       padding: const EdgeInsets.only(bottom: 4),
                                       child: Text(
                                         '• [${c['grade'] ?? ''} • ★${c['rating']}] ${c['text']}',
-                                        style: const TextStyle(fontSize: 12),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: textMuted,
+                                        ),
                                       ),
                                     )),
                               ],
@@ -219,8 +230,14 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final inputBg = StaffOpsColors.inputBgOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     return Scaffold(
-      backgroundColor: StaffOpsColors.bg,
+      backgroundColor: StaffOpsColors.bgOf(context),
       body: Column(
         children: [
           StaffOpsHeader(
@@ -237,19 +254,19 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                   Container(
                     padding: const EdgeInsets.all(15),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: cardBg,
                       borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: StaffOpsColors.border),
+                      border: Border.all(color: borderCol),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'LAUNCH NEW FEEDBACK POLL',
                           style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w900,
-                            color: StaffOpsColors.textMuted,
+                            color: textMuted,
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -258,13 +275,19 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                             Expanded(
                               child: TextField(
                                 controller: _titleCtrl,
+                                style: TextStyle(color: textPrimary),
                                 decoration: InputDecoration(
                                   hintText: 'e.g. Term-1 Faculty Feedback',
                                   filled: true,
-                                  fillColor: StaffOpsColors.bg,
+                                  fillColor: inputBg,
                                   isDense: true,
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide(color: borderCol),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide(color: borderCol),
                                   ),
                                 ),
                               ),
@@ -307,9 +330,9 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: cardBg,
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: StaffOpsColors.border),
+                          border: Border.all(color: borderCol),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -320,9 +343,10 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                                 Expanded(
                                   child: Text(
                                     (s['title'] ?? 'Session').toString(),
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 14.5,
                                       fontWeight: FontWeight.w800,
+                                      color: textPrimary,
                                     ),
                                   ),
                                 ),
@@ -330,7 +354,7 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                                   text: active ? 'Active' : 'Closed',
                                   color: active
                                       ? StaffOpsColors.emerald
-                                      : StaffOpsColors.textMuted,
+                                      : textMuted,
                                 ),
                               ],
                             ),
@@ -340,7 +364,7 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                               style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                color: StaffOpsColors.primaryDark,
+                                color: StaffOpsColors.primary,
                               ),
                             ),
                             const SizedBox(height: 10),
@@ -353,7 +377,8 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                                         size: 16),
                                     label: const Text('View Ratings'),
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: StaffOpsColors.primaryDark,
+                                      backgroundColor:
+                                          StaffOpsColors.primaryDark,
                                       foregroundColor: Colors.white,
                                     ),
                                   ),

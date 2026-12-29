@@ -81,57 +81,98 @@ router.get('/staff-salaries', protect, financeOnly, async (req, res) => {
     }
 });
 
-// Admin can directly set/change baseSalary anytime.
-// Finance can update bankDetails, or set initial salary ONLY when baseSalary === 0 AND not self.
-// Any increment/reduction on existing salary by Finance MUST go through Proposal -> Admin Approval.
+// Admin: Directly updates baseSalary, paidLeaveAllowance & bankDetails.
+// Finance: Directly updates bankDetails (UPI/Bank) for ANY staff (including self).
+// Any baseSalary entry/change by Finance (including initial setup & self-salary) automatically
+// creates/updates a Pending SalaryProposal for Admin Approval (no 403 block!).
 router.put('/staff-salary/:staffId', protect, financeOnly, async (req, res) => {
     try {
-        const { baseSalary, paidLeaveAllowance, bankDetails } = req.body;
+        const { baseSalary, paidLeaveAllowance, bankDetails, reason } = req.body;
         const target = await User.findOne({ _id: req.params.staffId, schoolId: req.user.schoolId });
         if (!target) return res.status(404).json({ message: 'Staff member not found' });
 
         const isAdmin = req.user.role === 'admin';
         const isSelf = String(target._id) === String(req.user._id);
 
-        if (baseSalary !== undefined) {
-            const numericSalary = Math.max(0, Number(baseSalary));
-            if (!isAdmin) {
-                if (isSelf) {
-                    return res.status(403).json({
-                        message: 'Security Lock: You cannot modify your own salary. Submit a proposal for Admin approval.'
-                    });
-                }
-                if ((target.baseSalary || 0) > 0 && numericSalary !== target.baseSalary) {
-                    return res.status(403).json({
-                        message: 'Existing salary changes require Admin approval. Please submit an Increment/Revision Proposal.'
-                    });
-                }
-            }
-            target.baseSalary = numericSalary;
+        // 1. Always save Bank & UPI details directly (including Finance's own payout details)
+        if (bankDetails && typeof bankDetails === 'object') {
+            const incomingHolder = bankDetails.accountHolder ?? bankDetails.accountHolderName;
+            target.bankDetails = {
+                accountHolder: String(incomingHolder ?? target.bankDetails?.accountHolder ?? '').trim(),
+                bankName: String(bankDetails.bankName ?? target.bankDetails?.bankName ?? '').trim(),
+                accountNumber: String(bankDetails.accountNumber ?? target.bankDetails?.accountNumber ?? '').trim(),
+                ifscCode: String(bankDetails.ifscCode ?? target.bankDetails?.ifscCode ?? '').trim().toUpperCase(),
+                upiId: String(bankDetails.upiId ?? target.bankDetails?.upiId ?? '').trim()
+            };
         }
 
-        if (paidLeaveAllowance !== undefined) {
-            if (!isAdmin && isSelf) {
-                return res.status(403).json({ message: 'Security Lock: Cannot modify your own leave allowance.' });
-            }
+        // 2. Paid Leave Allowance
+        if (paidLeaveAllowance !== undefined && (isAdmin || !isSelf)) {
             target.paidLeaveAllowance = paidLeaveAllowance === null || paidLeaveAllowance === ''
                 ? null
                 : Math.max(0, Number(paidLeaveAllowance));
         }
 
-        if (bankDetails && typeof bankDetails === 'object') {
-            target.bankDetails = {
-                accountHolder: String(bankDetails.accountHolder || target.bankDetails?.accountHolder || '').trim(),
-                bankName: String(bankDetails.bankName || target.bankDetails?.bankName || '').trim(),
-                accountNumber: String(bankDetails.accountNumber || target.bankDetails?.accountNumber || '').trim(),
-                ifscCode: String(bankDetails.ifscCode || target.bankDetails?.ifscCode || '').trim().toUpperCase(),
-                upiId: String(bankDetails.upiId || target.bankDetails?.upiId || '').trim()
-            };
+        // 3. Base Salary Handling
+        let proposalCreated = null;
+        if (baseSalary !== undefined && baseSalary !== '') {
+            const numericSalary = Math.max(0, Number(baseSalary));
+            const currentSalary = Number(target.baseSalary) || 0;
+
+            if (isAdmin) {
+                target.baseSalary = numericSalary;
+            } else if (numericSalary !== currentSalary) {
+                // Finance entered/changed salary (initial setup, self salary, or revision) -> Send to Admin Approval
+                const defaultReason = currentSalary === 0
+                    ? (isSelf ? 'Initial Self Salary Setup by Finance' : 'Initial Base Salary Setup by Finance')
+                    : (isSelf ? 'Self Salary Revision Request by Finance' : 'Salary Revision Request by Finance');
+                const finalReason = String(reason || '').trim() || defaultReason;
+
+                // Update existing pending proposal for same staff instead of creating duplicate pending entries
+                const existingPending = await SalaryProposal.findOne({
+                    schoolId: req.user.schoolId,
+                    staffId: target._id,
+                    proposalType: 'BaseSalaryChange',
+                    status: 'Pending'
+                });
+
+                if (existingPending) {
+                    existingPending.currentSalary = currentSalary;
+                    existingPending.proposedSalary = numericSalary;
+                    existingPending.reason = finalReason;
+                    existingPending.isSelfProposal = isSelf;
+                    existingPending.proposedBy = req.user._id;
+                    existingPending.targetMonth = getCurrentMonthIST();
+                    await existingPending.save();
+                    proposalCreated = existingPending;
+                } else {
+                    proposalCreated = await SalaryProposal.create({
+                        schoolId: req.user.schoolId,
+                        staffId: target._id,
+                        proposalType: 'BaseSalaryChange',
+                        currentSalary,
+                        proposedSalary: numericSalary,
+                        adjustmentAmount: 0,
+                        targetMonth: getCurrentMonthIST(),
+                        reason: finalReason,
+                        isSelfProposal: isSelf,
+                        proposedBy: req.user._id,
+                        status: 'Pending'
+                    });
+                }
+            }
         }
 
         await target.save();
+
+        const msg = proposalCreated
+            ? `Bank/UPI saved & salary proposal (₹${proposalCreated.proposedSalary.toLocaleString('en-IN')}) sent to Admin for approval!`
+            : `Salary & payout details updated for ${target.name}!`;
+
         res.json({
-            message: `Salary profile updated for ${target.name}! ✅`,
+            message: msg,
+            requiresApproval: Boolean(proposalCreated),
+            proposal: proposalCreated,
             staff: {
                 _id: target._id,
                 name: target.name,

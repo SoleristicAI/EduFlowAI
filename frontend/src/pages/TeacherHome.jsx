@@ -179,6 +179,13 @@ const TeacherHome = ({ user, searchQuery }) => {
       iconBox: 'bg-blue-50 text-blue-600 group-hover:bg-blue-500 group-hover:text-white'
     },
     {
+      title: 'My Teaching Plans',
+      subtitle: 'Assigned targets & PDF briefs',
+      icon: <BookOpenCheck size={22} />,
+      path: '/my-teaching-plan',
+      iconBox: 'bg-indigo-50 text-indigo-600 group-hover:bg-indigo-500 group-hover:text-white'
+    },
+    {
       title: 'Daily Teaching Log',
       subtitle: 'Log topics taught & diary',
       icon: <BookOpenCheck size={22} />,
@@ -233,6 +240,13 @@ const TeacherHome = ({ user, searchQuery }) => {
       icon: <BookOpenCheck size={20} />,
       path: '/teaching-logs/audit',
       color: 'bg-amber-50 text-amber-700 border-amber-200'
+    },
+    hasPermission(user, 'manageTeachingPlans') && {
+      title: 'Teaching Planner & PDFs',
+      subtitle: 'Assign plans & PDFs to faculty',
+      icon: <ClipboardCheck size={20} />,
+      path: '/teaching-planner',
+      color: 'bg-indigo-50 text-indigo-600 border-indigo-200'
     },
     hasPermission(user, 'manageTimetable') && {
       title: 'Manage Timetable',
@@ -322,11 +336,10 @@ const TeacherHome = ({ user, searchQuery }) => {
 
                 {homeStats.assignedClass && (
                   homeStats.isHoliday && !homeStats.isMarked ? (
-                    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-black ${
-                      homeStats.offDayType === 'PTM'
+                    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-black ${homeStats.offDayType === 'PTM'
                         ? 'bg-purple-50 text-purple-700 border-purple-200'
                         : 'bg-sky-50 text-sky-700 border-sky-200'
-                    }`}>
+                      }`}>
                       <Sparkles size={13} /> {homeStats.holidayTitle || 'Holiday'} • Attendance Off
                     </span>
                   ) : homeStats.isMarked ? (
@@ -390,9 +403,8 @@ const TeacherHome = ({ user, searchQuery }) => {
                   <div className="flex items-center gap-3 pt-1">
                     <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
                       <div
-                        className={`h-full rounded-full transition-all duration-500 ${
-                          homeStats.isMarked ? 'bg-emerald-500' : 'bg-slate-200'
-                        }`}
+                        className={`h-full rounded-full transition-all duration-500 ${homeStats.isMarked ? 'bg-emerald-500' : 'bg-slate-200'
+                          }`}
                         style={{ width: `${homeStats.isMarked ? homeStats.attendancePercentage : 0}%` }}
                       />
                     </div>
@@ -415,15 +427,14 @@ const TeacherHome = ({ user, searchQuery }) => {
               {homeStats.assignedClass && (
                 <button
                   onClick={() => navigate('/teacher/attendance')}
-                  className={`w-full py-4 px-5 rounded-2xl font-black text-xs uppercase tracking-wider shadow-lg flex items-center justify-center gap-2 active:scale-[0.98] transition-all ${
-                    homeStats.isHoliday && !homeStats.isMarked
+                  className={`w-full py-4 px-5 rounded-2xl font-black text-xs uppercase tracking-wider shadow-lg flex items-center justify-center gap-2 active:scale-[0.98] transition-all ${homeStats.isHoliday && !homeStats.isMarked
                       ? homeStats.offDayType === 'PTM'
                         ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-purple-500/20'
                         : 'bg-slate-700 hover:bg-slate-800 text-white shadow-slate-300/30'
                       : homeStats.isMarked
                         ? 'bg-[#42A5F5] hover:bg-blue-500 text-white shadow-blue-500/20'
                         : 'bg-rose-600 hover:bg-rose-700 text-white shadow-rose-500/20'
-                  }`}
+                    }`}
                 >
                   <CheckSquare size={17} />
                   {homeStats.isHoliday && !homeStats.isMarked
@@ -442,9 +453,8 @@ const TeacherHome = ({ user, searchQuery }) => {
                 >
                   <div className="flex items-center justify-between">
                     <FileText size={15} className="text-amber-600" />
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                      homeStats.pendingLeavesCount > 0 ? 'bg-rose-500 text-white' : 'bg-white text-slate-500'
-                    }`}>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${homeStats.pendingLeavesCount > 0 ? 'bg-rose-500 text-white' : 'bg-white text-slate-500'
+                      }`}>
                       {homeStats.pendingLeavesCount}
                     </span>
                   </div>
@@ -457,9 +467,8 @@ const TeacherHome = ({ user, searchQuery }) => {
                 >
                   <div className="flex items-center justify-between">
                     <MessageCircle size={15} className="text-[#42A5F5]" />
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                      supportCount > 0 ? 'bg-rose-500 text-white' : 'bg-white text-slate-500'
-                    }`}>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${supportCount > 0 ? 'bg-rose-500 text-white' : 'bg-white text-slate-500'
+                      }`}>
                       {supportCount}
                     </span>
                   </div>
@@ -575,11 +584,10 @@ const TeacherHome = ({ user, searchQuery }) => {
           )}
 
           {/* Latest Notice Quick Banner */}
-          <div className={`${
-            homeStats.assignedClass && homeStats.isMarked && (homeStats.absentStudents.length > 0 || homeStats.lateStudents.length > 0)
+          <div className={`${homeStats.assignedClass && homeStats.isMarked && (homeStats.absentStudents.length > 0 || homeStats.lateStudents.length > 0)
               ? 'lg:col-span-5'
               : 'lg:col-span-12'
-          } bg-white rounded-[2rem] border border-[#DDE3EA] shadow-sm p-5 flex items-center justify-between gap-4`}>
+            } bg-white rounded-[2rem] border border-[#DDE3EA] shadow-sm p-5 flex items-center justify-between gap-4`}>
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="p-3 rounded-2xl bg-orange-50 text-orange-500 shrink-0 relative">
                 <Bell size={20} />

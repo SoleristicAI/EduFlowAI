@@ -84,6 +84,7 @@ import 'package:mobile/features/staff_ops/screens/my_payslips_screen.dart';
 import 'package:mobile/features/staff_ops/screens/payroll_hub_screen.dart';
 import 'package:mobile/features/staff_ops/screens/faculty_tracking_screen.dart';
 import 'package:mobile/features/staff_ops/screens/faculty_schedule_screen.dart';
+import 'package:mobile/features/staff_ops/screens/teaching_planner_screen.dart';
 import 'package:mobile/features/admin_delegated/screens/admin_global_notice_screen.dart';
 import 'package:mobile/features/admin_delegated/screens/admin_timetable_screen.dart';
 import 'package:mobile/features/admin_delegated/screens/admin_datesheet_screen.dart';
@@ -541,6 +542,16 @@ final appRouter = GoRouter(
           builder: (context, state) =>
               const TeachingLogHubScreen(mode: 'teacher'),
         ),
+        GoRoute(
+       path: '/teaching-planner',
+       builder: (context, state) =>
+           const TeachingPlannerScreen(mode: 'manage'),
+     ),
+     GoRoute(
+       path: '/my-teaching-plan',
+       builder: (context, state) =>
+           const TeachingPlannerScreen(mode: 'teacher'),
+     ),
         GoRoute(
           path: '/teaching-logs/audit',
           builder: (context, state) =>

@@ -31,7 +31,7 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
   List<StaffAttendanceRow> _rows = [];
   String _searchQuery = '';
 
-  // Rotating QR state
+  // Rotating QR + Live Scan Feed state
   String _qrPayload = '';
   String _qrSchoolName = 'Campus';
   String _qrLateCut = '08:15';
@@ -39,6 +39,11 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
   int _qrCountdown = 45;
   bool _loadingQr = false;
   Timer? _qrTimer;
+  Timer? _qrScanPollTimer;
+  final Set<String> _knownQrSignatures = {};
+  bool _seededQrSignatures = false;
+  String? _latestScanBanner;
+  List<StaffAttendanceRow> _recentQrScans = [];
 
   // Staff Leaves
   List<StaffLeaveItem> _leaves = [];
@@ -66,6 +71,7 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
   @override
   void dispose() {
     _qrTimer?.cancel();
+    _qrScanPollTimer?.cancel();
     _lateCutCtrl.dispose();
     _halfCutCtrl.dispose();
     _lateRatioCtrl.dispose();
@@ -98,8 +104,8 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
     );
   }
 
-  Future<void> _fetchSheet() async {
-    if (mounted) setState(() => _loadingSheet = true);
+  Future<void> _fetchSheet({bool silent = false}) async {
+    if (!silent && mounted) setState(() => _loadingSheet = true);
     try {
       final res = await ApiClient.dio
           .get('/staff-ops/attendance/sheet?date=$_dateStr');
@@ -119,16 +125,59 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
           _loadingSheet = false;
         });
       }
-    } catch (e) {
-      if (mounted) setState(() => _loadingSheet = false);
-      _snack('Failed to load staff register', isError: true);
+    } catch (_) {
+      if (!silent && mounted) setState(() => _loadingSheet = false);
+      if (!silent) _snack('Failed to load staff register', isError: true);
     }
+  }
+
+  Future<void> _pollTodayQrScans() async {
+    try {
+      final res = await ApiClient.dio
+          .get('/staff-ops/attendance/sheet?date=$_todayStr');
+      final data = res.data as Map<String, dynamic>;
+      final rawSheet = data['sheet'] is List ? data['sheet'] as List : [];
+      final rows = rawSheet
+          .whereType<Map<String, dynamic>>()
+          .map(StaffAttendanceRow.fromJson)
+          .where((r) => r.markedVia == 'QR' && r.isMarked)
+          .toList();
+
+      String? freshAlert;
+      for (final r in rows) {
+        final sig =
+            '${r.staffId}|${r.status}|${r.checkInTime ?? ''}|${r.checkOutTime ?? ''}';
+        if (_seededQrSignatures && !_knownQrSignatures.contains(sig)) {
+          final isOut =
+              r.checkOutTime != null && r.checkOutTime!.trim().isNotEmpty;
+          freshAlert = isOut
+              ? 'Check-Out Recorded: ${r.name} (${r.status})'
+              : 'Attendance Marked: ${r.name} (${r.status})';
+        }
+        _knownQrSignatures.add(sig);
+      }
+      _seededQrSignatures = true;
+
+      if (mounted) {
+        setState(() {
+          _recentQrScans = rows;
+          if (freshAlert != null) _latestScanBanner = freshAlert;
+        });
+        if (freshAlert != null) {
+          HapticFeedback.mediumImpact();
+          Future.delayed(const Duration(seconds: 5), () {
+            if (mounted && _latestScanBanner == freshAlert) {
+              setState(() => _latestScanBanner = null);
+            }
+          });
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _fetchLeaves() async {
     try {
-      final res =
-          await ApiClient.dio.get('/staff-ops/leaves/list?scope=all');
+      final res = await ApiClient.dio.get('/staff-ops/leaves/list?scope=all');
       final raw = res.data is List ? res.data as List : [];
       if (mounted) {
         setState(() {
@@ -180,7 +229,10 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
 
   void _startQrLoop() {
     _qrTimer?.cancel();
+    _qrScanPollTimer?.cancel();
     _fetchQrToken();
+    _pollTodayQrScans();
+
     _qrTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || _activeTab != 'qr') return;
       if (_qrCountdown <= 1) {
@@ -188,6 +240,11 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
       } else {
         setState(() => _qrCountdown--);
       }
+    });
+
+    _qrScanPollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || _activeTab != 'qr') return;
+      _pollTodayQrScans();
     });
   }
 
@@ -197,6 +254,24 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
       _startQrLoop();
     } else {
       _qrTimer?.cancel();
+      _qrScanPollTimer?.cancel();
+    }
+  }
+
+  Future<void> _openFullscreenQrKiosk() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _FullscreenQrKioskPage(
+          schoolName: _qrSchoolName,
+          lateCut: _qrLateCut,
+          halfCut: _qrHalfCut,
+        ),
+      ),
+    );
+    if (mounted && _activeTab == 'qr') {
+      _fetchQrToken();
+      _pollTodayQrScans();
     }
   }
 
@@ -246,7 +321,7 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
       );
       _snack((res.data?['message'] ?? 'Staff attendance saved!').toString());
       await _fetchSheet();
-    } catch (e) {
+    } catch (_) {
       _snack('Failed to save staff attendance', isError: true);
     } finally {
       if (mounted) setState(() => _savingSheet = false);
@@ -293,11 +368,10 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final pendingLeavesCnt =
-        _leaves.where((l) => l.status == 'Pending').length;
+    final pendingLeavesCnt = _leaves.where((l) => l.status == 'Pending').length;
 
     return Scaffold(
-      backgroundColor: StaffOpsColors.bg,
+      backgroundColor: StaffOpsColors.bgOf(context),
       body: Column(
         children: [
           StaffOpsHeader(
@@ -314,9 +388,10 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.white.withAlpha(45),
+                    color: Colors.white.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.white.withAlpha(75)),
+                    border:
+                        Border.all(color: Colors.white.withValues(alpha: 0.3)),
                   ),
                   child: Row(
                     children: [
@@ -377,7 +452,7 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: active ? Colors.white : Colors.white.withAlpha(35),
+          color: active ? Colors.white : Colors.white.withValues(alpha: 0.16),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Text(
@@ -393,6 +468,11 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
   }
 
   Widget _buildRegisterTab() {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     if (_loadingSheet) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -444,11 +524,12 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                   Expanded(
                     child: TextField(
                       onChanged: (v) => setState(() => _searchQuery = v),
+                      style: TextStyle(color: textPrimary),
                       decoration: InputDecoration(
                         hintText: 'Search staff name or ID...',
                         prefixIcon: const Icon(Icons.search, size: 18),
                         filled: true,
-                        fillColor: Colors.white,
+                        fillColor: cardBg,
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(
                           vertical: 11,
@@ -456,13 +537,11 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                         ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide:
-                              const BorderSide(color: StaffOpsColors.border),
+                          borderSide: BorderSide(color: borderCol),
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide:
-                              const BorderSide(color: StaffOpsColors.border),
+                          borderSide: BorderSide(color: borderCol),
                         ),
                       ),
                     ),
@@ -471,7 +550,8 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                   TextButton(
                     onPressed: _fillUnmarkedPresent,
                     style: TextButton.styleFrom(
-                      backgroundColor: StaffOpsColors.emerald.withAlpha(25),
+                      backgroundColor:
+                          StaffOpsColors.emerald.withValues(alpha: 0.14),
                       foregroundColor: StaffOpsColors.emerald,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
@@ -501,9 +581,9 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: cardBg,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: StaffOpsColors.border),
+                  border: Border.all(color: borderCol),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -516,19 +596,19 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                             children: [
                               Text(
                                 st.name,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 14.5,
                                   fontWeight: FontWeight.w800,
-                                  color: StaffOpsColors.textDark,
+                                  color: textPrimary,
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 '${formatRoleLabel(st.role)} • ${st.employeeId}${st.markedVia == 'QR' ? ' • QR Verified' : ''}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
-                                  color: StaffOpsColors.textMuted,
+                                  color: textMuted,
                                 ),
                               ),
                             ],
@@ -549,7 +629,7 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: StaffOpsColors.amber.withAlpha(25),
+                          color: StaffOpsColors.amber.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Row(
@@ -566,7 +646,7 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
-                                  color: Color(0xFFB45309),
+                                  color: StaffOpsColors.amber,
                                 ),
                               ),
                             ),
@@ -585,8 +665,8 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                           _statusBtn(st, 'Absent', 'Absent', StaffOpsColors.rose),
                           _statusBtn(
                               st, 'Paid Leave', 'CL/SL', StaffOpsColors.indigo),
-                          _statusBtn(
-                              st, 'Unpaid Leave', 'LWP', StaffOpsColors.textMuted),
+                          _statusBtn(st, 'Unpaid Leave', 'LWP',
+                              StaffOpsColors.textMuted),
                         ],
                       ),
                   ],
@@ -604,8 +684,9 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
               child: ElevatedButton.icon(
                 onPressed: _savingSheet ? null : _saveRegister,
                 icon: const Icon(Icons.save_rounded, size: 18),
-                label: Text(
-                    _savingSheet ? 'Saving Register...' : 'Save Staff Register'),
+                label: Text(_savingSheet
+                    ? 'Saving Register...'
+                    : 'Save Staff Register'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: StaffOpsColors.primaryDark,
                   foregroundColor: Colors.white,
@@ -631,9 +712,9 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 9),
         decoration: BoxDecoration(
-          color: color.withAlpha(22),
+          color: color.withValues(alpha: 0.13),
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: color.withAlpha(70)),
+          border: Border.all(color: color.withValues(alpha: 0.32)),
         ),
         child: Column(
           children: [
@@ -671,16 +752,18 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
         decoration: BoxDecoration(
-          color: active ? color : StaffOpsColors.bg,
+          color: active ? color : StaffOpsColors.inputBgOf(context),
           borderRadius: BorderRadius.circular(11),
-          border: Border.all(color: active ? color : StaffOpsColors.border),
+          border: Border.all(
+            color: active ? color : StaffOpsColors.borderOf(context),
+          ),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w800,
-            color: active ? Colors.white : StaffOpsColors.textMuted,
+            color: active ? Colors.white : StaffOpsColors.textMutedOf(context),
           ),
         ),
       ),
@@ -706,15 +789,53 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
   }
 
   Widget _buildQrTab() {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
+        if (_latestScanBanner != null)
+          Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            decoration: BoxDecoration(
+              color: StaffOpsColors.emerald,
+              borderRadius: BorderRadius.circular(18),
+              boxShadow: [
+                BoxShadow(
+                  color: StaffOpsColors.emerald.withValues(alpha: 0.35),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.check_circle_rounded,
+                    color: Colors.white, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _latestScanBanner!,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         Container(
           padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: cardBg,
             borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: StaffOpsColors.border),
+            border: Border.all(color: borderCol),
           ),
           child: Column(
             children: [
@@ -726,47 +847,72 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
               Text(
                 '$_qrSchoolName Staff Kiosk',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
-                  color: StaffOpsColors.textDark,
+                  color: textPrimary,
                 ),
               ),
               const SizedBox(height: 4),
-              const Text(
-                'Keep this screen open at reception. Staff checks in on arrival and checks out at departure.',
+              Text(
+                'Keep this open at reception or launch Full-Screen Kiosk for quick phone scanning.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12,
-                  color: StaffOpsColors.textMuted,
+                  color: textMuted,
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              const SizedBox(height: 18),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: StaffOpsColors.bg,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: StaffOpsColors.primary.withAlpha(110),
-                    width: 2,
+              const SizedBox(height: 16),
+              // Always white quiet zone around QR so dark mode never hurts scanning!
+              GestureDetector(
+                onTap: _openFullscreenQrKiosk,
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: StaffOpsColors.primary.withValues(alpha: 0.45),
+                      width: 2,
+                    ),
                   ),
+                  child: _loadingQr || _qrPayload.isEmpty
+                      ? const SizedBox(
+                          width: 220,
+                          height: 220,
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      : QrImageView(
+                          data: _qrPayload,
+                          version: QrVersions.auto,
+                          size: 220,
+                          backgroundColor: Colors.white,
+                        ),
                 ),
-                child: _loadingQr || _qrPayload.isEmpty
-                    ? const SizedBox(
-                        width: 220,
-                        height: 220,
-                        child: Center(child: CircularProgressIndicator()),
-                      )
-                    : QrImageView(
-                        data: _qrPayload,
-                        version: QrVersions.auto,
-                        size: 220,
-                        backgroundColor: Colors.white,
-                      ),
               ),
               const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: _openFullscreenQrKiosk,
+                  icon: const Icon(Icons.fullscreen_rounded, size: 20),
+                  label: const Text('Open Full-Screen Kiosk Mode'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: StaffOpsColors.primaryDark,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    textStyle: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -813,7 +959,7 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                     child: Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: StaffOpsColors.amber.withAlpha(22),
+                        color: StaffOpsColors.amber.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Column(
@@ -823,7 +969,7 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                             style: TextStyle(
                               fontSize: 9.5,
                               fontWeight: FontWeight.w900,
-                              color: Color(0xFFB45309),
+                              color: StaffOpsColors.amber,
                             ),
                           ),
                           Text(
@@ -831,7 +977,7 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                             style: const TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w900,
-                              color: Color(0xFFB45309),
+                              color: StaffOpsColors.amber,
                             ),
                           ),
                         ],
@@ -843,7 +989,7 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                     child: Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: StaffOpsColors.rose.withAlpha(22),
+                        color: StaffOpsColors.rose.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Column(
@@ -873,11 +1019,62 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
             ],
           ),
         ),
+        if (_recentQrScans.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'TODAY\'S QR CHECK-INS (${_recentQrScans.length})',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w900,
+              color: textMuted,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ..._recentQrScans.map(
+            (r) => Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: borderCol),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.verified_rounded,
+                      color: StaffOpsColors.emerald, size: 19),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      r.name,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                        color: textPrimary,
+                      ),
+                    ),
+                  ),
+                  OpsStatusPill(
+                    text: r.status,
+                    color: _statusColor(r.status),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
 
   Widget _buildLeavesTab() {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final inputBg = StaffOpsColors.inputBgOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     final filtered = _leaveFilter == 'ALL'
         ? _leaves
         : _leaves.where((l) => l.status == _leaveFilter).toList();
@@ -924,9 +1121,9 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                       margin: const EdgeInsets.only(bottom: 10),
                       padding: const EdgeInsets.all(15),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: cardBg,
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: StaffOpsColors.border),
+                        border: Border.all(color: borderCol),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -939,17 +1136,17 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                                   children: [
                                     Text(
                                       lv.staffName,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w800,
-                                        color: StaffOpsColors.textDark,
+                                        color: textPrimary,
                                       ),
                                     ),
                                     Text(
                                       '${formatRoleLabel(lv.staffRole)} • ${lv.employeeId}',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11,
-                                        color: StaffOpsColors.textMuted,
+                                        color: textMuted,
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
@@ -971,7 +1168,7 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                             width: double.infinity,
                             padding: const EdgeInsets.all(11),
                             decoration: BoxDecoration(
-                              color: StaffOpsColors.bg,
+                              color: inputBg,
                               borderRadius: BorderRadius.circular(14),
                             ),
                             child: Column(
@@ -982,15 +1179,15 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
-                                    color: StaffOpsColors.primaryDark,
+                                    color: StaffOpsColors.primary,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
                                   lv.reason,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
-                                    color: StaffOpsColors.textDark,
+                                    color: textPrimary,
                                   ),
                                 ),
                               ],
@@ -1084,13 +1281,14 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                                   vertical: 8,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: StaffOpsColors.amber.withAlpha(25),
+                                  color: StaffOpsColors.amber
+                                      .withValues(alpha: 0.14),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Row(
                                   children: [
                                     const Icon(Icons.lock_outline_rounded,
-                                        size: 14, color: Color(0xFFB45309)),
+                                        size: 14, color: StaffOpsColors.amber),
                                     const SizedBox(width: 6),
                                     Text(
                                       lv.requiresAdminApproval
@@ -1099,7 +1297,7 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
                                       style: const TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w800,
-                                        color: Color(0xFFB45309),
+                                        color: StaffOpsColors.amber,
                                       ),
                                     ),
                                   ],
@@ -1117,25 +1315,29 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
   }
 
   Widget _buildRulesTab() {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: cardBg,
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: StaffOpsColors.border),
+            border: Border.all(color: borderCol),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'School Timing & Payroll Rules',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w900,
-                  color: StaffOpsColors.textDark,
+                  color: textPrimary,
                 ),
               ),
               const SizedBox(height: 14),
@@ -1179,13 +1381,342 @@ class _StaffAttendanceHubScreenState extends State<StaffAttendanceHubScreen> {
       child: TextField(
         controller: ctrl,
         keyboardType: isNum ? TextInputType.number : TextInputType.text,
+        style: TextStyle(color: StaffOpsColors.textDarkOf(context)),
         decoration: InputDecoration(
           labelText: label,
           filled: true,
-          fillColor: StaffOpsColors.bg,
+          fillColor: StaffOpsColors.inputBgOf(context),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: StaffOpsColors.border),
+            borderSide: BorderSide(color: StaffOpsColors.borderOf(context)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: StaffOpsColors.borderOf(context)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// =========================================================================
+// FULL-SCREEN QR KIOSK WITH LIVE STAFF CHECK-IN POP-UP BANNER
+// =========================================================================
+class _FullscreenQrKioskPage extends StatefulWidget {
+  final String schoolName;
+  final String lateCut;
+  final String halfCut;
+
+  const _FullscreenQrKioskPage({
+    required this.schoolName,
+    required this.lateCut,
+    required this.halfCut,
+  });
+
+  @override
+  State<_FullscreenQrKioskPage> createState() => _FullscreenQrKioskPageState();
+}
+
+class _FullscreenQrKioskPageState extends State<_FullscreenQrKioskPage> {
+  String _payload = '';
+  int _countdown = 45;
+  bool _loading = true;
+  Timer? _tickTimer;
+  Timer? _pollTimer;
+
+  final Set<String> _seen = {};
+  bool _seeded = false;
+  String? _liveScanName;
+  String? _liveScanStatus;
+  int _totalScannedToday = 0;
+
+  String get _todayStr => DateFormat('yyyy-MM-dd').format(DateTime.now());
+
+  @override
+  void initState() {
+    super.initState();
+    _loadToken();
+    _pollScans();
+    _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (_countdown <= 1) {
+        _loadToken();
+      } else {
+        setState(() => _countdown--);
+      }
+    });
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (mounted) _pollScans();
+    });
+  }
+
+  @override
+  void dispose() {
+    _tickTimer?.cancel();
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadToken() async {
+    try {
+      final res = await ApiClient.dio.get('/staff-ops/qr/token');
+      final d = res.data as Map<String, dynamic>;
+      if (mounted) {
+        setState(() {
+          _payload = (d['qrPayload'] ?? '').toString();
+          _countdown = (d['expiresInSec'] is num)
+              ? (d['expiresInSec'] as num).toInt()
+              : 45;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _pollScans() async {
+    try {
+      final res = await ApiClient.dio
+          .get('/staff-ops/attendance/sheet?date=$_todayStr');
+      final data = res.data as Map<String, dynamic>;
+      final rawSheet = data['sheet'] is List ? data['sheet'] as List : [];
+      final qrRows = rawSheet
+          .whereType<Map<String, dynamic>>()
+          .map(StaffAttendanceRow.fromJson)
+          .where((r) => r.markedVia == 'QR' && r.isMarked)
+          .toList();
+
+      StaffAttendanceRow? newlyMarked;
+      for (final r in qrRows) {
+        final sig =
+            '${r.staffId}|${r.status}|${r.checkInTime ?? ''}|${r.checkOutTime ?? ''}';
+        if (_seeded && !_seen.contains(sig)) {
+          newlyMarked = r;
+        }
+        _seen.add(sig);
+      }
+      _seeded = true;
+
+      if (mounted) {
+        setState(() {
+          _totalScannedToday = qrRows.length;
+          if (newlyMarked != null) {
+            _liveScanName = newlyMarked.name;
+            _liveScanStatus = newlyMarked.status;
+          }
+        });
+        if (newlyMarked != null) {
+          final capturedName = newlyMarked.name;
+          HapticFeedback.heavyImpact();
+          Future.delayed(const Duration(seconds: 5), () {
+            if (mounted && _liveScanName == capturedName) {
+              setState(() {
+                _liveScanName = null;
+                _liveScanStatus = null;
+              });
+            }
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isDark = StaffOpsColors.isDark(context);
+    final double qrSize = (MediaQuery.of(context).size.width - 76).clamp(220.0, 340.0);
+
+    return Scaffold(
+      backgroundColor: isDark ? const Color(0xFF0B1120) : const Color(0xFF0F172A),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: StaffOpsColors.emerald.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: StaffOpsColors.emerald.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: Text(
+                      'LIVE KIOSK • $_totalScannedToday SCANNED TODAY',
+                      style: const TextStyle(
+                        color: StaffOpsColors.emerald,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.white.withValues(alpha: 0.14),
+                    ),
+                    icon: const Icon(
+                      Icons.fullscreen_exit_rounded,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                widget.schoolName.toUpperCase(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'SCAN FROM EDUFLOWAI APP TO MARK ATTENDANCE',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.2,
+                ),
+              ),
+
+              // LIVE POP-UP CONFIRMATION BANNER WHEN ANY FACULTY SCANS!
+              if (_liveScanName != null) ...[
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: StaffOpsColors.emerald,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: StaffOpsColors.emerald.withValues(alpha: 0.45),
+                        blurRadius: 18,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.verified_rounded,
+                        color: Colors.white,
+                        size: 30,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'ATTENDANCE MARKED ✓',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.1,
+                              ),
+                            ),
+                            Text(
+                              '$_liveScanName • ${_liveScanStatus ?? 'Present'}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(32),
+                  boxShadow: [
+                    BoxShadow(
+                      color: StaffOpsColors.primary.withValues(alpha: 0.35),
+                      blurRadius: 30,
+                      spreadRadius: 2,
+                    ),
+                  ],
+                ),
+                child: _loading || _payload.isEmpty
+                    ? SizedBox(
+                        width: qrSize,
+                        height: qrSize,
+                        child: const Center(child: CircularProgressIndicator()),
+                      )
+                    : QrImageView(
+                        data: _payload,
+                        version: QrVersions.auto,
+                        size: qrSize,
+                        backgroundColor: Colors.white,
+                      ),
+              ),
+              const Spacer(),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: StaffOpsColors.primary,
+                      borderRadius: BorderRadius.circular(22),
+                    ),
+                    child: Text(
+                      'AUTO-ROTATES IN ${_countdown}s',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 12.5,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  IconButton(
+                    onPressed: _loadToken,
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.white.withValues(alpha: 0.14),
+                    ),
+                    icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Late After: ${widget.lateCut} IST  •  Half-Day After: ${widget.halfCut} IST',
+                style: const TextStyle(
+                  color: Colors.white60,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
         ),
       ),

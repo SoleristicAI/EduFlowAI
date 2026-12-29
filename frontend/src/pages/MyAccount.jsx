@@ -154,6 +154,7 @@ const MyAccount = ({ user: propUser }) => {
             case 'admin': return 'Master Admin Authorized';
             case 'superadmin': return 'Super Admin';
             case 'student': return `Class ${user.grade || 'N/A'}`;
+            case 'coordinator': return user?.designation || 'Academic Coordinator';
             case 'transport_incharge': return 'Head of Transport';
             case 'librarian': return 'Chief Librarian';
             case 'finance': return 'Finance Officer';
@@ -169,7 +170,7 @@ const MyAccount = ({ user: propUser }) => {
                 ? user?.enrollmentNo
                 : (user?.employeeId || user?.customId || null);
 
-const fullAddressStr = user?.role === 'admin'
+    const fullAddressStr = user?.role === 'admin'
         ? [
             schoolData?.address || user?.address?.fullAddress,
             [schoolData?.district || user?.address?.district, schoolData?.state || user?.address?.state].filter(Boolean).join(', '),
@@ -328,7 +329,7 @@ const fullAddressStr = user?.role === 'admin'
                                 </button>
                             )}
 
-                            {user?.role === 'teacher' && (
+                            {['teacher', 'coordinator'].includes(user?.role) && (
                                 <span
                                     className={`px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-wider border ${user?.assignedClass
                                         ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30'
@@ -487,7 +488,7 @@ const fullAddressStr = user?.role === 'admin'
                                         <InfoTile icon={ShieldCheck} label="Religion" value={user?.religion || 'N/A'} accent="slate" />
                                     )}
 
-                                    {['student', 'teacher', 'finance'].includes(user?.role) ? (
+                                    {['student', 'teacher', 'coordinator', 'finance'].includes(user?.role) ? (
                                         <>
                                             <InfoTile icon={Fingerprint} label="Login ID" value={user?.email || 'N/A'} accent="slate" lowercase />
                                             <InfoTile icon={Mail} label="Registered Email (Gmail)" value={user?.registeredEmail || 'Not Linked Yet'} accent="blue" lowercase />
@@ -496,7 +497,7 @@ const fullAddressStr = user?.role === 'admin'
                                         <InfoTile icon={Mail} label="Registered Email" value={user?.email || 'N/A'} accent="blue" lowercase />
                                     )}
 
-                                    {user?.role === 'teacher' && (
+                                    {['teacher', 'coordinator'].includes(user?.role) && (
                                         <InfoTile
                                             icon={BookOpen}
                                             label="Assigned Subjects"

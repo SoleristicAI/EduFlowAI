@@ -1560,6 +1560,14 @@ class _SidebarState extends ConsumerState<Sidebar> {
               onTap: _navigate,
               isDarkMode: isDarkMode,
             ),
+          if (hasUserPermission(user, 'manageTeachingPlans'))
+            _MenuItem(
+              icon: Icons.event_note_rounded,
+              label: "Teaching Planner & PDFs",
+              path: '/teaching-planner',
+              onTap: _navigate,
+              isDarkMode: isDarkMode,
+            ),
           if (hasUserPermission(user, 'manageTimetable'))
             _MenuItem(
               icon: Icons.table_chart_rounded,
@@ -1654,6 +1662,13 @@ class _SidebarState extends ConsumerState<Sidebar> {
             icon: Icons.edit_note_rounded,
             label: "My Teaching Log",
             path: '/teaching-logs',
+            onTap: _navigate,
+            isDarkMode: isDarkMode,
+          ),
+          _MenuItem(
+            icon: Icons.assignment_turned_in_rounded,
+            label: "My Teaching Plans",
+            path: '/my-teaching-plan',
             onTap: _navigate,
             isDarkMode: isDarkMode,
           ),
@@ -1850,6 +1865,13 @@ class _SidebarState extends ConsumerState<Sidebar> {
             "My Staff Portal",
             [
               _MenuItem(
+                icon: Icons.assignment_turned_in_rounded,
+                label: "My Teaching Plans",
+                path: '/my-teaching-plan',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+              _MenuItem(
                 icon: Icons.edit_note_rounded,
                 label: "Daily Teaching Log",
                 path: '/teaching-logs',
@@ -1896,6 +1918,14 @@ class _SidebarState extends ConsumerState<Sidebar> {
                   icon: Icons.menu_book_rounded,
                   label: "Teaching Audit",
                   path: '/teaching-logs/audit',
+                  onTap: _navigate,
+                  isDarkMode: isDarkMode,
+                ),
+              if (hasUserPermission(user, 'manageTeachingPlans'))
+                _MenuItem(
+                  icon: Icons.event_note_rounded,
+                  label: "Teaching Planner & PDFs",
+                  path: '/teaching-planner',
                   onTap: _navigate,
                   isDarkMode: isDarkMode,
                 ),
@@ -2011,6 +2041,13 @@ class _SidebarState extends ConsumerState<Sidebar> {
                 icon: Icons.calendar_month_outlined,
                 label: "Datesheet",
                 path: '/admin/datesheet',
+                onTap: _navigate,
+                isDarkMode: isDarkMode,
+              ),
+              _MenuItem(
+                icon: Icons.event_note_rounded,
+                label: "Teaching Planner & PDFs",
+                path: '/teaching-planner',
                 onTap: _navigate,
                 isDarkMode: isDarkMode,
               ),

@@ -27,7 +27,7 @@ class FacultyTrackingScreen extends StatefulWidget {
 
 class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
   bool _loading = true;
-  List<Map<String, dynamic>>_teachers = [];
+  List<Map<String, dynamic>> _teachers = [];
   Map<String, dynamic> _todaySchedule = {};
   String _search = '';
   String _statusFilter = 'all'; // all | live | free
@@ -88,18 +88,19 @@ class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
   }
 
   List<_FacultyRadarItem> _buildRadar() {
-    final Map<String, List<Map<String, dynamic>>> byEmp = {};
+    final   byEmp = {};
     _todaySchedule.forEach((grade, periods) {
       if (periods is! List) return;
       for (final raw in periods) {
-        if (raw is! Map<String, dynamic>) continue;
-        final empId = (raw['teacherEmpId'] ?? '').toString();
+        if (raw is! Map) continue;
+        final map = Map<String, dynamic>.from(raw);
+        final empId = (map['teacherEmpId'] ?? '').toString();
         if (empId.isEmpty || empId == 'BREAK') continue;
         byEmp.putIfAbsent(empId, () => []).add({
-          ...Map<String, dynamic>.from(raw),
+          ...map,
           'grade': grade,
-          'startM': _parseTimeToMins(raw['startTime']?.toString()),
-          'endM': _parseTimeToMins(raw['endTime']?.toString()),
+          'startM': _parseTimeToMins(map['startTime']?.toString()),
+          'endM': _parseTimeToMins(map['endTime']?.toString()),
         });
       }
     });
@@ -147,6 +148,11 @@ class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     final radar = _buildRadar();
     final liveCount = radar.where((r) => r.isLive).length;
     final freeCount = (radar.length - liveCount).clamp(0, radar.length);
@@ -162,7 +168,7 @@ class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
     }).toList();
 
     return Scaffold(
-      backgroundColor: StaffOpsColors.bg,
+      backgroundColor: StaffOpsColors.bgOf(context),
       body: Column(
         children: [
           StaffOpsHeader(
@@ -196,7 +202,7 @@ class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
                           value: '$freeCount',
                           subtext: 'Out of ${radar.length} faculty',
                           icon: Icons.check_circle_outline_rounded,
-                          accentColor: StaffOpsColors.primaryDark,
+                          accentColor: StaffOpsColors.primary,
                         ),
                       ),
                     ],
@@ -204,16 +210,20 @@ class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
                   const SizedBox(height: 12),
                   TextField(
                     onChanged: (v) => setState(() => _search = v),
+                    style: TextStyle(color: textPrimary),
                     decoration: InputDecoration(
                       hintText: 'Search teacher, EMP ID, or subject...',
                       prefixIcon: const Icon(Icons.search, size: 18),
                       filled: true,
-                      fillColor: Colors.white,
+                      fillColor: cardBg,
                       isDense: true,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14),
-                        borderSide:
-                            const BorderSide(color: StaffOpsColors.border),
+                        borderSide: BorderSide(color: borderCol),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: borderCol),
                       ),
                     ),
                   ),
@@ -253,14 +263,16 @@ class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
                           margin: const EdgeInsets.only(bottom: 10),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: cardBg,
                             borderRadius: BorderRadius.circular(20),
                             border: Border.all(
                               color: item.isLive
                                   ? (isSubNow
-                                      ? const Color(0xFF7C3AED).withAlpha(120)
-                                      : StaffOpsColors.emerald.withAlpha(120))
-                                  : StaffOpsColors.border,
+                                      ? const Color(0xFF7C3AED)
+                                          .withValues(alpha: 0.5)
+                                      : StaffOpsColors.emerald
+                                          .withValues(alpha: 0.5))
+                                  : borderCol,
                             ),
                           ),
                           child: Column(
@@ -273,7 +285,8 @@ class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
                                         ? (isSubNow
                                             ? const Color(0xFF7C3AED)
                                             : StaffOpsColors.emerald)
-                                        : StaffOpsColors.primary.withAlpha(32),
+                                        : StaffOpsColors.primary
+                                            .withValues(alpha: 0.16),
                                     child: Text(
                                       item.name.isNotEmpty
                                           ? item.name[0].toUpperCase()
@@ -282,7 +295,7 @@ class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
                                         fontWeight: FontWeight.w900,
                                         color: item.isLive
                                             ? Colors.white
-                                            : StaffOpsColors.primaryDark,
+                                            : StaffOpsColors.primary,
                                       ),
                                     ),
                                   ),
@@ -294,20 +307,20 @@ class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
                                       children: [
                                         Text(
                                           item.name,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 14.5,
                                             fontWeight: FontWeight.w800,
-                                            color: StaffOpsColors.textDark,
+                                            color: textPrimary,
                                           ),
                                         ),
                                         Text(
                                           '${item.employeeId} • ${item.subjects.join(', ')}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w600,
-                                            color: StaffOpsColors.textMuted,
+                                            color: textMuted,
                                           ),
                                         ),
                                       ],
@@ -322,7 +335,7 @@ class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
                                           ? (isSubNow
                                               ? const Color(0xFF7C3AED)
                                               : StaffOpsColors.emerald)
-                                          : StaffOpsColors.textMuted,
+                                          : textMuted,
                                     ),
                                 ],
                               ),
@@ -349,13 +362,15 @@ class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
                                             ? (isSubNow
                                                 ? const Color(0xFF7C3AED)
                                                 : StaffOpsColors.emerald)
-                                            : StaffOpsColors.textMuted,
+                                            : textMuted,
                                       ),
                                     ),
                                   ),
-                                  const Icon(Icons.chevron_right_rounded,
-                                      size: 18,
-                                      color: StaffOpsColors.textMuted),
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 18,
+                                    color: textMuted,
+                                  ),
                                 ],
                               ),
                             ],
@@ -379,10 +394,13 @@ class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: active ? StaffOpsColors.primaryDark : Colors.white,
+          color:
+              active ? StaffOpsColors.primary : StaffOpsColors.cardOf(context),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: active ? StaffOpsColors.primaryDark : StaffOpsColors.border,
+            color: active
+                ? StaffOpsColors.primary
+                : StaffOpsColors.borderOf(context),
           ),
         ),
         child: Text(
@@ -390,7 +408,7 @@ class _FacultyTrackingScreenState extends State<FacultyTrackingScreen> {
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w800,
-            color: active ? Colors.white : StaffOpsColors.textMuted,
+            color: active ? Colors.white : StaffOpsColors.textMutedOf(context),
           ),
         ),
       ),

@@ -171,7 +171,7 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
       setState(() {
         _classStudents = res.data is List
             ? (res.data as List)
-                .whereType()
+                .whereType<Map<String, dynamic>>()
                 .map((e) => Map<String, dynamic>.from(e))
                 .toList()
             : [];
@@ -297,59 +297,71 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
     final payload = _buildPayload();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (dlgCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Text(
-          'Publish Notice?',
-          style: TextStyle(fontWeight: FontWeight.w900),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'To: ${payload['targetSummary']}',
-              style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                color: StaffOpsColors.primaryDark,
-                fontSize: 13,
+      builder: (dlgCtx) {
+        final textPrimary = StaffOpsColors.textDarkOf(dlgCtx);
+        final textMuted = StaffOpsColors.textMutedOf(dlgCtx);
+        return AlertDialog(
+          backgroundColor: StaffOpsColors.cardOf(dlgCtx),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: Text(
+            'Publish Notice?',
+            style: TextStyle(fontWeight: FontWeight.w900, color: textPrimary),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'To: ${payload['targetSummary']}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: StaffOpsColors.primary,
+                  fontSize: 13,
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Category: $_category',
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 12,
-                color: StaffOpsColors.textMuted,
+              const SizedBox(height: 6),
+              Text(
+                'Category: $_category',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                  color: textMuted,
+                ),
               ),
+              Divider(height: 18, color: StaffOpsColors.borderOf(dlgCtx)),
+              Text(
+                title,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: textPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                content,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, color: textMuted),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dlgCtx, false),
+              child: const Text('Edit'),
             ),
-            const Divider(height: 18),
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 4),
-            Text(
-              content,
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12.5),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dlgCtx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: StaffOpsColors.primaryDark,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Publish Now'),
             ),
           ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dlgCtx, false),
-            child: const Text('Edit'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dlgCtx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: StaffOpsColors.primaryDark,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Publish Now'),
-          ),
-        ],
-      ),
+        );
+      },
     );
 
     if (ok != true) return;
@@ -380,10 +392,11 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final textPrimary = StaffOpsColors.textDarkOf(context);
     final payload = _buildPayload();
 
     return Scaffold(
-      backgroundColor: StaffOpsColors.bg,
+      backgroundColor: StaffOpsColors.bgOf(context),
       body: Column(
         children: [
           StaffOpsHeader(
@@ -406,18 +419,18 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text(
+                                Text(
                                   '1. TARGET AUDIENCE',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w900,
-                                    color: StaffOpsColors.textDark,
+                                    color: textPrimary,
                                   ),
                                 ),
                                 Flexible(
                                   child: OpsStatusPill(
                                     text: payload['targetSummary'].toString(),
-                                    color: StaffOpsColors.primaryDark,
+                                    color: StaffOpsColors.primary,
                                   ),
                                 ),
                               ],
@@ -429,11 +442,11 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
                               children: [
                                 _modePill('all', 'All Campus', Icons.public),
                                 _modePill('classes', 'Classes', Icons.school),
-                                _modePill(
-                                    'students', 'Students', Icons.person_search),
+                                _modePill('students', 'Students',
+                                    Icons.person_search),
                                 _modePill('staff', 'Staff', Icons.groups),
-                                _modePill(
-                                    'drivers', 'Drivers', Icons.directions_bus),
+                                _modePill('drivers', 'Drivers',
+                                    Icons.directions_bus),
                               ],
                             ),
                             const SizedBox(height: 14),
@@ -452,12 +465,12 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               '2. COMPOSE ANNOUNCEMENT',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w900,
-                                color: StaffOpsColors.textDark,
+                                color: textPrimary,
                               ),
                             ),
                             const SizedBox(height: 10),
@@ -471,7 +484,7 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
                                       avatar: const Icon(
                                         Icons.auto_awesome_rounded,
                                         size: 14,
-                                        color: StaffOpsColors.primaryDark,
+                                        color: StaffOpsColors.primary,
                                       ),
                                       label: Text(
                                         tpl['label']!,
@@ -509,6 +522,7 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
                             const SizedBox(height: 14),
                             TextField(
                               controller: _titleCtrl,
+                              style: TextStyle(color: textPrimary),
                               decoration: _fieldDec('Notice Title *',
                                   hint: 'e.g. Winter Timings Update'),
                             ),
@@ -516,6 +530,7 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
                             TextField(
                               controller: _contentCtrl,
                               maxLines: 5,
+                              style: TextStyle(color: textPrimary),
                               decoration: _fieldDec('Full Message *',
                                   hint: 'Write announcement details here...'),
                             ),
@@ -562,25 +577,31 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
         decoration: BoxDecoration(
-          color: active ? StaffOpsColors.primaryDark : StaffOpsColors.bg,
+          color: active
+              ? StaffOpsColors.primaryDark
+              : StaffOpsColors.inputBgOf(context),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: active ? StaffOpsColors.primaryDark : StaffOpsColors.border,
+            color: active
+                ? StaffOpsColors.primaryDark
+                : StaffOpsColors.borderOf(context),
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon,
-                size: 15,
-                color: active ? Colors.white : StaffOpsColors.primaryDark),
+            Icon(
+              icon,
+              size: 15,
+              color: active ? Colors.white : StaffOpsColors.primary,
+            ),
             const SizedBox(width: 6),
             Text(
               label,
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w800,
-                color: active ? Colors.white : StaffOpsColors.textDark,
+                color: active ? Colors.white : StaffOpsColors.textDarkOf(context),
               ),
             ),
           ],
@@ -601,7 +622,7 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
               style: const TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w800,
-                color: StaffOpsColors.primaryDark,
+                color: StaffOpsColors.primary,
               ),
             ),
             TextButton(
@@ -647,6 +668,8 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
   }
 
   Widget _buildStudentsPicker() {
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
     final filtered = _classStudents.where((s) {
       final q = _studentSearch.trim().toLowerCase();
       if (q.isEmpty) return true;
@@ -665,8 +688,8 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
               return Chip(
                 label: Text('${s['name']} (${s['grade'] ?? ''})',
                     style: const TextStyle(fontSize: 11)),
-                onDeleted: () =>
-                    setState(() => _selectedStudents.remove(s['_id'].toString())),
+                onDeleted: () => setState(
+                    () => _selectedStudents.remove(s['_id'].toString())),
               );
             }).toList(),
           ),
@@ -674,6 +697,7 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
         ],
         DropdownButtonFormField<String>(
           value: _activeStudentClass.isEmpty ? null : _activeStudentClass,
+          dropdownColor: StaffOpsColors.cardOf(context),
           decoration: _fieldDec('Pick Class to Select Students'),
           items: _classes
               .map((c) => DropdownMenuItem(value: c, child: Text('Class $c')))
@@ -691,6 +715,7 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
           const SizedBox(height: 8),
           TextField(
             onChanged: (v) => setState(() => _studentSearch = v),
+            style: TextStyle(color: textPrimary),
             decoration: _fieldDec('Search student name or ID...'),
           ),
           const SizedBox(height: 8),
@@ -707,9 +732,17 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
                   value: checked,
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  title: Text((s['name'] ?? '').toString(),
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: Text((s['enrollmentNo'] ?? 'N/A').toString()),
+                  title: Text(
+                    (s['name'] ?? '').toString(),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    (s['enrollmentNo'] ?? 'N/A').toString(),
+                    style: TextStyle(color: textMuted),
+                  ),
                   onChanged: (_) {
                     setState(() {
                       if (checked) {
@@ -729,6 +762,8 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
   }
 
   Widget _buildStaffPicker() {
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
     final filtered = _staffList.where((m) {
       if (_staffRoleFilter != 'ALL' && m['role'] != _staffRoleFilter) {
         return false;
@@ -784,6 +819,7 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
           const SizedBox(height: 8),
           TextField(
             onChanged: (v) => setState(() => _staffSearch = v),
+            style: TextStyle(color: textPrimary),
             decoration: _fieldDec('Search staff name or ID...'),
           ),
           ConstrainedBox(
@@ -799,9 +835,17 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
                   value: checked,
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  title: Text((m['name'] ?? '').toString(),
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: Text(_kRoleLabels[m['role']] ?? 'Staff'),
+                  title: Text(
+                    (m['name'] ?? '').toString(),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    _kRoleLabels[m['role']] ?? 'Staff',
+                    style: TextStyle(color: textMuted),
+                  ),
                   onChanged: (_) {
                     setState(() {
                       if (checked) {
@@ -821,6 +865,8 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
   }
 
   Widget _buildDriversPicker() {
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
     final filtered = _driversList.where((d) {
       final q = _driverSearch.trim().toLowerCase();
       if (q.isEmpty) return true;
@@ -850,6 +896,7 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
           const SizedBox(height: 8),
           TextField(
             onChanged: (v) => setState(() => _driverSearch = v),
+            style: TextStyle(color: textPrimary),
             decoration: _fieldDec('Search driver name or phone...'),
           ),
           ConstrainedBox(
@@ -865,9 +912,17 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
                   value: checked,
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  title: Text((d['name'] ?? '').toString(),
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: Text((d['phone'] ?? d['customId'] ?? '').toString()),
+                  title: Text(
+                    (d['name'] ?? '').toString(),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    (d['phone'] ?? d['customId'] ?? '').toString(),
+                    style: TextStyle(color: textMuted),
+                  ),
                   onChanged: (_) {
                     setState(() {
                       if (checked) {
@@ -890,9 +945,9 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
         width: double.infinity,
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: StaffOpsColors.cardOf(context),
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: StaffOpsColors.border),
+          border: Border.all(color: StaffOpsColors.borderOf(context)),
         ),
         child: child,
       );
@@ -901,11 +956,15 @@ class _AdminGlobalNoticeScreenState extends State<AdminGlobalNoticeScreen> {
         labelText: label,
         hintText: hint,
         filled: true,
-        fillColor: StaffOpsColors.bg,
+        fillColor: StaffOpsColors.inputBgOf(context),
         isDense: true,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: StaffOpsColors.border),
+          borderSide: BorderSide(color: StaffOpsColors.borderOf(context)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: StaffOpsColors.borderOf(context)),
         ),
       );
 }

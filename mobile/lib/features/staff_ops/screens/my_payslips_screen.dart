@@ -22,6 +22,9 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
   bool _loading = true;
   String? _exportingId;
   String _schoolName = 'EduFlowAI Public School';
+  String _staffName = 'Staff Member';
+  String _staffEmpId = 'N/A';
+  String _staffRole = 'staff';
   List<PayrollRowModel> _payslips = [];
 
   @override
@@ -51,9 +54,34 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
         final u = jsonDecode(rawUser);
         final sName = u?['schoolData']?['schoolName']?.toString();
         if (sName != null && sName.isNotEmpty) _schoolName = sName;
+        if (u?['name'] != null) _staffName = u['name'].toString();
+        if (u?['employeeId'] != null || u?['customId'] != null) {
+          _staffEmpId = (u['employeeId'] ?? u['customId']).toString();
+        }
+        if (u?['role'] != null) _staffRole = u['role'].toString();
       }
 
       final res = await ApiClient.dio.get('/payroll/my-payslips');
+      if (res.data is Map) {
+        final m = res.data as Map;
+        if (m['school'] is Map &&
+            (m['school']['schoolName'] ?? '').toString().isNotEmpty) {
+          _schoolName = m['school']['schoolName'].toString();
+        }
+        if (m['staff'] is Map) {
+          final st = m['staff'] as Map;
+          if ((st['name'] ?? '').toString().isNotEmpty) {
+            _staffName = st['name'].toString();
+          }
+          if ((st['employeeId'] ?? '').toString().isNotEmpty) {
+            _staffEmpId = st['employeeId'].toString();
+          }
+          if ((st['role'] ?? '').toString().isNotEmpty) {
+            _staffRole = st['role'].toString();
+          }
+        }
+      }
+
       final raw = res.data is List
           ? res.data as List
           : (res.data is Map && res.data['payslips'] is List)
@@ -80,6 +108,9 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
     try {
       final doc = pw.Document();
       String rs(num v) => 'Rs. ${v.round()}';
+      final empName = p.staffName == 'Staff' ? _staffName : p.staffName;
+      final empId = p.employeeId == 'N/A' ? _staffEmpId : p.employeeId;
+      final empRole = p.staffRole == 'staff' ? _staffRole : p.staffRole;
 
       doc.addPage(
         pw.Page(
@@ -124,16 +155,17 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
                   pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      pw.Text('Employee: ${p.staffName}',
+                      pw.Text('Employee: $empName',
                           style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
                       pw.Text(
-                          'ID: ${p.employeeId} • Role: ${formatRoleLabel(p.staffRole)}'),
+                          'ID: $empId • Role: ${formatRoleLabel(empRole)}'),
                     ],
                   ),
                   pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.end,
                     children: [
-                      pw.Text('Slip No: ${p.payslipNumber.isEmpty ? p.id.substring(0, 8).toUpperCase() : p.payslipNumber}',
+                      pw.Text(
+                          'Slip No: ${p.payslipNumber.isEmpty ? p.id.substring(0, 8).toUpperCase() : p.payslipNumber}',
                           style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
                       pw.Text('Status: ${p.status}'),
                     ],
@@ -175,7 +207,8 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
               pw.Divider(),
               pw.Text(
                 'This is a computer-generated payslip from EduFlowAI.',
-                style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+                style:
+                    const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
               ),
             ],
           ),
@@ -183,7 +216,7 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
       );
 
       final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/Payslip_${p.month}_${p.employeeId}.pdf');
+      final file = File('${dir.path}/Payslip_${p.month}_$empId.pdf');
       await file.writeAsBytes(await doc.save());
       await OpenFilex.open(file.path);
     } catch (_) {
@@ -195,8 +228,13 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     return Scaffold(
-      backgroundColor: StaffOpsColors.bg,
+      backgroundColor: StaffOpsColors.bgOf(context),
       body: Column(
         children: [
           StaffOpsHeader(
@@ -231,10 +269,9 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
                               margin: const EdgeInsets.only(bottom: 12),
                               padding: const EdgeInsets.all(16),
                               decoration: BoxDecoration(
-                                color: Colors.white,
+                                color: cardBg,
                                 borderRadius: BorderRadius.circular(22),
-                                border:
-                                    Border.all(color: StaffOpsColors.border),
+                                border: Border.all(color: borderCol),
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -245,17 +282,17 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
                                     children: [
                                       Text(
                                         'Salary • ${p.month}',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w900,
-                                          color: StaffOpsColors.textDark,
+                                          color: textPrimary,
                                         ),
                                       ),
                                       OpsStatusPill(
                                         text: p.status,
                                         color: p.status == 'Paid'
                                             ? StaffOpsColors.emerald
-                                            : StaffOpsColors.primaryDark,
+                                            : StaffOpsColors.primary,
                                       ),
                                     ],
                                   ),
@@ -265,23 +302,25 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
                                         MainAxisAlignment.spaceBetween,
                                     children: [
                                       _amtCol('Base', formatINR(p.baseSalary),
-                                          StaffOpsColors.textDark),
+                                          textPrimary, textMuted),
                                       _amtCol(
                                           'Deductions',
                                           '-${formatINR(p.totalDeductions)}',
-                                          StaffOpsColors.rose),
+                                          StaffOpsColors.rose,
+                                          textMuted),
                                       _amtCol('Net Paid',
                                           formatINR(p.netPayable),
-                                          StaffOpsColors.emerald),
+                                          StaffOpsColors.emerald,
+                                          textMuted),
                                     ],
                                   ),
                                   const SizedBox(height: 10),
                                   Text(
                                     'P: ${p.present} • Late: ${p.late} • Half: ${p.halfDay} • Abs: ${p.absent} • LWP: ${p.unpaidLeave}',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w600,
-                                      color: StaffOpsColors.textMuted,
+                                      color: textMuted,
                                     ),
                                   ),
                                   const SizedBox(height: 12),
@@ -323,16 +362,16 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
     );
   }
 
-  Widget _amtCol(String label, String val, Color c) {
+  Widget _amtCol(String label, String val, Color c, Color textMuted) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label.toUpperCase(),
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 9.5,
             fontWeight: FontWeight.w800,
-            color: StaffOpsColors.textMuted,
+            color: textMuted,
           ),
         ),
         Text(

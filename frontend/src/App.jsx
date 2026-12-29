@@ -137,6 +137,7 @@ import TeachingLogHub from './pages/staff/TeachingLogHub';
 import PayrollHub from './pages/staff/PayrollHub';
 import MyStaffAttendance from './pages/staff/MyStaffAttendance';
 import MyPayslips from './pages/staff/MyPayslips';
+import TeachingPlannerHub from './pages/staff/TeachingPlannerHub';
 
 import { useTheme } from './context/ThemeContext';
 const VisualMatrix = () => {
@@ -694,7 +695,14 @@ function App() {
 
   const dashboardPaths = ["/", "/dashboard", "/superadmin/dashboard", "/finance/dashboard", "/transport/dashboard", "/librarian/dashboard", "/coordinator/dashboard"];
   const isDashboard = dashboardPaths.includes(location.pathname);
-  const fullBleedPrefixes = ["/staff/", "/payroll", "/teaching-logs", "/admin/"];
+  const fullBleedPrefixes = [
+    "/staff/",
+    "/payroll",
+    "/teaching-logs",
+    "/teaching-planner",
+    "/my-teaching-plan",
+    "/admin/"
+  ];
   const isFullBleedPage = fullBleedPrefixes.some((p) => location.pathname.startsWith(p));
   const showBottomNav = ["/", "/dashboard"].includes(location.pathname) && ["student", "teacher"].includes(user.role);
 
@@ -782,6 +790,22 @@ function App() {
           <Route path="/admin/fees" element={<AdminFeesDetails />} />
           <Route path="/admin/attendance-monitor" element={<AdminAttendanceMonitor />} />
           <Route path="/admin/academic-performance" element={<AdminAcademicPerformance />} />
+         <Route
+            path="/teaching-planner"
+            element={
+              user.role === 'admin' || user.permissions?.manageTeachingPlans
+                ? <TeachingPlannerHub mode="manage" />
+                : <Navigate to="/" />
+            }
+          />
+          <Route
+            path="/my-teaching-plan"
+            element={
+              ['teacher', 'coordinator'].includes(user.role)
+                ? <TeachingPlannerHub mode="teacher" />
+                : <Navigate to="/" />
+            }
+          />
 
           {/* Transport Realted filepath */}
           <Route path="/admin/transport-setup" element={<TransportSetup />} />

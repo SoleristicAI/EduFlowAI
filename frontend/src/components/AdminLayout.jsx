@@ -156,7 +156,7 @@ const AdminShell = ({ onSupportClick, children }) => {
                 ] : [])
             ]
         },
-       {
+        {
             category: 'Finance & Fees',
             items: [
                 { id: 'admin-fees', title: 'Fees Details', route: '/admin/fees', icon: <Wallet size={18} /> },
@@ -171,6 +171,7 @@ const AdminShell = ({ onSupportClick, children }) => {
             items: [
                 { id: 'staff-attendance', title: 'Staff Attendance & QR', route: '/staff/attendance', icon: <QrCode size={18} /> },
                 { id: 'staff-arrangements', title: 'Morning Arrangements', route: '/staff/arrangements', icon: <Shuffle size={18} /> },
+                { id: 'teaching-planner', title: 'Teaching Planner & PDFs', route: '/teaching-planner', icon: <ClipboardList size={18} /> },
                 { id: 'teaching-audit', title: 'Daily Teaching Logs', route: '/teaching-logs/audit', icon: <BookOpen size={18} /> },
                 { id: 'staff-payroll', title: 'Payroll & Approvals', route: '/payroll', icon: <Wallet size={18} /> },
             ]
@@ -339,11 +340,10 @@ const AdminShell = ({ onSupportClick, children }) => {
                                         <button
                                             key={module.id}
                                             onClick={() => navigate(module.route)}
-                                            className={`group relative w-full flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-[13px] font-bold transition-all duration-200 active:scale-[0.98] ${
-                                                active
+                                            className={`group relative w-full flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-[13px] font-bold transition-all duration-200 active:scale-[0.98] ${active
                                                     ? 'bg-gradient-to-r from-[#42A5F5]/15 via-blue-500/10 to-transparent text-[#42A5F5] shadow-[inset_0_0_0_1px_rgba(66,165,245,0.2)]'
                                                     : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-100'
-                                            }`}
+                                                }`}
                                         >
                                             {active && !isMobile && (
                                                 <motion.span
@@ -352,11 +352,10 @@ const AdminShell = ({ onSupportClick, children }) => {
                                                 />
                                             )}
 
-                                            <span className={`p-1.5 rounded-xl transition-colors ${
-                                                active
+                                            <span className={`p-1.5 rounded-xl transition-colors ${active
                                                     ? 'bg-[#42A5F5] text-white shadow-sm shadow-blue-500/30'
                                                     : 'bg-slate-100/90 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 group-hover:text-[#42A5F5] group-hover:bg-blue-50 dark:group-hover:bg-[#42A5F5]/15'
-                                            }`}>
+                                                }`}>
                                                 {module.icon}
                                             </span>
                                             <span className="truncate flex-1 text-left tracking-tight">{module.title}</span>
@@ -386,11 +385,10 @@ const AdminShell = ({ onSupportClick, children }) => {
                                 width: { duration: 0.2 },
                                 opacity: { duration: 0.25 }
                             }}
-                            className={`absolute top-0 rounded-full ${
-                                isSidebarScrolling
+                            className={`absolute top-0 rounded-full ${isSidebarScrolling
                                     ? 'bg-gradient-to-b from-[#42A5F5] to-blue-600 shadow-[0_0_10px_rgba(66,165,245,0.65)]'
                                     : 'bg-slate-300 dark:bg-slate-600'
-                            }`}
+                                }`}
                         />
                     </div>
                 )}
@@ -462,6 +460,9 @@ const AdminShell = ({ onSupportClick, children }) => {
                     bottom: 0 !important;
                     left: 0 !important;
                     z-index: 25 !important;
+                }
+                    .admin-outlet-stage > div:first-child {
+                    margin-top: -1px !important;
                 }
                 @media (min-width: 1024px) {
                     .admin-outlet-stage .eduflow-loader-overlay {
@@ -650,11 +651,10 @@ const AdminShell = ({ onSupportClick, children }) => {
                             whileTap={{ scale: 0.92 }}
                             onClick={handleToggleDarkMode}
                             title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                            className={`h-10 px-3 flex items-center justify-center gap-2 rounded-xl border transition-all ${
-                                isDarkMode
+                            className={`h-10 px-3 flex items-center justify-center gap-2 rounded-xl border transition-all ${isDarkMode
                                     ? 'bg-amber-500/15 border-amber-400/30 text-amber-300 hover:bg-amber-500/25'
                                     : 'bg-slate-100/90 border-slate-200/70 text-slate-600 hover:bg-slate-200/80 hover:text-[#42A5F5]'
-                            }`}
+                                }`}
                         >
                             <AnimatePresence mode="wait" initial={false}>
                                 <motion.span

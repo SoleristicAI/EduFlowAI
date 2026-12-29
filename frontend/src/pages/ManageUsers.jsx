@@ -93,6 +93,7 @@ const ManageUsers = () => {
             manageStaffAttendance: Boolean(u.permissions?.manageStaffAttendance ?? (u.role === 'coordinator')),
             manageArrangements: Boolean(u.permissions?.manageArrangements ?? (u.role === 'coordinator')),
             viewTeachingLogs: Boolean(u.permissions?.viewTeachingLogs ?? (u.role === 'coordinator')),
+            manageTeachingPlans: Boolean(u.permissions?.manageTeachingPlans),
             manageTimetable: Boolean(u.permissions?.manageTimetable),
             manageDatesheet: Boolean(u.permissions?.manageDatesheet),
             manageAdmitCards: Boolean(u.permissions?.manageAdmitCards),
@@ -1096,7 +1097,7 @@ const ManageUsers = () => {
                                             >
                                                 <div className="min-w-0">
                                                     <p className="text-sm font-black text-slate-800 dark:text-white">{item.label}</p>
-                                                    <p className="text-xs font-semibold text-slate-400 mt-0.5">{item.desc}</p>
+                                                    <p className="text-xs font-semibold text-slate-400 mt-0.5">{item.desc || item.description}</p>
                                                 </div>
                                                 <div className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${enabled ? 'bg-[#42A5F5]' : 'bg-slate-300 dark:bg-slate-700'}`}>
                                                     <div className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${enabled ? 'translate-x-5' : 'translate-x-0'}`} />

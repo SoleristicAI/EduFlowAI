@@ -484,10 +484,8 @@ router.post('/leaves/apply', protect, staffOnly, async (req, res) => {
         const school = await School.findById(req.user.schoolId).select('activeSession');
         const activeSession = school?.activeSession || '2026-2027';
 
-        // Coordinator, Finance, or anyone with manageStaffAttendance MUST get Admin approval
-        const requiresAdminApproval =
-            ['coordinator', 'finance'].includes(req.user.role) ||
-            req.user.permissions?.manageStaffAttendance === true;
+        // Every staff leave request requires Principal / School Admin approval
+        const requiresAdminApproval = true;
 
         const leave = await StaffLeave.create({
             schoolId: req.user.schoolId,
@@ -503,9 +501,7 @@ router.post('/leaves/apply', protect, staffOnly, async (req, res) => {
         });
 
         res.status(201).json({
-            message: requiresAdminApproval
-                ? 'Leave application sent to Principal / Admin for approval! ✅'
-                : 'Leave application submitted successfully! ✅',
+            message: 'Leave application sent to School Admin for approval! ✅',
             leave
         });
     } catch (err) {
@@ -539,8 +535,8 @@ router.get('/leaves/list', protect, staffOnly, async (req, res) => {
             const canApprove =
                 l.status === 'Pending' &&
                 applicantId !== selfId &&
-                (isAdmin || (canManage && !l.requiresAdminApproval));
-            return { ...l, canApprove };
+                isAdmin;
+            return { ...l, requiresAdminApproval: true, canApprove };
         });
 
         res.json(formatted);
@@ -549,7 +545,7 @@ router.get('/leaves/list', protect, staffOnly, async (req, res) => {
     }
 });
 
-router.put('/leaves/review/:id', protect, requirePermission('manageStaffAttendance'), async (req, res) => {
+router.put('/leaves/review/:id', protect, adminOnly, async (req, res) => {
     try {
         const { status, reviewNote, isPaid } = req.body;
         if (!['Approved', 'Rejected'].includes(status)) {

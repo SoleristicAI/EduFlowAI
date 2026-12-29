@@ -15,6 +15,7 @@ const BASE_URL = import.meta.env.VITE_API_URL
 const ROLE_LABELS = {
     student: 'Student',
     teacher: 'Faculty / Teacher',
+    coordinator: 'Academic Coordinator',
     finance: 'Finance Officer',
     librarian: 'Chief Librarian',
     transport_incharge: 'Head of Transport',
@@ -68,7 +69,7 @@ const UserProfile = () => {
 
     const role = (userProfile.role || '').toLowerCase();
     const isStudent = role === 'student';
-    const isTeacher = role === 'teacher';
+    const isTeacher = ['teacher', 'coordinator'].includes(role);
     const isCustomIdRole = ['librarian', 'transport_incharge', 'driver'].includes(role);
     const roleLabel = ROLE_LABELS[role] || userProfile.role || 'Member';
 
@@ -157,7 +158,7 @@ const UserProfile = () => {
                                 </div>
                             )}
 
-                            {['student', 'teacher', 'finance'].includes(role) && (
+                            {['student', 'teacher', 'coordinator', 'finance'].includes(role) && (
                                 <div className="flex items-center gap-2 bg-blue-50/70 dark:bg-blue-500/10 px-4 py-2.5 rounded-xl border border-blue-200 dark:border-blue-500/30">
                                     <Mail size={15} className="text-[#42A5F5] shrink-0" />
                                     <span className="text-sm font-bold text-[#42A5F5] break-all">
@@ -200,14 +201,14 @@ const UserProfile = () => {
                             ) : isTeacher ? (
                                 <>
                                     <DetailRow label="Employee ID" value={userProfile.employeeId} />
-                                    <DetailRow label="Designation" value={roleLabel} />
+                                    <DetailRow label="Designation" value={userProfile.designation || roleLabel} />
                                     <DetailRow label="Assigned Class Teacher" value={userProfile.assignedClass ? `Class ${userProfile.assignedClass}` : 'Not Assigned'} />
                                     <DetailRow label="Teaching Subjects" value={userProfile.subjects?.length > 0 ? userProfile.subjects.join(', ') : 'N/A'} />
                                 </>
                             ) : (
                                 <>
                                     <DetailRow label="Employee ID" value={userProfile.employeeId} />
-                                    <DetailRow label="Designation" value={roleLabel} />
+                                    <DetailRow label="Designation" value={userProfile.designation || roleLabel} />
                                     {isCustomIdRole && (
                                         <DetailRow label="Custom Login ID" value={userProfile.customId} lowercase />
                                     )}

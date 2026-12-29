@@ -22,9 +22,8 @@ String _defaultNextClass(String currentGrade, List<String> higherClasses) {
   final secMatch = RegExp(r'[A-Za-z]$').firstMatch(currentGrade.trim());
   if (secMatch != null) {
     final sec = secMatch.group(0)!.toUpperCase();
-    final sameSec = nextTier
-        .where((g) => g.trim().toUpperCase().endsWith(sec))
-        .toList();
+    final sameSec =
+        nextTier.where((g) => g.trim().toUpperCase().endsWith(sec)).toList();
     if (sameSec.isNotEmpty) return sameSec.first;
   }
   return nextTier.first;
@@ -207,20 +206,26 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
     final promoteCnt = _studentDecisions.values
         .where((v) => v['action'] == 'PROMOTE')
         .length;
-    final repeatCnt = _studentDecisions.values
-        .where((v) => v['action'] == 'REPEAT')
-        .length;
-    final alumniCnt = _studentDecisions.values
-        .where((v) => v['action'] == 'ALUMNI')
-        .length;
+    final repeatCnt =
+        _studentDecisions.values.where((v) => v['action'] == 'REPEAT').length;
+    final alumniCnt =
+        _studentDecisions.values.where((v) => v['action'] == 'ALUMNI').length;
 
     final ok = await showDialog<bool>(
       context: context,
       builder: (dlgCtx) => AlertDialog(
+        backgroundColor: StaffOpsColors.cardOf(dlgCtx),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Text('Lock Class $_selectedGrade?'),
+        title: Text(
+          'Lock Class $_selectedGrade?',
+          style: TextStyle(
+            fontWeight: FontWeight.w900,
+            color: StaffOpsColors.textDarkOf(dlgCtx),
+          ),
+        ),
         content: Text(
           'Promote: $promoteCnt  •  Repeat: $repeatCnt  •  Alumni: $alumniCnt\n\nOnce confirmed, Class $_selectedGrade is permanently locked for $_activeSession and the next lower class unlocks.',
+          style: TextStyle(color: StaffOpsColors.textMutedOf(dlgCtx)),
         ),
         actions: [
           TextButton(
@@ -244,7 +249,8 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
     try {
       final updates = _students.map((s) {
         final sid = s['_id'].toString();
-        final dec = _studentDecisions[sid] ?? {'action': 'REPEAT', 'targetClass': ''};
+        final dec =
+            _studentDecisions[sid] ?? {'action': 'REPEAT', 'targetClass': ''};
         return {
           'studentId': sid,
           'action': dec['action'],
@@ -260,7 +266,8 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
           'studentUpdates': updates,
         },
       );
-      _snack((res.data?['message'] ?? 'Class $_selectedGrade locked!').toString());
+      _snack(
+          (res.data?['message'] ?? 'Class $_selectedGrade locked!').toString());
       await _fetchConfig();
     } on DioException catch (e) {
       final msg = e.response?.data is Map
@@ -277,10 +284,18 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dlgCtx) => AlertDialog(
+        backgroundColor: StaffOpsColors.cardOf(dlgCtx),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Text('Launch Session $nextSess?'),
+        title: Text(
+          'Launch Session $nextSess?',
+          style: TextStyle(
+            fontWeight: FontWeight.w900,
+            color: StaffOpsColors.textDarkOf(dlgCtx),
+          ),
+        ),
         content: Text(
           'This will archive $_activeSession permanently, preserve all fee & academic histories, and reset old notices, tasks, syllabus & timetables for $nextSess.',
+          style: TextStyle(color: StaffOpsColors.textMutedOf(dlgCtx)),
         ),
         actions: [
           TextButton(
@@ -317,6 +332,12 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final inputBg = StaffOpsColors.inputBgOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     final isAllDone = _allGrades.isNotEmpty && _pendingGrades.isEmpty;
     final nextSession = _nextSessionStr(_activeSession);
     final pct = _allGrades.isEmpty
@@ -336,7 +357,7 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
     }).toList();
 
     return Scaffold(
-      backgroundColor: StaffOpsColors.bg,
+      backgroundColor: StaffOpsColors.bgOf(context),
       body: Column(
         children: [
           StaffOpsHeader(
@@ -355,9 +376,9 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
                       Container(
                         padding: const EdgeInsets.all(15),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: cardBg,
                           borderRadius: BorderRadius.circular(22),
-                          border: Border.all(color: StaffOpsColors.border),
+                          border: Border.all(color: borderCol),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -365,12 +386,12 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text(
+                                Text(
                                   'TOP-TO-BOTTOM CLASS STEPPER',
                                   style: TextStyle(
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w900,
-                                    color: StaffOpsColors.textMuted,
+                                    color: textMuted,
                                   ),
                                 ),
                                 Text(
@@ -378,7 +399,7 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w900,
-                                    color: StaffOpsColors.primaryDark,
+                                    color: StaffOpsColors.primary,
                                   ),
                                 ),
                               ],
@@ -389,7 +410,7 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
                               child: LinearProgressIndicator(
                                 value: pct / 100.0,
                                 minHeight: 8,
-                                backgroundColor: StaffOpsColors.bg,
+                                backgroundColor: inputBg,
                                 valueColor: const AlwaysStoppedAnimation(
                                     StaffOpsColors.emerald),
                               ),
@@ -413,20 +434,21 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
                                     ),
                                     decoration: BoxDecoration(
                                       color: done
-                                          ? StaffOpsColors.emerald.withAlpha(28)
+                                          ? StaffOpsColors.emerald
+                                              .withValues(alpha: 0.16)
                                           : sel
                                               ? StaffOpsColors.primaryDark
                                               : unlocked
                                                   ? StaffOpsColors.primary
-                                                      .withAlpha(24)
-                                                  : StaffOpsColors.bg,
+                                                      .withValues(alpha: 0.14)
+                                                  : inputBg,
                                       borderRadius: BorderRadius.circular(13),
                                       border: Border.all(
                                         color: done
                                             ? StaffOpsColors.emerald
                                             : sel || unlocked
-                                                ? StaffOpsColors.primaryDark
-                                                : StaffOpsColors.border,
+                                                ? StaffOpsColors.primary
+                                                : borderCol,
                                       ),
                                     ),
                                     child: Text(
@@ -443,8 +465,8 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
                                             : sel
                                                 ? Colors.white
                                                 : unlocked
-                                                    ? StaffOpsColors.primaryDark
-                                                    : StaffOpsColors.textMuted,
+                                                    ? StaffOpsColors.primary
+                                                    : textMuted,
                                       ),
                                     ),
                                   ),
@@ -490,7 +512,7 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
                               Text(
                                 'Switch the school to $nextSession to archive $_activeSession fees and start with a clean slate.',
                                 style: TextStyle(
-                                  color: Colors.white.withAlpha(225),
+                                  color: Colors.white.withValues(alpha: 0.88),
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -529,9 +551,9 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: cardBg,
                             borderRadius: BorderRadius.circular(22),
-                            border: Border.all(color: StaffOpsColors.border),
+                            border: Border.all(color: borderCol),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -542,9 +564,10 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
                                 children: [
                                   Text(
                                     'Class $_selectedGrade (${_students.length})',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w900,
+                                      color: textPrimary,
                                     ),
                                   ),
                                   ElevatedButton.icon(
@@ -567,15 +590,21 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
                               const SizedBox(height: 8),
                               TextField(
                                 onChanged: (v) => setState(() => _search = v),
+                                style: TextStyle(color: textPrimary),
                                 decoration: InputDecoration(
                                   hintText: 'Find student to change status...',
                                   prefixIcon:
                                       const Icon(Icons.search, size: 17),
                                   filled: true,
-                                  fillColor: StaffOpsColors.bg,
+                                  fillColor: inputBg,
                                   isDense: true,
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(13),
+                                    borderSide: BorderSide(color: borderCol),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(13),
+                                    borderSide: BorderSide(color: borderCol),
                                   ),
                                 ),
                               ),
@@ -611,14 +640,17 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
                               margin: const EdgeInsets.only(bottom: 10),
                               padding: const EdgeInsets.all(13),
                               decoration: BoxDecoration(
-                                color: Colors.white,
+                                color: cardBg,
                                 borderRadius: BorderRadius.circular(18),
                                 border: Border.all(
                                   color: action == 'PROMOTE'
-                                      ? StaffOpsColors.emerald.withAlpha(110)
+                                      ? StaffOpsColors.emerald
+                                          .withValues(alpha: 0.45)
                                       : action == 'REPEAT'
-                                          ? StaffOpsColors.amber.withAlpha(120)
-                                          : StaffOpsColors.rose.withAlpha(120),
+                                          ? StaffOpsColors.amber
+                                              .withValues(alpha: 0.45)
+                                          : StaffOpsColors.rose
+                                              .withValues(alpha: 0.45),
                                 ),
                               ),
                               child: Column(
@@ -631,9 +663,10 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
                                       Expanded(
                                         child: Text(
                                           (stu['name'] ?? '').toString(),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 13.5,
                                             fontWeight: FontWeight.w800,
+                                            color: textPrimary,
                                           ),
                                         ),
                                       ),
@@ -651,9 +684,9 @@ class _AdminSessionUpgradeScreenState extends State<AdminSessionUpgradeScreen> {
                                   ),
                                   Text(
                                     'ID: ${stu['enrollmentNo'] ?? 'N/A'}',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 11,
-                                      color: StaffOpsColors.textMuted,
+                                      color: textMuted,
                                     ),
                                   ),
                                   const SizedBox(height: 8),

@@ -52,6 +52,7 @@ const userSchema = new mongoose.Schema({
         manageDatesheet: { type: Boolean, default: false },
         manageStaffAttendance: { type: Boolean, default: false },
         viewTeachingLogs: { type: Boolean, default: false },
+        manageTeachingPlans: { type: Boolean, default: false },
         manageArrangements: { type: Boolean, default: false },
         manageFeedback: { type: Boolean, default: false },
         manageNotices: { type: Boolean, default: false },

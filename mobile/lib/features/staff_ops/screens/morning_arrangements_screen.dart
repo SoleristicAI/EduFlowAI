@@ -50,7 +50,8 @@ class _MorningArrangementsScreenState extends State<MorningArrangementsScreen> {
       if (mounted) {
         setState(() {
           _dayName = (d['dayName'] ?? '').toString();
-          _absentTeachersCount = (d['absentTeachersCount'] as num?)?.toInt() ?? 0;
+          _absentTeachersCount =
+              (d['absentTeachersCount'] as num?)?.toInt() ?? 0;
           _assignedCount = (d['assignedCount'] as num?)?.toInt() ?? 0;
           _slots = raw
               .whereType<Map<String, dynamic>>()
@@ -115,11 +116,13 @@ class _MorningArrangementsScreenState extends State<MorningArrangementsScreen> {
   void _openTeacherPicker(ArrangementSlot slot) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: StaffOpsColors.cardOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (sheetCtx) {
+        final textPrimary = StaffOpsColors.textDarkOf(sheetCtx);
+        final textMuted = StaffOpsColors.textMutedOf(sheetCtx);
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
@@ -129,28 +132,31 @@ class _MorningArrangementsScreenState extends State<MorningArrangementsScreen> {
               children: [
                 Text(
                   'Assign Cover • Class ${slot.grade} (${slot.subject})',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w900,
-                    color: StaffOpsColors.textDark,
+                    color: textPrimary,
                   ),
                 ),
                 Text(
                   '${slot.startTime} - ${slot.endTime} • Absent: ${slot.absentTeacherName}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: StaffOpsColors.textMuted,
+                    color: textMuted,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 12),
                 if (slot.freeTeachers.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 24),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
                     child: Center(
                       child: Text(
                         'No free teachers available in this period.',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: textMuted,
+                        ),
                       ),
                     ),
                   )
@@ -159,31 +165,38 @@ class _MorningArrangementsScreenState extends State<MorningArrangementsScreen> {
                     child: ListView.separated(
                       shrinkWrap: true,
                       itemCount: slot.freeTeachers.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      separatorBuilder: (_, __) => Divider(
+                        height: 1,
+                        color: StaffOpsColors.borderOf(sheetCtx),
+                      ),
                       itemBuilder: (_, idx) {
                         final ft = slot.freeTeachers[idx];
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: CircleAvatar(
                             backgroundColor: ft.teachesSubject
-                                ? StaffOpsColors.emerald.withAlpha(30)
-                                : StaffOpsColors.primary.withAlpha(30),
+                                ? StaffOpsColors.emerald.withValues(alpha: 0.16)
+                                : StaffOpsColors.primary
+                                    .withValues(alpha: 0.16),
                             child: Icon(
                               ft.teachesSubject
                                   ? Icons.star_rounded
                                   : Icons.person_rounded,
                               color: ft.teachesSubject
                                   ? StaffOpsColors.emerald
-                                  : StaffOpsColors.primaryDark,
+                                  : StaffOpsColors.primary,
                             ),
                           ),
                           title: Text(
                             ft.name,
-                            style: const TextStyle(fontWeight: FontWeight.w800),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: textPrimary,
+                            ),
                           ),
                           subtitle: Text(
                             '${ft.employeeId}${ft.teachesSubject ? ' • Subject Match' : ''} • ${ft.attendanceStatus}',
-                            style: const TextStyle(fontSize: 11.5),
+                            style: TextStyle(fontSize: 11.5, color: textMuted),
                           ),
                           trailing: ElevatedButton(
                             onPressed: () {
@@ -213,14 +226,17 @@ class _MorningArrangementsScreenState extends State<MorningArrangementsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cardBg = StaffOpsColors.cardOf(context);
+    final borderCol = StaffOpsColors.borderOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     return Scaffold(
-      backgroundColor: StaffOpsColors.bg,
+      backgroundColor: StaffOpsColors.bgOf(context),
       body: Column(
         children: [
           StaffOpsHeader(
             title: 'Morning Arrangements',
-            subtitle:
-                'Smart Free-Teacher Substitution Matcher • $_dayName',
+            subtitle: 'Smart Free-Teacher Substitution Matcher • $_dayName',
             onBack: () => Navigator.of(context).pop(),
             actions: [
               InkWell(
@@ -232,8 +248,11 @@ class _MorningArrangementsScreenState extends State<MorningArrangementsScreen> {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.white.withAlpha(45),
+                    color: Colors.white.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.3),
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -263,13 +282,13 @@ class _MorningArrangementsScreenState extends State<MorningArrangementsScreen> {
                   Row(
                     children: [
                       _statBox('Absent Staff', '$_absentTeachersCount',
-                          StaffOpsColors.rose),
+                          StaffOpsColors.rose, cardBg, borderCol, textMuted),
                       const SizedBox(width: 8),
                       _statBox('Periods', '${_slots.length}',
-                          StaffOpsColors.amber),
+                          StaffOpsColors.amber, cardBg, borderCol, textMuted),
                       const SizedBox(width: 8),
                       _statBox('Assigned', '$_assignedCount',
-                          StaffOpsColors.emerald),
+                          StaffOpsColors.emerald, cardBg, borderCol, textMuted),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -291,12 +310,12 @@ class _MorningArrangementsScreenState extends State<MorningArrangementsScreen> {
                         margin: const EdgeInsets.only(bottom: 12),
                         padding: const EdgeInsets.all(15),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: cardBg,
                           borderRadius: BorderRadius.circular(22),
                           border: Border.all(
                             color: slot.isAssigned
-                                ? StaffOpsColors.emerald.withAlpha(110)
-                                : StaffOpsColors.amber.withAlpha(120),
+                                ? StaffOpsColors.emerald.withValues(alpha: 0.45)
+                                : StaffOpsColors.amber.withValues(alpha: 0.45),
                           ),
                         ),
                         child: Column(
@@ -308,7 +327,7 @@ class _MorningArrangementsScreenState extends State<MorningArrangementsScreen> {
                               children: [
                                 OpsStatusPill(
                                   text: 'Class ${slot.grade}',
-                                  color: StaffOpsColors.primaryDark,
+                                  color: StaffOpsColors.primary,
                                 ),
                                 OpsStatusPill(
                                   text: slot.subject,
@@ -316,7 +335,7 @@ class _MorningArrangementsScreenState extends State<MorningArrangementsScreen> {
                                 ),
                                 OpsStatusPill(
                                   text: '${slot.startTime} - ${slot.endTime}',
-                                  color: StaffOpsColors.textMuted,
+                                  color: textMuted,
                                 ),
                               ],
                             ),
@@ -340,8 +359,8 @@ class _MorningArrangementsScreenState extends State<MorningArrangementsScreen> {
                                         vertical: 9,
                                       ),
                                       decoration: BoxDecoration(
-                                        color:
-                                            StaffOpsColors.emerald.withAlpha(24),
+                                        color: StaffOpsColors.emerald
+                                            .withValues(alpha: 0.14),
                                         borderRadius: BorderRadius.circular(14),
                                       ),
                                       child: Text(
@@ -370,7 +389,8 @@ class _MorningArrangementsScreenState extends State<MorningArrangementsScreen> {
                                 width: double.infinity,
                                 child: ElevatedButton.icon(
                                   onPressed: () => _openTeacherPicker(slot),
-                                  icon: const Icon(Icons.person_add_alt_1_rounded,
+                                  icon: const Icon(
+                                      Icons.person_add_alt_1_rounded,
                                       size: 16),
                                   label: Text(
                                     slot.freeTeachers.isEmpty
@@ -401,24 +421,31 @@ class _MorningArrangementsScreenState extends State<MorningArrangementsScreen> {
     );
   }
 
-  Widget _statBox(String label, String value, Color color) {
+  Widget _statBox(
+    String label,
+    String value,
+    Color color,
+    Color cardBg,
+    Color borderCol,
+    Color textMuted,
+  ) {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: cardBg,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: StaffOpsColors.border),
+          border: Border.all(color: borderCol),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               label.toUpperCase(),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 9.5,
                 fontWeight: FontWeight.w800,
-                color: StaffOpsColors.textMuted,
+                color: textMuted,
               ),
             ),
             const SizedBox(height: 4),

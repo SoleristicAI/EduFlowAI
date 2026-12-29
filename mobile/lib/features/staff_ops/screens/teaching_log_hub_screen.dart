@@ -94,8 +94,9 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
         final d = res.data as Map<String, dynamic>;
         final rawPeriods =
             d['scheduledPeriods'] is List ? d['scheduledPeriods'] as List : [];
-        final meta =
-            d['meta'] is Map<String, dynamic> ? d['meta'] as Map<String, dynamic> : {};
+        final meta = d['meta'] is Map<String, dynamic>
+            ? d['meta'] as Map<String, dynamic>
+            : {};
 
         if (mounted) {
           setState(() {
@@ -178,13 +179,15 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: StaffOpsColors.cardOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
+            final textPrimary = StaffOpsColors.textDarkOf(ctx);
+            final cardBg = StaffOpsColors.cardOf(ctx);
             return Padding(
               padding: EdgeInsets.fromLTRB(
                 18,
@@ -204,15 +207,15 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                           locked
                               ? 'Log Period ${slot.periodIndex > 0 ? 'P${slot.periodIndex}' : ''}'
                               : 'Log Extra Class',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w900,
-                            color: StaffOpsColors.textDark,
+                            color: textPrimary,
                           ),
                         ),
                         IconButton(
                           onPressed: () => Navigator.pop(sheetCtx),
-                          icon: const Icon(Icons.close_rounded),
+                          icon: Icon(Icons.close_rounded, color: textPrimary),
                         ),
                       ],
                     ),
@@ -222,10 +225,11 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                         width: double.infinity,
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: StaffOpsColors.primary.withAlpha(24),
+                          color: StaffOpsColors.primary.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(18),
                           border: Border.all(
-                            color: StaffOpsColors.primary.withAlpha(80),
+                            color:
+                                StaffOpsColors.primary.withValues(alpha: 0.35),
                           ),
                         ),
                         child: Column(
@@ -233,10 +237,10 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                           children: [
                             Text(
                               'Class ${slot.grade} • ${slot.subject}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w900,
-                                color: StaffOpsColors.textDark,
+                                color: textPrimary,
                               ),
                             ),
                             const SizedBox(height: 3),
@@ -247,7 +251,7 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                               style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                color: StaffOpsColors.primaryDark,
+                                color: StaffOpsColors.primary,
                               ),
                             ),
                           ],
@@ -257,7 +261,8 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                       if (_isAudit && _teachers.isNotEmpty) ...[
                         DropdownButtonFormField<String>(
                           value: teacherId,
-                          decoration: _dec('Faculty'),
+                          dropdownColor: cardBg,
+                          decoration: _dec(ctx, 'Faculty'),
                           items: [
                             const DropdownMenuItem(
                               value: '',
@@ -284,7 +289,8 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                                     value: _availableGrades.contains(grade)
                                         ? grade
                                         : _availableGrades.first,
-                                    decoration: _dec('Class *'),
+                                    dropdownColor: cardBg,
+                                    decoration: _dec(ctx, 'Class *'),
                                     items: _availableGrades
                                         .map((g) => DropdownMenuItem(
                                               value: g,
@@ -296,7 +302,8 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                                   )
                                 : TextField(
                                     controller: gradeCtrl,
-                                    decoration: _dec('Class (e.g. 10-A) *'),
+                                    decoration:
+                                        _dec(ctx, 'Class (e.g. 10-A) *'),
                                     onChanged: (v) => grade = v,
                                   ),
                           ),
@@ -307,7 +314,8 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                                     value: _availableSubjects.contains(subject)
                                         ? subject
                                         : _availableSubjects.first,
-                                    decoration: _dec('Subject *'),
+                                    dropdownColor: cardBg,
+                                    decoration: _dec(ctx, 'Subject *'),
                                     items: _availableSubjects
                                         .map((s) => DropdownMenuItem(
                                               value: s,
@@ -319,7 +327,7 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                                   )
                                 : TextField(
                                     controller: subjectCtrl,
-                                    decoration: _dec('Subject *'),
+                                    decoration: _dec(ctx, 'Subject *'),
                                     onChanged: (v) => subject = v,
                                   ),
                           ),
@@ -332,14 +340,15 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                         Expanded(
                           child: TextField(
                             controller: chapterCtrl,
-                            decoration: _dec('Chapter / Unit'),
+                            decoration: _dec(ctx, 'Chapter / Unit'),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: DropdownButtonFormField<String>(
                             value: teachingStatus,
-                            decoration: _dec('Progress'),
+                            dropdownColor: cardBg,
+                            decoration: _dec(ctx, 'Progress'),
                             items: const [
                               DropdownMenuItem(
                                   value: 'Started', child: Text('Started')),
@@ -360,15 +369,21 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                     TextField(
                       controller: topicCtrl,
                       maxLines: 2,
-                      decoration:
-                          _dec('Topic Taught Today *', hint: 'Enter the topic covered in this class...'),
+                      decoration: _dec(
+                        ctx,
+                        'Topic Taught Today *',
+                        hint: 'Enter the topic covered in this class...',
+                      ),
                     ),
                     const SizedBox(height: 10),
                     TextField(
                       controller: hwCtrl,
                       maxLines: 2,
-                      decoration: _dec('Homework (Optional)',
-                          hint: 'e.g. Solve Exercise 4.2 Q1 to Q5'),
+                      decoration: _dec(
+                        ctx,
+                        'Homework (Optional)',
+                        hint: 'e.g. Solve Exercise 4.2 Q1 to Q5',
+                      ),
                     ),
                     CheckboxListTile(
                       value: syncToDiary,
@@ -379,7 +394,7 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
-                          color: StaffOpsColors.primaryDark,
+                          color: StaffOpsColors.primary,
                         ),
                       ),
                       onChanged: (v) =>
@@ -434,8 +449,7 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                                 }
                               },
                         icon: const Icon(Icons.save_rounded, size: 18),
-                        label: Text(
-                            saving ? 'Saving...' : 'Save Teaching Log'),
+                        label: Text(saving ? 'Saving...' : 'Save Teaching Log'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: StaffOpsColors.primaryDark,
                           foregroundColor: Colors.white,
@@ -456,15 +470,20 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
     );
   }
 
-  InputDecoration _dec(String label, {String? hint}) => InputDecoration(
+  InputDecoration _dec(BuildContext ctx, String label, {String? hint}) =>
+      InputDecoration(
         labelText: label,
         hintText: hint,
         filled: true,
-        fillColor: StaffOpsColors.bg,
+        fillColor: StaffOpsColors.inputBgOf(ctx),
         isDense: true,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: StaffOpsColors.border),
+          borderSide: BorderSide(color: StaffOpsColors.borderOf(ctx)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: StaffOpsColors.borderOf(ctx)),
         ),
       );
 
@@ -477,7 +496,7 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
     }).toList();
 
     return Scaffold(
-      backgroundColor: StaffOpsColors.bg,
+      backgroundColor: StaffOpsColors.bgOf(context),
       body: Column(
         children: [
           StaffOpsHeader(
@@ -523,13 +542,11 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                   ),
                 ),
                 IconButton(
-                  onPressed:
-                      _dateStr == _todayStr ? null : () => _shiftDate(1),
+                  onPressed: _dateStr == _todayStr ? null : () => _shiftDate(1),
                   icon: Icon(
                     Icons.chevron_right_rounded,
-                    color: _dateStr == _todayStr
-                        ? Colors.white38
-                        : Colors.white,
+                    color:
+                        _dateStr == _todayStr ? Colors.white38 : Colors.white,
                   ),
                 ),
               ],
@@ -541,13 +558,12 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  // KPI Strip
                   Row(
                     children: [
                       _kpiMini(
                         'Periods',
                         '${_isAudit ? (_summary['expectedPeriods'] ?? 0) : (_summary['totalPeriods'] ?? 0)}',
-                        StaffOpsColors.primaryDark,
+                        StaffOpsColors.primary,
                       ),
                       const SizedBox(width: 8),
                       _kpiMini(
@@ -564,8 +580,6 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-
-                  // Status Filter Chips
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
@@ -578,8 +592,6 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                       ],
                     ),
                   ),
-
-                  // Class Coverage Pills in Audit Mode
                   if (_isAudit && _classCoverage.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     SingleChildScrollView(
@@ -607,8 +619,7 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                                     'Class $g (${c['loggedCount']}/${c['expectedPeriods']})'),
                                 selected: sel,
                                 onSelected: (_) {
-                                  setState(
-                                      () => _gradeFilter = sel ? '' : g);
+                                  setState(() => _gradeFilter = sel ? '' : g);
                                   _fetchLogs();
                                 },
                               ),
@@ -618,9 +629,7 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                       ),
                     ),
                   ],
-
                   const SizedBox(height: 14),
-
                   if (_loading)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 60),
@@ -653,16 +662,21 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
 
   Widget _buildSlotCard(TeachingPeriodSlot slot) {
     final log = slot.log;
+    final cardBg = StaffOpsColors.cardOf(context);
+    final inputBg = StaffOpsColors.inputBgOf(context);
+    final textPrimary = StaffOpsColors.textDarkOf(context);
+    final textMuted = StaffOpsColors.textMutedOf(context);
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardBg,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
           color: log != null
-              ? StaffOpsColors.emerald.withAlpha(110)
-              : StaffOpsColors.amber.withAlpha(110),
+              ? StaffOpsColors.emerald.withValues(alpha: 0.45)
+              : StaffOpsColors.amber.withValues(alpha: 0.45),
         ),
       ),
       child: Column(
@@ -678,11 +692,11 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                     if (slot.periodIndex > 0)
                       OpsStatusPill(
                         text: 'P${slot.periodIndex}',
-                        color: StaffOpsColors.textDark,
+                        color: textPrimary,
                       ),
                     OpsStatusPill(
                       text: 'Class ${slot.grade}',
-                      color: StaffOpsColors.primaryDark,
+                      color: StaffOpsColors.primary,
                     ),
                     OpsStatusPill(
                       text: slot.subject,
@@ -710,10 +724,10 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
             '${slot.room.isNotEmpty && slot.room != 'N/A' ? ' • Room ${slot.room}' : ''}'
             '${_isAudit && slot.teacherName.isNotEmpty ? ' • ${slot.teacherName}' : ''}'
             '${slot.coveringFor.isNotEmpty ? ' • For ${slot.coveringFor}' : ''}',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w700,
-              color: StaffOpsColors.textMuted,
+              color: textMuted,
             ),
           ),
           const SizedBox(height: 10),
@@ -722,7 +736,7 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: StaffOpsColors.bg,
+                color: inputBg,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Column(
@@ -731,18 +745,18 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                   if (log.chapterName.isNotEmpty)
                     Text(
                       'CHAPTER: ${log.chapterName.toUpperCase()}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
-                        color: StaffOpsColors.textMuted,
+                        color: textMuted,
                       ),
                     ),
                   Text(
                     log.topicTaught,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w800,
-                      color: StaffOpsColors.textDark,
+                      color: textPrimary,
                     ),
                   ),
                   if (log.homeworkText.isNotEmpty) ...[
@@ -752,7 +766,7 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: StaffOpsColors.primaryDark,
+                        color: StaffOpsColors.primary,
                       ),
                     ),
                   ],
@@ -764,7 +778,7 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(11),
               decoration: BoxDecoration(
-                color: StaffOpsColors.amber.withAlpha(22),
+                color: StaffOpsColors.amber.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: const Text(
@@ -772,7 +786,7 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFFB45309),
+                  color: StaffOpsColors.amber,
                 ),
               ),
             ),
@@ -812,10 +826,10 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
                     : (_isAudit ? 'Fill Log' : 'Log Topic')),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: log != null
-                      ? StaffOpsColors.primary.withAlpha(32)
+                      ? StaffOpsColors.primary.withValues(alpha: 0.18)
                       : StaffOpsColors.primaryDark,
                   foregroundColor:
-                      log != null ? StaffOpsColors.primaryDark : Colors.white,
+                      log != null ? StaffOpsColors.primary : Colors.white,
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
@@ -838,19 +852,19 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: StaffOpsColors.cardOf(context),
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: StaffOpsColors.border),
+          border: Border.all(color: StaffOpsColors.borderOf(context)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               label.toUpperCase(),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 9.5,
                 fontWeight: FontWeight.w800,
-                color: StaffOpsColors.textMuted,
+                color: StaffOpsColors.textMutedOf(context),
               ),
             ),
             const SizedBox(height: 3),
@@ -875,10 +889,13 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
         decoration: BoxDecoration(
-          color: active ? StaffOpsColors.primary : Colors.white,
+          color:
+              active ? StaffOpsColors.primary : StaffOpsColors.cardOf(context),
           borderRadius: BorderRadius.circular(13),
           border: Border.all(
-            color: active ? StaffOpsColors.primary : StaffOpsColors.border,
+            color: active
+                ? StaffOpsColors.primary
+                : StaffOpsColors.borderOf(context),
           ),
         ),
         child: Text(
@@ -886,7 +903,7 @@ class _TeachingLogHubScreenState extends State<TeachingLogHubScreen> {
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: FontWeight.w800,
-            color: active ? Colors.white : StaffOpsColors.textMuted,
+            color: active ? Colors.white : StaffOpsColors.textMutedOf(context),
           ),
         ),
       ),
