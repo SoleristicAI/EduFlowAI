@@ -45,7 +45,12 @@ android {
    buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
-            // Baaki dono proguard/minify wali lines maine yahan se hata di hain
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 }

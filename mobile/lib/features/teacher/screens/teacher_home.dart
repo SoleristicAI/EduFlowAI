@@ -302,6 +302,7 @@ class _TeacherHomeState extends ConsumerState<TeacherHome> {
       {'title': 'Teach Log', 'icon': Icons.edit_note_rounded, 'path': '/teaching-logs'},
       {'title': 'My QR Att.', 'icon': Icons.qr_code_scanner_rounded, 'path': '/staff/my-attendance'},
       {'title': 'Payslips', 'icon': Icons.account_balance_wallet_rounded, 'path': '/staff/my-payslips'},
+      {'title': 'My Bus', 'icon': Icons.directions_bus_rounded, 'path': '/transport'},
     ];
 
     // If user is searching from Navbar, search across ALL modules

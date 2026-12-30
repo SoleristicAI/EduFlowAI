@@ -89,7 +89,7 @@ class _LayoutWrapperState extends ConsumerState<LayoutWrapper> {
             ),
           ),
 
-          if ((widget.role == 'student' || widget.role == 'teacher') && isMobile)
+          if (widget.role != 'superadmin' && widget.role != 'admin' && isMobile)
             Positioned(
               left: 0,
               right: 0,

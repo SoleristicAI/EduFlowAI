@@ -89,6 +89,11 @@ const userSchema = new mongoose.Schema({
         type: Date, 
         default: null 
     },
+
+    staffTransportFeeOverride: {
+        mode: { type: String, enum: ['INHERIT', 'FREE', 'CUSTOM'], default: 'INHERIT' },
+        customFee: { type: Number, default: 0 }
+    },
     
     academicHistory: [{
         session: String,       

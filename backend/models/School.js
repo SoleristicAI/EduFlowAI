@@ -102,6 +102,13 @@ const schoolSchema = new mongoose.Schema({
         workingDaysPerMonth: { type: Number, default: 26 }    // Salary per-day divisor
     },
 
+    // 🔥 TRANSPORT POLICY & HARDWARE GPS CONFIG 🔥
+    transportSettings: {
+        staffTransportMode: { type: String, enum: ['FREE', 'PAID'], default: 'FREE' },
+        approachingRadiusMeters: { type: Number, default: 1200 }, // ~4-5 mins before stop
+        hardwareGpsWebhookKey: { type: String, default: '' }
+    },
+
     isDeleted: { type: Boolean, default: false }
 }, { timestamps: true });
 

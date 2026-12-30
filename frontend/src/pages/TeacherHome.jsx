@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   CheckSquare, Users, FilePlus, CalendarDays, Bot, Megaphone, MessageCircle,
-  Calendar, Layers, Video, BarChart3, Clock, CheckCircle2, XCircle,
+  Calendar, Layers, Video, BarChart3, Clock, CheckCircle2, XCircle,Bus,
   AlertCircle, FileText, ArrowRight, Bell, Sparkles, QrCode, Shuffle, BookOpenCheck, Wallet, Zap, ClipboardCheck, MessageSquare, Radio
 } from 'lucide-react';
 import API from '../api';
@@ -141,6 +141,13 @@ const TeacherHome = ({ user, searchQuery }) => {
       path: '/teacher/notices',
       iconBox: 'bg-blue-50 text-[#42A5F5] group-hover:bg-[#42A5F5] group-hover:text-white'
     },
+    {
+    title: 'My Bus & GPS',
+    subtitle: 'Live bus tracking & fee status',
+    icon: <Bus size={22} />,
+    path: '/transport',
+    iconBox: 'bg-sky-50 text-sky-600 group-hover:bg-sky-500 group-hover:text-white'
+  },
     {
       title: 'Support Center',
       subtitle: 'Student help & doubts',

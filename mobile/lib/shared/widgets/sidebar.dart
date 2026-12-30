@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/services/driver_location_service.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/theme_provider.dart';
@@ -114,6 +115,7 @@ class _SidebarState extends ConsumerState<Sidebar> {
 
   void _handleLogout() async {
     GlobalSidebarController.close();
+    await DriverLocationService().stopTracking();
     final prefs = await SharedPreferences.getInstance();
     final backup = prefs.getString('superadmin_backup');
     ref.read(themeProvider.notifier).resetTheme();
@@ -1277,6 +1279,13 @@ class _SidebarState extends ConsumerState<Sidebar> {
                 onTap: _navigate,
                 isDarkMode: isDarkMode,
               ),
+              _MenuItem(
+             icon: Icons.directions_bus_rounded,
+             label: "My Bus & GPS",
+             path: '/transport',
+             onTap: _navigate,
+             isDarkMode: isDarkMode,
+           ),
             ],
             isDarkMode,
           ),
@@ -1363,6 +1372,13 @@ class _SidebarState extends ConsumerState<Sidebar> {
                 onTap: _navigate,
                 isDarkMode: isDarkMode,
               ),
+              _MenuItem(
+             icon: Icons.directions_bus_rounded,
+             label: "My Bus & GPS",
+             path: '/transport',
+             onTap: _navigate,
+             isDarkMode: isDarkMode,
+           ),
             ],
             isDarkMode,
           ),
@@ -1745,6 +1761,13 @@ class _SidebarState extends ConsumerState<Sidebar> {
                 onTap: _navigate,
                 isDarkMode: isDarkMode,
               ),
+              _MenuItem(
+             icon: Icons.directions_bus_rounded,
+             label: "My Bus & GPS",
+             path: '/transport',
+             onTap: _navigate,
+             isDarkMode: isDarkMode,
+           ),
             ],
             isDarkMode,
           ),
@@ -1892,6 +1915,13 @@ class _SidebarState extends ConsumerState<Sidebar> {
                 onTap: _navigate,
                 isDarkMode: isDarkMode,
               ),
+              _MenuItem(
+             icon: Icons.directions_bus_rounded,
+             label: "My Bus & GPS",
+             path: '/transport',
+             onTap: _navigate,
+             isDarkMode: isDarkMode,
+           ),
             ],
             isDarkMode,
           ),

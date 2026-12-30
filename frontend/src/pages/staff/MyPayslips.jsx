@@ -63,12 +63,13 @@ const MyPayslips = () => {
             body: [
                 ['Basic / Monthly Salary', formatINR(earn.baseSalary || slip.baseSalary), 'Attendance / Late Deduction', formatINR(ded.attendanceDeduction || 0)],
                 ['Bonus / Incentive', formatINR(earn.bonus || 0), 'Mid-Month Advance Cut', formatINR(ded.advanceDeduction || 0)],
+                ['', '', 'Transport Fee Deduction', formatINR(ded.transportDeduction || 0)],
                 ['', '', 'Other Deductions', formatINR(ded.otherDeduction || 0)],
                 [
                     { content: 'Total Gross', styles: { fontStyle: 'bold' } },
                     { content: formatINR((earn.baseSalary || slip.baseSalary) + (earn.bonus || 0)), styles: { fontStyle: 'bold' } },
                     { content: 'Total Deductions', styles: { fontStyle: 'bold' } },
-                    { content: formatINR((ded.attendanceDeduction || 0) + (ded.advanceDeduction || 0) + (ded.otherDeduction || 0)), styles: { fontStyle: 'bold' } }
+                    { content: formatINR((ded.attendanceDeduction || 0) + (ded.advanceDeduction || 0) + (ded.transportDeduction || 0) + (ded.otherDeduction || 0)), styles: { fontStyle: 'bold' } }
                 ]
             ],
             headStyles: { fillColor: [66, 165, 245] },
@@ -137,7 +138,7 @@ const MyPayslips = () => {
                     slips.map((slip) => {
                         const att = slip.attendanceBreakdown || {};
                         const ded = slip.deductions || {};
-                        const totalDed = (ded.attendanceDeduction || 0) + (ded.advanceDeduction || 0) + (ded.otherDeduction || 0);
+                        const totalDed = (ded.attendanceDeduction || 0) + (ded.advanceDeduction || 0) + (ded.transportDeduction || 0) + (ded.otherDeduction || 0);
                         return (
                             <div key={slip._id} className="bg-white rounded-[2rem] border border-[#DDE3EA] shadow-sm p-5 sm:p-6 space-y-4">
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -186,6 +187,12 @@ const MyPayslips = () => {
                                 <p className="text-[11px] font-bold text-slate-400">
                                     Attendance: Present {att.present || 0} • Late {att.late || 0} • Half-Day {att.halfDay || 0} • Absent {att.absent || 0} • Paid Leave {att.paidLeave || 0}
                                 </p>
+                                {Number(ded.transportDeduction || 0) > 0 && (
+                                 <p className="text-xs font-bold text-rose-500">
+                                     Transport Fee Deduction: -₹{Math.round(ded.transportDeduction).toLocaleString('en-IN')}
+                                     {ded.transportDeductionNote ? ` (${ded.transportDeductionNote})` : ''}
+                                 </p>
+                             )}
                             </div>
                         );
                     })

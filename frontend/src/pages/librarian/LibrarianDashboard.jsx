@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { 
     BookOpen, Users, BookMarked, AlertCircle, 
-    ArrowRightLeft, Search, Settings, BarChart3, PlusCircle 
+    ArrowRightLeft, Search, Settings, BarChart3, PlusCircle,
+    Bus, QrCode, Wallet
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import API from '../../api';
@@ -74,6 +75,15 @@ const LibrarianDashboard = () => {
                         </button>
                         <button onClick={() => navigate('/library/catalogue')} className="bg-slate-800 text-white px-5 py-3 rounded-[1.2rem] font-black uppercase tracking-widest text-[11px] flex items-center gap-2 hover:bg-slate-700 shadow-md transition-all active:scale-95 shrink-0">
                             <Search size={16} /> Search Catalogue
+                        </button>
+                        <button onClick={() => navigate('/transport')} className="bg-[#42A5F5] text-white px-5 py-3 rounded-[1.2rem] font-black uppercase tracking-widest text-[11px] flex items-center gap-2 hover:bg-blue-600 shadow-md shadow-blue-500/20 transition-all active:scale-95 shrink-0">
+                            <Bus size={16} /> My Bus &amp; GPS
+                        </button>
+                        <button onClick={() => navigate('/staff/my-attendance')} className="bg-emerald-500 text-white px-5 py-3 rounded-[1.2rem] font-black uppercase tracking-widest text-[11px] flex items-center gap-2 hover:bg-emerald-600 shadow-md shadow-emerald-500/20 transition-all active:scale-95 shrink-0">
+                            <QrCode size={16} /> My Attendance
+                        </button>
+                        <button onClick={() => navigate('/staff/my-payslips')} className="bg-white text-slate-700 border border-slate-200 px-5 py-3 rounded-[1.2rem] font-black uppercase tracking-widest text-[11px] flex items-center gap-2 hover:border-[#42A5F5] hover:text-[#42A5F5] shadow-sm transition-all active:scale-95 shrink-0">
+                            <Wallet size={16} /> My Payslips
                         </button>
                     </div>
                 </div>

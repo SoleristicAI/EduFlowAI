@@ -5,9 +5,11 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../core/network/api_client.dart';
 import '../models/staff_ops_models.dart';
 import '../widgets/staff_ops_widgets.dart';
+import 'package:image_picker/image_picker.dart';
 
 class MyStaffAttendanceScreen extends StatefulWidget {
-  const MyStaffAttendanceScreen({super.key});
+  final bool autoScan;
+  const MyStaffAttendanceScreen({super.key, this.autoScan = false});
 
   @override
   State<MyStaffAttendanceScreen> createState() =>
@@ -31,6 +33,11 @@ class _MyStaffAttendanceScreenState extends State<MyStaffAttendanceScreen> {
   void initState() {
     super.initState();
     _fetchAll();
+    if (widget.autoScan) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _openCameraQrScanner();
+    });
+  }
   }
 
   @override
@@ -44,8 +51,7 @@ class _MyStaffAttendanceScreenState extends State<MyStaffAttendanceScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg, style: const TextStyle(fontWeight: FontWeight.w700)),
-        backgroundColor:
-            isError ? StaffOpsColors.rose : StaffOpsColors.emerald,
+        backgroundColor: isError ? StaffOpsColors.rose : StaffOpsColors.emerald,
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -859,13 +865,14 @@ class _QrCameraScannerPageState extends State<_QrCameraScannerPage>
   late final MobileScannerController _controller;
   bool _handled = false;
   bool _torchOn = false;
+  bool _analyzingPhoto = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _controller = MobileScannerController(
-      detectionSpeed: DetectionSpeed.normal,
+      detectionSpeed: DetectionSpeed.noDuplicates,
       facing: CameraFacing.back,
       formats: const [BarcodeFormat.qrCode],
       autoStart: true,
@@ -874,12 +881,54 @@ class _QrCameraScannerPageState extends State<_QrCameraScannerPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_controller.value.hasCameraPermission) return;
+    if (!_controller.value.isInitialized) return;
     if (state == AppLifecycleState.resumed) {
       _controller.start();
-    } else if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
+    } else if (state == AppLifecycleState.paused) {
       _controller.stop();
+    }
+  }
+
+  Future<void> _snapQrFallback() async {
+    setState(() => _analyzingPhoto = true);
+    try {
+      final picker = ImagePicker();
+      final XFile? photo = await picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 85,
+      );
+      if (photo == null) {
+        if (mounted) setState(() => _analyzingPhoto = false);
+        return;
+      }
+      final capture = await _controller.analyzeImage(photo.path);
+      final code = capture?.barcodes
+          .map((b) => b.rawValue?.trim() ?? '')
+          .firstWhere((v) => v.isNotEmpty, orElse: () => '');
+      if (code != null && code.isNotEmpty && mounted) {
+        _handled = true;
+        Navigator.of(context).pop(code);
+        return;
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No QR detected in photo. Hold closer & try again.'),
+            backgroundColor: StaffOpsColors.rose,
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not read QR photo. Use Token option.'),
+            backgroundColor: StaffOpsColors.rose,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _analyzingPhoto = false);
     }
   }
 
@@ -912,8 +961,8 @@ class _QrCameraScannerPageState extends State<_QrCameraScannerPage>
               }
             },
             errorBuilder: (ctx, error, child) {
-              final isPerm =
-                  error.errorCode == MobileScannerErrorCode.permissionDenied;
+              final isPerm = error.errorCode ==
+                  MobileScannerErrorCode.permissionDenied;
               return Center(
                 child: Padding(
                   padding: const EdgeInsets.all(28),
@@ -923,13 +972,13 @@ class _QrCameraScannerPageState extends State<_QrCameraScannerPage>
                       const Icon(
                         Icons.videocam_off_rounded,
                         color: Colors.redAccent,
-                        size: 54,
+                        size: 52,
                       ),
                       const SizedBox(height: 14),
                       Text(
                         isPerm
                             ? 'Camera Permission Required'
-                            : 'Camera Failed to Start (${error.errorCode.name})',
+                            : 'Live Camera Unavailable',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: Colors.white,
@@ -940,18 +989,19 @@ class _QrCameraScannerPageState extends State<_QrCameraScannerPage>
                       const SizedBox(height: 8),
                       Text(
                         isPerm
-                            ? 'Allow Camera access for EduFlowAI in Phone Settings to scan the Staff Attendance QR.'
-                            : (error.errorDetails?.message ??
-                                'Close any other app using the camera and tap Retry.'),
+                            ? 'Allow Camera access for EduFlowAI in Phone Settings.'
+                            : 'Tap Retry or use Snap QR Photo below.',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: Colors.white70,
                           fontSize: 12.5,
                         ),
                       ),
-                      const SizedBox(height: 20),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      const SizedBox(height: 18),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
                         children: [
                           ElevatedButton.icon(
                             onPressed: () async {
@@ -959,13 +1009,21 @@ class _QrCameraScannerPageState extends State<_QrCameraScannerPage>
                               await _controller.start();
                             },
                             icon: const Icon(Icons.refresh_rounded, size: 17),
-                            label: const Text('Retry Camera'),
+                            label: const Text('Retry'),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: StaffOpsColors.primary,
                               foregroundColor: Colors.white,
                             ),
                           ),
-                          const SizedBox(width: 10),
+                          ElevatedButton.icon(
+                            onPressed: _analyzingPhoto ? null : _snapQrFallback,
+                            icon: const Icon(Icons.camera_alt_rounded, size: 17),
+                            label: Text(_analyzingPhoto ? 'Reading...' : 'Snap QR'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: StaffOpsColors.emerald,
+                              foregroundColor: Colors.white,
+                            ),
+                          ),
                           OutlinedButton(
                             onPressed: () => Navigator.of(context).pop(),
                             style: OutlinedButton.styleFrom(
@@ -1082,29 +1140,49 @@ class _QrCameraScannerPageState extends State<_QrCameraScannerPage>
             ),
           ),
           Positioned(
-            bottom: 34,
-            left: 24,
-            right: 24,
+            bottom: 28,
+            left: 20,
+            right: 20,
             child: SafeArea(
               top: false,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Text(
-                  'Point the camera at the live 45-second QR on the Staff Attendance Desk.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Text(
+                        'Point camera at the live 45s Desk QR',
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    onPressed: _analyzingPhoto ? null : _snapQrFallback,
+                    icon: const Icon(Icons.camera_alt_rounded, size: 16),
+                    label: Text(_analyzingPhoto ? '...' : 'Snap'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: StaffOpsColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

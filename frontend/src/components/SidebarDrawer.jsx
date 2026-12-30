@@ -245,6 +245,15 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                         </button>
                                     )}
 
+                                    {user?.role === 'driver' && (
+                                        <button onClick={() => handleNavigation('/driver/home')} className="flex flex-col items-center gap-1 group">
+                                            <div className="bg-white text-[#42A5F5] p-2.5 rounded-full shadow-md active:scale-90 transition-all">
+                                                <Bus size={18} />
+                                            </div>
+                                            <span className="text-[11px] font-bold text-white italic">My Bus</span>
+                                        </button>
+                                    )}
+
                                     {user?.role === 'librarian' && (
                                         <button onClick={() => handleNavigation('/library/issue')} className="flex flex-col items-center gap-1 group">
                                             <div className="bg-white text-[#42A5F5] p-2.5 rounded-full shadow-md active:scale-90 transition-all">
@@ -913,6 +922,20 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                         </div>
                                                         <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
                                                     </button>
+
+                                                    <button
+                                                        onClick={() => handleNavigation('/transport')}
+                                                        className="w-full flex items-center justify-between group/item"
+                                                    >
+                                                        <div className="flex items-center gap-4 text-left">
+                                                            <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                <Bus size={20} />
+                                                            </div>
+                                                            <span className="font-bold text-slate-700 text-[15px] italic">My Bus &amp; GPS</span>
+                                                        </div>
+                                                        <ChevronRight className="text-black group-hover/item:translate-x-1 transition-transform" size={20} />
+                                                    </button>
+
                                                 </div>
                                             </div>
                                         </div>
@@ -1029,6 +1052,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                             items: [
                                                 { label: 'My Attendance & QR', path: '/staff/my-attendance', icon: <Clock size={20} /> },
                                                 { label: 'My Payslips', path: '/staff/my-payslips', icon: <Wallet size={20} /> },
+                                                { label: 'My Bus & GPS', path: '/transport', icon: <Bus size={20} /> },
                                                 { label: 'Send Notice', path: '/teacher/notices', icon: <Bot size={20} /> },
                                                 { label: 'Notice Board', path: '/notice-feed', icon: <Megaphone size={20} /> }
                                             ]
@@ -1601,6 +1625,20 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                         </div>
                                                         <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
                                                     </button>
+
+                                                    <button
+                                                        onClick={() => handleNavigation('/transport')}
+                                                        className="w-full flex items-center justify-between group/item"
+                                                    >
+                                                        <div className="flex items-center gap-4 text-left">
+                                                            <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                <Bus size={20} />
+                                                            </div>
+                                                            <span className="font-bold text-slate-700 text-[15px] italic">My Bus &amp; GPS</span>
+                                                        </div>
+                                                        <ChevronRight className="text-black group-hover/item:translate-x-1 transition-transform" size={20} />
+                                                    </button>
+
                                                 </div>
                                             </div>
                                         </div>
@@ -1705,6 +1743,7 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                             items: [
                                                 { label: 'My Attendance & QR', path: '/staff/my-attendance', icon: <QrCode size={20} /> },
                                                 { label: 'My Payslips', path: '/staff/my-payslips', icon: <Wallet size={20} /> },
+                                                { label: 'My Bus & GPS', path: '/transport', icon: <Bus size={20}/> },
                                                 { label: 'Notice Board', path: '/notice-feed', icon: <Megaphone size={20} /> }
                                             ]
                                         }
@@ -1745,6 +1784,69 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
                                                                         </span>
                                                                     </div>
                                                                     <ChevronRight size={20} className="text-black group-hover/item:translate-x-1 transition-transform" />
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </>
+                                    );
+                                })()}
+
+                                {user?.role === 'driver' && (() => {
+                                    const driverGroups = [
+                                        {
+                                            title: 'Driver Portal',
+                                            items: [
+                                                { label: 'My Bus & Trips', path: '/driver/home', icon: <Bus size={20} /> },
+                                                { label: 'Notice Board', path: '/notice-feed', icon: <Megaphone size={20} /> }
+                                            ]
+                                        },
+                                        {
+                                            title: 'Self Service',
+                                            items: [
+                                                { label: 'My Attendance & QR', path: '/staff/my-attendance', icon: <QrCode size={20} /> },
+                                                { label: 'My Payslips', path: '/staff/my-payslips', icon: <Wallet size={20} /> }
+                                            ]
+                                        }
+                                    ];
+
+                                    return (
+                                        <>
+                                            {driverGroups.map((group) => (
+                                                <div key={group.title} className="mt-4 px-5">
+                                                    <div className="relative bg-white rounded-[2.4rem] p-3.5 shadow-md border border-slate-100 overflow-hidden group">
+                                                        <div className="absolute inset-0 pointer-events-none z-0 rounded-[2.4rem] overflow-hidden">
+                                                            <div
+                                                                className="absolute inset-[-100%] animate-[snake-rotate_4s_linear_infinite]"
+                                                                style={{
+                                                                    background: 'conic-gradient(from 0deg, transparent 0%, #ef4444 25%, transparent 50%, #ef4444 75%, transparent 100%)',
+                                                                }}
+                                                            />
+                                                            <div className="absolute inset-[2px] bg-white rounded-[2.4rem] z-10" />
+                                                        </div>
+
+                                                        <p className="text-[15px] font-bold text-slate-400 uppercase tracking-widest mb-3.5 ml-2 italic text-left relative z-10">
+                                                            {group.title}
+                                                        </p>
+
+                                                        <div className="space-y-3.5 relative z-10">
+                                                            {group.items.map((item) => (
+                                                                <button
+                                                                    key={item.path}
+                                                                    onClick={() => handleNavigation(item.path)}
+                                                                    className="w-full flex items-center justify-between group/item"
+                                                                >
+                                                                    <div className="flex items-center gap-4 text-left">
+                                                                        <div className="bg-red-50 text-red-500 p-3 rounded-2xl border border-red-100 group-hover/item:scale-110 transition-all">
+                                                                            {item.icon}
+                                                                        </div>
+                                                                        <span className="font-bold text-slate-700 text-[15px] italic">
+                                                                            {item.label}
+                                                                        </span>
+                                                                    </div>
+                                                                    <ChevronRight className="text-black group-hover/item:translate-x-1 transition-transform" size={20} />
                                                                 </button>
                                                             ))}
                                                         </div>

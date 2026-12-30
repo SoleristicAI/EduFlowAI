@@ -208,10 +208,22 @@ const AdminShell = ({ onSupportClick, children }) => {
                 ]
             }
         ] : []),
+        ...(hasTransportAccess ? [
+            {
+                category: 'Transport & Fleet',
+                items: [
+                    { id: 'transport-setup', title: 'Transport Command & Policy', route: '/admin/transport-setup', icon: <Bus size={18} /> },
+                    { id: 'transport-manage', title: 'Manage Fleet & Routes', route: '/transport/manage', icon: <Settings size={18} /> },
+                    { id: 'transport-assign', title: 'Bulk Assign Riders', route: '/transport/assign', icon: <Users size={18} /> },
+                    { id: 'transport-directory', title: 'Route Directory', route: '/transport/route-students', icon: <ClipboardList size={18} /> },
+                    { id: 'transport-attendance', title: 'Bus Boarding Logs', route: '/transport/attendance-viewer', icon: <CheckCircle size={18} /> },
+                    { id: 'transport-exemptions', title: 'Fee Exemptions', route: '/transport/exemptions', icon: <ShieldCheck size={18} /> },
+                ]
+            }
+        ] : []),
         {
             category: 'Campus & System',
             items: [
-                ...(hasTransportAccess ? [{ id: 'transport-setup', title: 'Transport Fleet', route: '/admin/transport-setup', icon: <Bus size={18} /> }] : []),
                 ...(hasLibraryAccess ? [{ id: 'library-setup', title: 'Digital Library', route: '/admin/library-setup', icon: <BookOpen size={18} /> }] : []),
                 ...(hasStandardFeatures ? [{ id: 'session-upgrade', title: 'Session Upgrade', route: '/admin/session-upgrade', icon: <Zap size={18} /> }] : []),
             ]

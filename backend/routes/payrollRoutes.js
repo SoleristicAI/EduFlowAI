@@ -389,7 +389,7 @@ router.post('/generate', protect, financeOnly, async (req, res) => {
         const month = req.body.month || getCurrentMonthIST(); // YYYY-MM
         const schoolId = req.user.schoolId;
 
-        const school = await School.findById(schoolId).select('activeSession staffSettings');
+        const school = await School.findById(schoolId).select('activeSession staffSettings transportSettings transportExemptMonths')
         const activeSession = school?.activeSession || '2026-2027';
         const lateRatio = school?.staffSettings?.lateToHalfDayRatio ?? 3;
         const defaultPaidLeaves = school?.staffSettings?.paidLeavesPerMonth ?? 1;
@@ -400,7 +400,7 @@ router.post('/generate', protect, financeOnly, async (req, res) => {
                 schoolId,
                 role: { $in: STAFF_ROLES },
                 status: { $nin: ['Left', 'Alumni'] }
-            }).select('name role employeeId baseSalary paidLeaveAllowance').lean(),
+            }).select('name role employeeId baseSalary paidLeaveAllowance transportRoute transportStop transportStartDate staffTransportFeeOverride').lean(),
             StaffAttendance.find({
                 schoolId,
                 date: { $regex: `^${month}` }
@@ -476,9 +476,36 @@ router.post('/generate', protect, financeOnly, async (req, res) => {
             const otherDeduction = staffDeductions.reduce((sum, p) => sum + (p.adjustmentAmount || 0), 0);
             const otherDeductionNote = staffDeductions.map((p) => p.reason).join('; ');
 
+            // Staff Transport Fee Auto-Deduction (Based on Admin Policy + Per-Staff Override + Exempt Months)
+         const [payYearNum, payMonthNum] = month.split('-').map(Number);
+         const isTransportExemptMonth = (school?.transportExemptMonths || []).some(
+             (ex) => Number(ex.year) === payYearNum && Number(ex.monthIndex) === (payMonthNum - 1)
+         );
+         let transportDeduction = 0;
+         let transportDeductionNote = '';
+
+         if (st.transportRoute && !isTransportExemptMonth) {
+             const startDt = st.transportStartDate ? new Date(st.transportStartDate) : null;
+             const monthEndDt = new Date(payYearNum, payMonthNum, 0, 23, 59, 59);
+             const activeInMonth = !startDt || startDt <= monthEndDt;
+
+             if (activeInMonth) {
+                 const policyMode = school?.transportSettings?.staffTransportMode || 'FREE';
+                 const ovMode = st.staffTransportFeeOverride?.mode || 'INHERIT';
+
+                 if (ovMode === 'CUSTOM') {
+                     transportDeduction = Math.max(0, Math.round(Number(st.staffTransportFeeOverride?.customFee) || 0));
+                     transportDeductionNote = `Custom Staff Bus Fee (${st.transportStop?.stopName || 'Bus'})`;
+                 } else if (ovMode === 'INHERIT' && policyMode === 'PAID') {
+                     transportDeduction = Math.max(0, Math.round(Number(st.transportStop?.price) || 0));
+                     transportDeductionNote = `Staff Bus Fee (${st.transportStop?.stopName || 'Bus'})`;
+                 }
+             }
+         }
+
             const netPayable = Math.max(
                 0,
-                Math.round(baseSalary + bonus - attendanceDeduction - advanceDeduction - otherDeduction)
+                Math.round(baseSalary + bonus - attendanceDeduction - advanceDeduction - transportDeduction - otherDeduction)
             );
 
             await Payroll.findOneAndUpdate(
@@ -502,12 +529,14 @@ router.post('/generate', protect, financeOnly, async (req, res) => {
                         },
                         earnings: { baseSalary, bonus, bonusNote },
                         deductions: {
-                            attendanceDeduction,
-                            advanceDeduction,
-                            otherDeduction,
-                            otherDeductionNote,
-                            advanceIds
-                        },
+                         attendanceDeduction,
+                         advanceDeduction,
+                         transportDeduction,
+                         transportDeductionNote,
+                         otherDeduction,
+                         otherDeductionNote,
+                         advanceIds
+                     },
                         netPayable,
                         status: 'Draft',
                         generatedBy: req.user._id
@@ -589,13 +618,14 @@ router.get('/sheet', protect, financeOnly, async (req, res) => {
                 paidCount: rows.filter((r) => r.status === 'Paid').length,
                 totalBaseSalary: rows.reduce((s, r) => s + (Number(r.baseSalary) || 0), 0),
                 totalDeductions: rows.reduce(
-                    (s, r) =>
-                        s +
-                        (r.deductions?.attendanceDeduction || 0) +
-                        (r.deductions?.advanceDeduction || 0) +
-                        (r.deductions?.otherDeduction || 0),
-                    0
-                ),
+                 (s, r) =>
+                     s +
+                     (r.deductions?.attendanceDeduction || 0) +
+                     (r.deductions?.advanceDeduction || 0) +
+                     (r.deductions?.transportDeduction || 0) +
+                     (r.deductions?.otherDeduction || 0),
+                 0
+             ),
                 totalNetPayable,
                 totalPaidOut,
                 pendingProposalsCount,

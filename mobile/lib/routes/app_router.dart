@@ -530,9 +530,12 @@ final appRouter = GoRouter(
           builder: (context, state) => const MorningArrangementsScreen(),
         ),
         GoRoute(
-          path: '/staff/my-attendance',
-          builder: (context, state) => const MyStaffAttendanceScreen(),
-        ),
+       path: '/staff/my-attendance',
+       builder: (context, state) {
+         final autoScan = state.uri.queryParameters['autoScan'] == '1';
+         return MyStaffAttendanceScreen(autoScan: autoScan);
+       },
+     ),
         GoRoute(
           path: '/staff/my-payslips',
           builder: (context, state) => const MyPayslipsScreen(),

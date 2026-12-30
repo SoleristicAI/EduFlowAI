@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
 import '../constants/app_config.dart';
 
@@ -6,68 +7,125 @@ class SocketService {
   factory SocketService() => _instance;
   SocketService._internal();
 
-  late IO.Socket socket;
+  IO.Socket? _socket;
+
+  IO.Socket get socket {
+    if (_socket == null) {
+      initSocket();
+    }
+    return _socket!;
+  }
 
   void initSocket() {
-    // AppConfig se base URL uthayega (jaise tera backend render ya localhost par hai)
-    String baseUrl = AppConfig.baseUrl.replaceAll('/api', ''); 
+    if (_socket != null) {
+      if (!_socket!.connected) _socket!.connect();
+      return;
+    }
 
-    socket = IO.io(baseUrl, <String, dynamic>{
-      'transports': ['websocket'],
+    final String baseUrl = AppConfig.baseUrl.replaceAll('/api', '');
+
+    _socket = IO.io(baseUrl, <String, dynamic>{
+      'transports': ['websocket', 'polling'],
       'autoConnect': false,
+      'reconnection': true,
+      'reconnectionAttempts': 12,
+      'reconnectionDelay': 1500,
     });
 
-    socket.connect();
+    _socket!.connect();
 
-    socket.onConnect((_) {
-      print('⚡ Connected to WebSocket Server: ${socket.id}');
+    _socket!.onConnect((_) {
+      debugPrint('⚡ Socket Connected: ${_socket?.id}');
     });
 
-    socket.onDisconnect((_) {
-      print('🔌 Disconnected from WebSocket Server');
+    _socket!.onDisconnect((_) {
+      debugPrint('🔌 Socket Disconnected');
     });
   }
 
-  // Bus room join karne ke liye
   void joinBusRoom(String vehicleId) {
-    socket.emit('join_bus_room', vehicleId);
-    print('🚌 Joined room for bus: $vehicleId');
+    if (vehicleId.isEmpty) return;
+    initSocket();
+    _socket?.emit('join_bus_room', vehicleId);
   }
 
-  // Live Location bhejne ke liye
+  void joinFleetRoom(String schoolId) {
+    if (schoolId.isEmpty) return;
+    initSocket();
+    _socket?.emit('join_fleet_room', schoolId);
+  }
+
+  void joinUserRoom(String userId) {
+    if (userId.isEmpty) return;
+    initSocket();
+    _socket?.emit('join_user_room', userId);
+  }
+
   void sendLocation({
     required String vehicleId,
     required double latitude,
     required double longitude,
     required double speed,
+    double heading = 0.0,
+    String speedUnit = 'mps',
   }) {
-    socket.emit('send_location', {
+    if (vehicleId.isEmpty) return;
+    initSocket();
+    _socket?.emit('send_location', {
       'vehicleId': vehicleId,
       'latitude': latitude,
       'longitude': longitude,
       'speed': speed,
+      'heading': heading,
+      'speedUnit': speedUnit,
     });
+  }
+
+  void onReceiveLocation(Function(Map<String, dynamic>) callback) {
+    initSocket();
+    _socket?.off('receive_location');
+    _socket?.on('receive_location', (data) {
+      if (data is Map) {
+        callback(Map<String, dynamic>.from(data));
+      }
+    });
+  }
+
+  void offReceiveLocation() {
+    _socket?.off('receive_location');
+  }
+
+  void onFleetLocationUpdate(Function(Map<String, dynamic>) callback) {
+    initSocket();
+    _socket?.off('fleet_location_update');
+    _socket?.on('fleet_location_update', (data) {
+      if (data is Map) {
+        callback(Map<String, dynamic>.from(data));
+      }
+    });
+  }
+
+  void offFleetLocationUpdate() {
+    _socket?.off('fleet_location_update');
+  }
+
+  void onTransportAlert(Function(Map<String, dynamic>) callback) {
+    initSocket();
+    _socket?.off('transport_alert');
+    _socket?.on('transport_alert', (data) {
+      if (data is Map) {
+        callback(Map<String, dynamic>.from(data));
+      }
+    });
+  }
+
+  void offTransportAlert() {
+    _socket?.off('transport_alert');
   }
 
   void disconnect() {
-    socket.disconnect();
+    _socket?.disconnect();
+    _socket?.dispose();
+    _socket = null;
   }
-
-  // ==========================================================
-  // 🔥 STUDENT / TRANSPORTER: RECEIVE LIVE LOCATION 🔥
-  // ==========================================================
-
-  // Location listen karne ke liye
-  void onReceiveLocation(Function(Map<String, dynamic>) callback) {
-    socket.on('receiveLocation', (data) {
-      // Data aate hi UI ko bhej dega
-      callback(Map<String, dynamic>.from(data));
-    });
-  }
-
-  // Listener ko kill karne ke liye (Taaki app background mein battery na khaye)
-  void offReceiveLocation() {
-    socket.off('receiveLocation');
-  }
-
 }

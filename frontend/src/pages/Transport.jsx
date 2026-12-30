@@ -1,391 +1,532 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, CalendarDays, Bus, MapPin, User, Phone, CheckCircle, XCircle, ChevronLeft, ChevronRight, Navigation, Maximize2, X } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+    ArrowLeft, CalendarDays, Bus, MapPin, User, Phone, CheckCircle2,
+    XCircle, ChevronLeft, ChevronRight, Navigation, Maximize2, X, Bell,
+    Clock, Gauge, Wallet, RadioReceiver
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import API from '../api';
 import socketService from '../services/socketService';
 import Loader from '../components/Loader';
+import Toast from '../components/Toast';
 
-// Fix Leaflet Icon Issue in React
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-    iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
-    iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png',
-    shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
-});
+const getDistanceMeters = (lat1, lon1, lat2, lon2) => {
+    const R = 6371000;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
 
-// Custom Bus Icon for Live Tracking
-const busIcon = new L.Icon({
-    iconUrl: 'https://cdn-icons-png.flaticon.com/512/3448/3448339.png',
+const busIcon = new L.DivIcon({
+    html: `<div style="background:#10B981;width:40px;height:40px;border-radius:50%;border:3px solid #fff;box-shadow:0 6px 14px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;">
+        <svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19 6 17.8 6H6c-1.2 0-2.3.8-2.6 1.8L2 12.8c-.1.4-.2.8-.2 1.2 0 .4.1.8.2 1.2.3 1.1.8 2.8.8 2.8h3"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>
+    </div>`,
+    className: 'bus-smooth-glide',
     iconSize: [40, 40],
-    iconAnchor: [20, 20],
-    className: 'bus-smooth-glide' // 🔥 YEH NAYI LINE ADD KI HAI
+    iconAnchor: [20, 20]
 });
+
+const makeStopPin = (idx, isMyStop) =>
+    new L.DivIcon({
+        html: `<div style="width:${isMyStop ? 30 : 22}px;height:${isMyStop ? 30 : 22}px;border-radius:50%;background:${isMyStop ? '#F59E0B' : '#1E6FD9'};color:#fff;font-size:10px;font-weight:900;border:2.5px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;">${isMyStop ? '★' : idx + 1}</div>`,
+        className: '',
+        iconSize: [isMyStop ? 30 : 22, isMyStop ? 30 : 22],
+        iconAnchor: [isMyStop ? 15 : 11, isMyStop ? 15 : 11]
+    });
+
+const RecenterBus = ({ lat, lng }) => {
+    const map = useMap();
+    useEffect(() => {
+        if (lat && lng) map.setView([lat, lng], 16, { animate: true });
+    }, [lat, lng, map]);
+    return null;
+};
 
 const Transport = () => {
     const navigate = useNavigate();
-    // 🔥 Naya State Logic: Pehle HOME dikhega 🔥
-    const [activeTab, setActiveTab] = useState('HOME'); // 'HOME' | 'ATTENDANCE' | 'BUS'
+    const currentUser = useMemo(() => {
+        try {
+            return JSON.parse(localStorage.getItem('user') || '{}');
+        } catch {
+            return {};
+        }
+    }, []);
+
+    const [activeTab, setActiveTab] = useState('LIVE'); // 'LIVE' | 'ATTENDANCE'
     const [loading, setLoading] = useState(true);
-    const [isMapFullscreen, setIsMapFullscreen] = useState(false); // Map Fullscreen toggle
-    
-    // Data States
+    const [mapLayer, setMapLayer] = useState('hybrid');
+    const [isFullscreen, setIsFullscreen] = useState(false);
+
     const [busData, setBusData] = useState(null);
+    const [liveLocation, setLiveLocation] = useState(null);
+    const [alerts, setAlerts] = useState([]);
     const [attendanceData, setAttendanceData] = useState(null);
     const [currentMonth, setCurrentMonth] = useState(new Date().toISOString().slice(0, 7));
-    const [liveLocation, setLiveLocation] = useState(null);
+
+    const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
+    const showToast = (message, type = 'success') => {
+        setToast({ show: true, message, type });
+        setTimeout(() => setToast({ show: false, message: '', type: 'success' }), 4500);
+    };
+
+    const fetchMyBus = async () => {
+        try {
+            const { data } = await API.get('/transport/my-bus');
+            setBusData(data);
+            setAlerts(Array.isArray(data?.todayAlerts) ? data.todayAlerts : []);
+            const initialLoc = data?.activeTrip?.lastLocation?.lat
+                ? data.activeTrip.lastLocation
+                : data?.vehicle?.lastLocation?.lat
+                    ? data.vehicle.lastLocation
+                    : null;
+            if (initialLoc?.lat && initialLoc?.lng) {
+                setLiveLocation({
+                    lat: initialLoc.lat,
+                    lng: initialLoc.lng,
+                    speedKmh: initialLoc.speed || 0,
+                    updatedAt: initialLoc.updatedAt
+                });
+            }
+            API.put('/transport/my-alerts/read').catch(() => {});
+        } catch {
+            setBusData(null);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const fetchMyAttendance = async (month = currentMonth) => {
+        try {
+            const { data } = await API.get(`/transport/my-attendance?month=${month}`);
+            setAttendanceData(data);
+        } catch {
+            setAttendanceData({ presentDays: 0, absentDays: 0, history: [] });
+        }
+    };
 
     useEffect(() => {
-        fetchBusDetails();
+        fetchMyBus();
     }, []);
 
     useEffect(() => {
-        if (activeTab === 'ATTENDANCE') {
-            fetchAttendance();
-        } else if (activeTab === 'BUS' && busData?.vehicle?._id) {
-            startLiveTracking();
-        }
+        if (activeTab === 'ATTENDANCE') fetchMyAttendance(currentMonth);
+    }, [activeTab, currentMonth]);
 
-        // Cleanup
-        if (activeTab !== 'BUS') {
-            socketService.offReceiveLocation();
-            socketService.disconnect();
-        }
-        
-        return () => {
-            socketService.offReceiveLocation();
-            socketService.disconnect();
-        };
-    }, [activeTab, currentMonth, busData]);
-
-    const fetchBusDetails = async () => {
-        try {
-            const res = await API.get('/transport/student/my-bus');
-            setBusData(res.data);
-            setLoading(false);
-        } catch (error) {
-            console.error("No bus assigned", error);
-            setLoading(false);
-        }
-    };
-
-    const fetchAttendance = async () => {
-        try {
-            const res = await API.get(`/transport/student/my-attendance?month=${currentMonth}`);
-            setAttendanceData(res.data);
-        } catch (error) {
-            console.error("Failed to fetch attendance", error);
-        }
-    };
-
-    const startLiveTracking = () => {
+    useEffect(() => {
+        if (!busData?.vehicle?._id) return;
         socketService.connect();
         socketService.joinBusRoom(busData.vehicle._id);
+        if (currentUser?._id) socketService.joinUserRoom(currentUser._id);
+
         socketService.onReceiveLocation((data) => {
-            setLiveLocation({ lat: data.latitude, lng: data.longitude, speed: data.speed });
+            setLiveLocation({
+                lat: data.latitude,
+                lng: data.longitude,
+                speedKmh: data.speedKmh ?? Number(((data.speed || 0) * 3.6).toFixed(1)),
+                updatedAt: data.timestamp || new Date().toISOString()
+            });
         });
+
+        socketService.onTransportAlert((alert) => {
+            setAlerts((prev) => [alert, ...prev.filter((a) => a._id !== alert._id)]);
+            showToast(`${alert.title}: ${alert.message}`, 'success');
+        });
+
+        return () => {
+            socketService.offReceiveLocation();
+            socketService.offTransportAlert();
+        };
+    }, [busData?.vehicle?._id, currentUser?._id]);
+
+    const myStopName = busData?.stop?.stopName || '';
+    const pinnedStops = useMemo(
+        () => (busData?.stops || []).filter((s) => typeof s.location?.lat === 'number' && typeof s.location?.lng === 'number'),
+        [busData?.stops]
+    );
+    const polylinePts = useMemo(
+        () => pinnedStops.map((s) => [s.location.lat, s.location.lng]),
+        [pinnedStops]
+    );
+
+    const myStopObj = useMemo(
+        () => (busData?.stops || []).find((s) => s.stopName === myStopName) || null,
+        [busData?.stops, myStopName]
+    );
+
+    // Live ETA calculation to user's own stop
+    const myStopEta = useMemo(() => {
+        if (!liveLocation?.lat || !myStopObj?.location?.lat) return null;
+        const dist = getDistanceMeters(
+            liveLocation.lat,
+            liveLocation.lng,
+            myStopObj.location.lat,
+            myStopObj.location.lng
+        );
+        const effSpeed = liveLocation.speedKmh > 8 ? liveLocation.speedKmh : 22;
+        const mins = Math.max(1, Math.round((dist / 1000 / effSpeed) * 60));
+        return { distKm: (dist / 1000).toFixed(1), mins };
+    }, [liveLocation, myStopObj]);
+
+    const changeMonth = (delta) => {
+        const dt = new Date(`${currentMonth}-01T00:00:00`);
+        dt.setMonth(dt.getMonth() + delta);
+        setCurrentMonth(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`);
     };
 
-    const changeMonth = (offset) => {
-        const date = new Date(currentMonth + "-01");
-        date.setMonth(date.getMonth() + offset);
-        setCurrentMonth(date.toISOString().slice(0, 7));
-    };
-
-    const getStatusForDate = (day) => {
+    const getDayStatus = (day) => {
         if (!attendanceData?.history) return null;
-        const [year, month] = currentMonth.split('-');
-        const dateStr = `${year}-${month}-${String(day).padStart(2, '0')}`;
-        const logs = attendanceData.history.filter(log => log.date === dateStr);
+        const [y, m] = currentMonth.split('-');
+        const dateStr = `${y}-${m}-${String(day).padStart(2, '0')}`;
+        const logs = attendanceData.history.filter((l) => l.date === dateStr);
         if (logs.length === 0) return null;
-        const morningLog = logs.find(l => l.tripType === 'MORNING');
-        return morningLog ? morningLog.status : logs[0].status;
+        return logs.find((l) => l.tripType === 'MORNING')?.status || logs[0].status;
     };
 
-    // 🔥 SMART BACK BUTTON LOGIC 🔥
-    const handleBack = () => {
-        if (isMapFullscreen) {
-            setIsMapFullscreen(false); // Map se wapas chhote page par
-        } else if (activeTab !== 'HOME') {
-            setActiveTab('HOME'); // Module se wapas buttons par
-        } else {
-            navigate(-1); // Dashboard par
-        }
-    };
+    const mapCenter = liveLocation
+        ? [liveLocation.lat, liveLocation.lng]
+        : myStopObj?.location?.lat
+            ? [myStopObj.location.lat, myStopObj.location.lng]
+            : polylinePts.length > 0
+                ? polylinePts[0]
+                : [28.9931, 77.0151];
 
     if (loading) return <Loader />;
 
-  return (
-        <div className="min-h-screen bg-[#F8FAFC] pb-24 font-sans italic text-slate-800 overscroll-none fixed inset-0 overflow-y-auto custom-scrollbar">
-            
-            {/* 🔥 YE STYLE BUS KO SMOOTHLY GLIDE KARWAYEGA 🔥 */}
-            <style>{`
-                .bus-smooth-glide {
-                    transition: transform 5s linear !important; /* 5 second (location update time) mein smoothly move karegi */
+    const renderMap = (interactive = true) => (
+        <MapContainer
+            center={mapCenter}
+            zoom={15}
+            maxZoom={22}
+            scrollWheelZoom={interactive}
+            style={{ height: '100%', width: '100%' }}
+        >
+            <TileLayer
+                url={
+                    mapLayer === 'hybrid'
+                        ? 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}'
+                        : 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}'
                 }
-            `}</style>
-            
-            {/* 🔥 PREMIUM HEADER 🔥 */}
-            <div className="bg-[#42A5F5] text-white px-6 pt-12 pb-24 rounded-b-[4rem] shadow-xl relative overflow-visible text-center z-20">
-                <button onClick={handleBack} className="absolute top-12 left-6 bg-white/20 p-3 rounded-2xl border border-white/30 text-white transition-all hover:bg-white/30 active:scale-90 shadow-sm backdrop-blur-md">
-                    <ArrowLeft size={24} />
-                </button>
-                <h1 className="text-4xl font-black tracking-wide italic px-16">
-                    {activeTab === 'HOME' ? 'Transport' : activeTab === 'ATTENDANCE' ? 'Attendance' : 'My Bus'}
-                </h1>
-                <p className="text-[13px] font-black text-blue-100 uppercase tracking-[0.2em] mt-2 italic">
-                    {activeTab === 'HOME' ? 'Student Portal' : activeTab === 'ATTENDANCE' ? 'Monthly Record' : 'Live Tracking'}
-                </p>
-            </div>
+                attribution="&copy; Google Maps"
+                maxZoom={22}
+                maxNativeZoom={20}
+            />
+            {polylinePts.length >= 2 && (
+                <Polyline positions={polylinePts} pathOptions={{ color: '#42A5F5', weight: 5, opacity: 0.85, dashArray: '10, 6' }} />
+            )}
+            {pinnedStops.map((st, idx) => (
+                <Marker key={idx} position={[st.location.lat, st.location.lng]} icon={makeStopPin(idx, st.stopName === myStopName)}>
+                    <Popup>
+                        <div className="font-sans text-xs font-bold text-slate-800">
+                            <p className="font-black uppercase">{st.stopName}{st.stopName === myStopName ? ' (YOUR STOP)' : ''}</p>
+                            <p className="text-slate-500">Pick: {st.pickupTime || '--'} • Drop: {st.dropTime || '--'}</p>
+                        </div>
+                    </Popup>
+                </Marker>
+            ))}
+            {liveLocation && (
+                <>
+                    <Marker position={[liveLocation.lat, liveLocation.lng]} icon={busIcon}>
+                        <Popup>
+                            <div className="font-sans text-xs font-bold text-slate-800">
+                                <p className="font-black uppercase">{busData?.vehicle?.vehicleNumber}</p>
+                                <p className="text-emerald-600">{liveLocation.speedKmh || 0} km/h</p>
+                            </div>
+                        </Popup>
+                    </Marker>
+                    <RecenterBus lat={liveLocation.lat} lng={liveLocation.lng} />
+                </>
+            )}
+        </MapContainer>
+    );
 
-            <div className="px-5 -mt-10 relative z-30 max-w-lg mx-auto">
-                <AnimatePresence mode="wait">
-                    
-                    {/* ==================== HOME TAB: 2 FULL-WIDTH BUTTONS ==================== */}
-                    {activeTab === 'HOME' && (
-                        <motion.div 
-                            key="home" 
-                            initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} 
-                            className="flex flex-col justify-center w-full pt-10 pb-10 px-2 gap-6"
-                        >
-                            <button 
+    return (
+        <div className="min-h-screen bg-[#F4F7FB] dark:bg-[#0B1120] pb-24 font-sans text-slate-800 dark:text-slate-100">
+            <style>{`.bus-smooth-glide { transition: transform 4.5s linear !important; }`}</style>
+            {toast.show && <Toast message={toast.message} type={toast.type} onClose={() => setToast({ show: false, message: '', type: 'success' })} />}
+
+            {/* HEADER */}
+            <div className="bg-gradient-to-br from-[#64B5F6] via-[#42A5F5] to-[#1E6FD9] dark:from-[#1E3A8A] dark:to-[#3B82F6] text-white px-5 md:px-10 pt-8 pb-20 rounded-b-[3rem] shadow-lg">
+                <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-4">
+                        <button onClick={() => navigate(-1)} className="p-3 bg-white/20 hover:bg-white/30 rounded-2xl border border-white/25 text-white">
+                            <ArrowLeft size={20} />
+                        </button>
+                        <div>
+                            <h1 className="text-2xl md:text-3xl font-black italic tracking-tight">My School Transport</h1>
+                            <p className="text-xs font-bold text-blue-100 mt-0.5">
+                                Live Bus Location • Stop ETA • Picked-Up &amp; Dropped Alerts
+                            </p>
+                        </div>
+                    </div>
+
+                    {busData && (
+                        <div className="flex gap-2 bg-white/15 p-1 rounded-2xl border border-white/25 self-start sm:self-auto">
+                            <button
+                                onClick={() => setActiveTab('LIVE')}
+                                className={`px-4 py-2 rounded-xl text-xs font-black uppercase flex items-center gap-1.5 ${activeTab === 'LIVE' ? 'bg-white text-[#1E6FD9]' : 'text-white'}`}
+                            >
+                                <Bus size={14} /> Live Bus
+                            </button>
+                            <button
                                 onClick={() => setActiveTab('ATTENDANCE')}
-                                className="w-full py-10 bg-blue-50 border-2 border-blue-200 rounded-[3rem] shadow-lg flex flex-col items-center justify-center gap-4 hover:bg-blue-100 hover:border-blue-300 hover:-translate-y-1 active:scale-95 transition-all"
+                                className={`px-4 py-2 rounded-xl text-xs font-black uppercase flex items-center gap-1.5 ${activeTab === 'ATTENDANCE' ? 'bg-white text-[#1E6FD9]' : 'text-white'}`}
                             >
-                                <div className="bg-white p-5 rounded-full shadow-md text-[#42A5F5]">
-                                    <CalendarDays size={40} />
-                                </div>
-                                <span className="font-black uppercase tracking-widest text-[14px] text-[#42A5F5]">Bus Attendance Record</span>
+                                <CalendarDays size={14} /> Boarding Log
                             </button>
-                            
-                            <button 
-                                onClick={() => setActiveTab('BUS')}
-                                className="w-full py-10 bg-emerald-50 border-2 border-emerald-200 rounded-[3rem] shadow-lg flex flex-col items-center justify-center gap-4 hover:bg-emerald-100 hover:border-emerald-300 hover:-translate-y-1 active:scale-95 transition-all"
-                            >
-                                <div className="bg-white p-5 rounded-full shadow-md text-emerald-500">
-                                    <Bus size={40} />
-                                </div>
-                                <span className="font-black uppercase tracking-widest text-[14px] text-emerald-500">Track My Bus</span>
-                            </button>
-                        </motion.div>
+                        </div>
                     )}
-
-                    {/* ==================== TAB 1: ATTENDANCE CALENDAR ==================== */}
-                    {activeTab === 'ATTENDANCE' && (
-                        <motion.div key="attendance" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 20 }} className="space-y-6">
-                            
-                            {/* Stats Cards */}
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="bg-white border-2 border-emerald-100 p-5 rounded-[2rem] flex items-center gap-4 shadow-sm">
-                                    <div className="w-12 h-12 bg-emerald-50 text-emerald-500 rounded-full flex items-center justify-center shrink-0"><CheckCircle size={24} /></div>
-                                    <div>
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Present Days</p>
-                                        <p className="text-2xl font-black text-emerald-600">{attendanceData?.presentDays || 0}</p>
-                                    </div>
-                                </div>
-                                <div className="bg-white border-2 border-rose-100 p-5 rounded-[2rem] flex items-center gap-4 shadow-sm">
-                                    <div className="w-12 h-12 bg-rose-50 text-rose-500 rounded-full flex items-center justify-center shrink-0"><XCircle size={24} /></div>
-                                    <div>
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Absent Days</p>
-                                        <p className="text-2xl font-black text-rose-600">{attendanceData?.absentDays || 0}</p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Custom Calendar */}
-                            <div className="bg-white rounded-[3rem] p-6 shadow-xl border border-[#E2E8F0]">
-                                <div className="flex items-center justify-between mb-8 px-2">
-                                    <button onClick={() => changeMonth(-1)} className="p-3 bg-slate-50 text-slate-400 rounded-full hover:bg-[#42A5F5] hover:text-white transition-colors"><ChevronLeft size={20} /></button>
-                                    <span className="text-[16px] font-black text-slate-800 uppercase tracking-widest">
-                                        {new Date(currentMonth + "-01").toLocaleString('default', { month: 'long', year: 'numeric' })}
-                                    </span>
-                                    <button onClick={() => changeMonth(1)} className="p-3 bg-slate-50 text-slate-400 rounded-full hover:bg-[#42A5F5] hover:text-white transition-colors"><ChevronRight size={20} /></button>
-                                </div>
-
-                                <div className="grid grid-cols-7 gap-2 text-center text-[10px] font-black text-slate-400 mb-4 uppercase tracking-widest">
-                                    {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(d => (<span key={d}>{d}</span>))}
-                                </div>
-
-                                <div className="grid grid-cols-7 gap-3">
-                                    {(() => {
-                                        const [year, month] = currentMonth.split('-');
-                                        const firstDay = new Date(year, parseInt(month) - 1, 1);
-                                        const lastDate = new Date(year, parseInt(month), 0).getDate();
-
-                                        let startDay = firstDay.getDay();
-                                        startDay = startDay === 0 ? 6 : startDay - 1; 
-
-                                        const days = [];
-                                        for (let i = 0; i < startDay; i++) {
-                                            days.push(<div key={`empty-${i}`} className="aspect-square"></div>);
-                                        }
-
-                                        for (let d = 1; d <= lastDate; d++) {
-                                            const status = getStatusForDate(d);
-                                            
-                                            let bgClass = "bg-slate-50 text-slate-400 border border-slate-100";
-                                            if (status === 'Present') bgClass = "bg-emerald-50 text-emerald-600 border border-emerald-200 font-black relative";
-                                            if (status === 'Absent') bgClass = "bg-rose-50 text-rose-600 border border-rose-200 font-black relative";
-
-                                            days.push(
-                                                <div key={d} className={`aspect-square rounded-[1rem] flex justify-center items-center text-[14px] font-bold transition-all ${bgClass}`}>
-                                                    {d}
-                                                    {status === 'Present' && <div className="absolute bottom-1 w-1.5 h-1.5 bg-emerald-500 rounded-full"></div>}
-                                                    {status === 'Absent' && <div className="absolute bottom-1 w-1.5 h-1.5 bg-rose-500 rounded-full"></div>}
-                                                </div>
-                                            );
-                                        }
-                                        return days;
-                                    })()}
-                                </div>
-                            </div>
-                        </motion.div>
-                    )}
-
-                    {/* ==================== TAB 2: MY BUS DETAILS & LIVE MAP ==================== */}
-                    {activeTab === 'BUS' && (
-                        <motion.div key="bus" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6">
-                            
-                            {!busData ? (
-                                <div className="bg-white rounded-[3rem] p-10 text-center shadow-xl border border-slate-100 mt-10">
-                                    <div className="w-24 h-24 bg-red-50 text-red-400 rounded-full flex items-center justify-center mx-auto mb-6">
-                                        <XCircle size={40} />
-                                    </div>
-                                    <h2 className="text-2xl font-black text-slate-800 tracking-wide uppercase">No Bus Assigned</h2>
-                                    <p className="text-[12px] font-bold text-slate-400 uppercase tracking-widest mt-2">Please contact administration.</p>
-                                </div>
-                            ) : (
-                                <>
-                                    {/* Bus & Driver Details Card */}
-                                    <div className="bg-white rounded-[2.5rem] p-6 shadow-xl border border-slate-100">
-                                        <div className="flex items-center gap-4 mb-6">
-                                            <div className="w-16 h-16 bg-blue-50 text-[#42A5F5] rounded-full flex items-center justify-center shadow-inner shrink-0 border-2 border-white"><Bus size={32} /></div>
-                                            <div>
-                                                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Assigned Vehicle</p>
-                                                <h2 className="text-2xl font-black text-slate-800 uppercase tracking-wide">{busData.vehicle?.vehicleNumber}</h2>
-                                            </div>
-                                        </div>
-                                        
-                                        <div className="grid grid-cols-1 gap-3 bg-slate-50 p-4 rounded-[1.5rem] border border-slate-100">
-                                            <div className="flex items-center gap-4 bg-white p-3 rounded-[1rem] shadow-sm">
-                                                <div className="w-10 h-10 bg-teal-50 text-teal-500 rounded-full flex items-center justify-center shrink-0"><User size={18} /></div>
-                                                <div className="flex-1">
-                                                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Driver Name</p>
-                                                    <p className="text-[14px] font-black text-slate-700 capitalize">{busData.driver?.name || 'Unknown'}</p>
-                                                </div>
-                                                <a href={`tel:${busData.driver?.phone}`} className="w-10 h-10 bg-green-500 text-white rounded-full flex items-center justify-center shadow-md active:scale-90 transition-all"><Phone size={16} /></a>
-                                            </div>
-                                            
-                                            <div className="flex items-center gap-4 bg-white p-3 rounded-[1rem] shadow-sm">
-                                                <div className="w-10 h-10 bg-purple-50 text-purple-500 rounded-full flex items-center justify-center shrink-0"><MapPin size={18} /></div>
-                                                <div>
-                                                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Your Stop</p>
-                                                    <p className="text-[14px] font-black text-slate-700 uppercase">{busData.stop?.stopName || 'Not Assigned'}</p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* SMALL MAP PREVIEW (Click to Fullscreen) */}
-                                    <div 
-                                        className="bg-white rounded-[2.5rem] p-4 shadow-xl border border-slate-100 h-80 relative overflow-hidden flex flex-col group cursor-pointer"
-                                        onClick={() => liveLocation && setIsMapFullscreen(true)}
-                                    >
-                                        <div className="flex items-center justify-between mb-4 px-2">
-                                            <h3 className="font-black text-slate-800 uppercase tracking-widest text-[13px] flex items-center gap-2">
-                                                <Navigation size={16} className="text-[#42A5F5]" /> Live Map
-                                            </h3>
-                                            {liveLocation ? (
-                                                <span className="bg-emerald-50 text-emerald-500 text-[9px] px-3 py-1.5 rounded-full font-black uppercase tracking-widest border border-emerald-100 flex items-center gap-1.5"><span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-ping"></span> Live</span>
-                                            ) : (
-                                                <span className="bg-slate-50 text-slate-400 text-[9px] px-3 py-1.5 rounded-full font-black uppercase tracking-widest border border-slate-100">Waiting for GPS...</span>
-                                            )}
-                                        </div>
-
-                                        <div className="flex-1 rounded-[1.5rem] overflow-hidden border border-slate-100 bg-slate-50 relative pointer-events-none">
-                                            {/* OVERLAY FOR CLICK TO FULLSCREEN */}
-                                            {liveLocation && (
-                                                <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/10 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                    <div className="bg-white text-slate-800 p-4 rounded-full shadow-2xl flex items-center gap-2">
-                                                        <Maximize2 size={20} className="text-[#42A5F5]" />
-                                                        <span className="font-black uppercase text-[11px] tracking-widest">Tap for Fullscreen</span>
-                                                    </div>
-                                                </div>
-                                            )}
-
-                                            {liveLocation ? (
-                                                <MapContainer center={[liveLocation.lat, liveLocation.lng]} zoom={18} maxZoom={22} scrollWheelZoom={false} zoomControl={false} dragging={false} className="h-full w-full z-0">
-                                                {/* 🔥 GOOGLE SATELLITE HYBRID LAYER (Map + Labels) 🔥 */}
-                                                <TileLayer 
-                                                    url="https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}" 
-                                                    attribution='&copy; Google Maps Satellite' 
-                                                    maxZoom={22}
-                                                    maxNativeZoom={20} 
-                                                />
-                                                <Marker position={[liveLocation.lat, liveLocation.lng]} icon={busIcon} />
-                                            </MapContainer>
-                                            ) : (
-                                                <div className="h-full w-full flex flex-col items-center justify-center p-6 text-center bg-slate-100/50">
-                                                    <MapPin size={40} className="text-slate-300 mb-4 animate-bounce" />
-                                                    <p className="text-sm font-black text-slate-500 uppercase tracking-widest">Bus GPS Offline</p>
-                                                    <p className="text-[10px] font-bold text-slate-400 mt-2 uppercase tracking-widest">Tracking will start when driver begins the trip.</p>
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                </>
-                            )}
-                        </motion.div>
-                    )}
-                </AnimatePresence>
+                </div>
             </div>
 
-            {/* ==================== FULLSCREEN MAP MODAL ==================== */}
-            <AnimatePresence>
-                {isMapFullscreen && liveLocation && (
-                    <motion.div 
-                        initial={{ opacity: 0, y: 100 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 100 }} 
-                        className="fixed inset-0 z-[999] bg-white flex flex-col"
-                    >
-                        <div className="absolute top-10 left-6 z-[1000]">
-                            <button onClick={() => setIsMapFullscreen(false)} className="bg-white p-4 rounded-2xl shadow-xl text-slate-800 active:scale-90 transition-all border border-slate-100">
-                                <X size={24} />
-                            </button>
-                        </div>
-                        
-                        <div className="absolute top-12 left-0 right-0 z-[900] pointer-events-none flex justify-center">
-                            <div className="bg-white/90 backdrop-blur-md px-6 py-3 rounded-full shadow-lg border border-slate-100 pointer-events-auto">
-                                <span className="font-black text-slate-800 uppercase tracking-widest text-[12px] flex items-center gap-2">
-                                    <span className="w-2 h-2 bg-emerald-500 rounded-full animate-ping"></span> Live Tracking
-                                </span>
+            <div className="max-w-7xl mx-auto px-4 md:px-8 -mt-12 relative z-20 space-y-5">
+                {!busData ? (
+                    <div className="bg-white dark:bg-[#131C31] rounded-[2.5rem] p-14 text-center border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+                        <Bus size={46} className="mx-auto text-slate-300" />
+                        <h2 className="text-xl font-black">No Bus Assigned</h2>
+                        <p className="text-xs font-bold text-slate-400">
+                            Contact your School Transport Office to get a route &amp; stop assigned.
+                        </p>
+                    </div>
+                ) : activeTab === 'LIVE' ? (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                        {/* LEFT 7 COLS: LIVE MAP + ETA STRIP */}
+                        <div className="lg:col-span-7 space-y-4">
+                            <div className="bg-white dark:bg-[#131C31] rounded-[2.25rem] border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
+                                <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2.5">
+                                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase ${
+                                            busData.activeTrip
+                                                ? 'bg-emerald-100 text-emerald-700'
+                                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                                        }`}>
+                                            <RadioReceiver size={12} className={busData.activeTrip ? 'animate-pulse' : ''} />
+                                            {busData.activeTrip ? `${busData.activeTrip.tripType} Trip Live` : 'Trip Offline'}
+                                        </span>
+                                        {myStopEta && busData.activeTrip && (
+                                            <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black uppercase">
+                                                ~{myStopEta.mins} min ({myStopEta.distKm} km) to {myStopName}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                        <button onClick={() => setMapLayer(mapLayer === 'hybrid' ? 'street' : 'hybrid')} className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[10px] font-black uppercase">
+                                            {mapLayer === 'hybrid' ? 'Street' : 'Satellite'}
+                                        </button>
+                                        <button onClick={() => setIsFullscreen(true)} className="p-2 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-[#42A5F5]" title="Full Screen Map">
+                                            <Maximize2 size={15} />
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="h-[380px] sm:h-[440px] relative bg-slate-100 dark:bg-slate-900">
+                                    {renderMap(true)}
+                                    {liveLocation && (
+                                        <div className="absolute bottom-4 left-4 z-[400] bg-white/95 dark:bg-[#131C31]/95 backdrop-blur-md px-4 py-2 rounded-2xl shadow-lg border border-slate-200 dark:border-slate-700 flex items-center gap-2">
+                                            <Gauge size={16} className="text-emerald-500" />
+                                            <span className="text-xs font-black">{liveLocation.speedKmh || 0} km/h</span>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* TODAY'S LIVE ALERTS FEED */}
+                            <div className="bg-white dark:bg-[#131C31] rounded-[2rem] border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm space-y-3">
+                                <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                                    <Bell size={14} className="text-amber-500" /> Today&apos;s Live Transport Alerts ({alerts.length})
+                                </h3>
+                                {alerts.length === 0 ? (
+                                    <p className="py-6 text-center text-xs font-bold text-slate-400">
+                                        Alerts for Bus Start, ~5 Min Approaching, Picked Up &amp; Dropped Safely will appear here automatically.
+                                    </p>
+                                ) : (
+                                    <div className="space-y-2">
+                                        {alerts.map((al) => (
+                                            <div key={al._id} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-100 dark:border-slate-800 flex items-start justify-between gap-3">
+                                                <div>
+                                                    <p className="text-xs font-black text-[#1E6FD9] dark:text-[#42A5F5]">{al.title}</p>
+                                                    <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 mt-0.5">{al.message}</p>
+                                                </div>
+                                                <span className="text-[10px] font-bold text-slate-400 shrink-0">
+                                                    {al.createdAt ? new Date(al.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         </div>
 
-                        <div className="flex-1 w-full h-full">
-                          <MapContainer center={[liveLocation.lat, liveLocation.lng]} zoom={18} maxZoom={22} scrollWheelZoom={true} className="h-full w-full z-0">
-                                {/* 🔥 GOOGLE SATELLITE HYBRID LAYER (Map + Labels) 🔥 */}
-                                <TileLayer 
-                                    url="https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}" 
-                                    attribution='&copy; Google Maps Satellite' 
-                                    maxZoom={22}
-                                    maxNativeZoom={20}
-                                />
-                                <Marker position={[liveLocation.lat, liveLocation.lng]} icon={busIcon}>
-                                    <Popup>
-                                        <div className="text-center font-sans italic">
-                                            <p className="font-black text-slate-800 text-[14px] uppercase">{busData?.vehicle?.vehicleNumber}</p>
-                                            <p className="text-[10px] font-bold text-slate-500 mt-1 uppercase tracking-widest">Speed: {(liveLocation.speed * 3.6).toFixed(1)} km/h</p>
+                        {/* RIGHT 5 COLS: BUS INFO + STAFF FEE PILL + ROUTE STOPS */}
+                        <div className="lg:col-span-5 space-y-4">
+                            <div className="bg-white dark:bg-[#131C31] rounded-[2rem] border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm space-y-4">
+                                <div className="flex items-center justify-between gap-3">
+                                    <div className="flex items-center gap-3">
+                                        <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-500/15 text-[#42A5F5]"><Bus size={24} /></div>
+                                        <div>
+                                            <p className="text-[10px] font-black uppercase text-slate-400">Assigned Bus</p>
+                                            <h2 className="text-xl font-black uppercase">{busData.vehicle?.vehicleNumber || 'Pending'}</h2>
                                         </div>
-                                    </Popup>
-                                </Marker>
-                            </MapContainer>
+                                    </div>
+                                    <span className="px-3 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[10px] font-black uppercase">
+                                        {busData.route}
+                                    </span>
+                                </div>
+
+                                <div className="space-y-2.5">
+                                    <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0B1120] border border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                                        <div className="flex items-center gap-3">
+                                            <User size={18} className="text-teal-500" />
+                                            <div>
+                                                <p className="text-[10px] font-black uppercase text-slate-400">Bus Driver</p>
+                                                <p className="text-sm font-black capitalize">{busData.driver?.name || 'Not Assigned'}</p>
+                                            </div>
+                                        </div>
+                                        {busData.driver?.phone && (
+                                            <a href={`tel:${busData.driver.phone}`} className="px-3.5 py-2 rounded-xl bg-emerald-500 text-white text-xs font-black inline-flex items-center gap-1.5">
+                                                <Phone size={13} /> Call
+                                            </a>
+                                        )}
+                                    </div>
+
+                                    <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200/70 dark:border-amber-500/25 flex items-center gap-3">
+                                        <MapPin size={18} className="text-amber-600 shrink-0" />
+                                        <div>
+                                            <p className="text-[10px] font-black uppercase text-amber-700 dark:text-amber-400">Your Boarding Stop</p>
+                                            <p className="text-sm font-black uppercase">{myStopName || 'Not Assigned'}</p>
+                                            {myStopObj && (
+                                                <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+                                                    Pickup: {myStopObj.pickupTime || '--'} • Drop: {myStopObj.dropTime || '--'}
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {busData.staffFeeSummary && (
+                                        <div className="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-500/10 border border-blue-200/70 dark:border-blue-500/25 flex items-center gap-3">
+                                            <Wallet size={18} className="text-[#42A5F5] shrink-0" />
+                                            <div>
+                                                <p className="text-[10px] font-black uppercase text-slate-400">Staff Transport Payroll Policy</p>
+                                                <p className="text-xs font-black text-[#1E6FD9] dark:text-[#42A5F5] mt-0.5">
+                                                    {busData.staffFeeSummary.label}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* ROUTE STOPS LIST */}
+                            <div className="bg-white dark:bg-[#131C31] rounded-[2rem] border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm space-y-2.5">
+                                <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-1.5">
+                                    <Navigation size={14} className="text-[#42A5F5]" /> Route Stops ({busData.stops?.length || 0})
+                                </h3>
+                                <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                                    {(busData.stops || []).map((st, idx) => {
+                                        const mine = st.stopName === myStopName;
+                                        return (
+                                            <div key={idx} className={`p-3 rounded-2xl border flex items-center justify-between gap-2 ${mine ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300' : 'bg-slate-50 dark:bg-[#0B1120] border-slate-100 dark:border-slate-800'}`}>
+                                                <div className="flex items-center gap-2.5 min-w-0">
+                                                    <span className={`w-6 h-6 rounded-lg text-[10px] font-black flex items-center justify-center shrink-0 ${mine ? 'bg-amber-500 text-white' : 'bg-[#42A5F5] text-white'}`}>
+                                                        {mine ? '★' : idx + 1}
+                                                    </span>
+                                                    <p className="text-xs font-black uppercase truncate">{st.stopName}</p>
+                                                </div>
+                                                <span className="text-[10px] font-bold text-slate-400 shrink-0">
+                                                    {st.pickupTime || '--'}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
                         </div>
-                    </motion.div>
+                    </div>
+                ) : (
+                    /* BOARDING ATTENDANCE CALENDAR TAB */
+                    <div className="max-w-2xl mx-auto bg-white dark:bg-[#131C31] rounded-[2.2rem] border border-slate-200/80 dark:border-slate-800 p-6 shadow-sm space-y-5">
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 flex items-center gap-3">
+                                <CheckCircle2 size={24} className="text-emerald-500" />
+                                <div>
+                                    <p className="text-[10px] font-black uppercase text-emerald-600">Boarded</p>
+                                    <p className="text-2xl font-black text-emerald-700 dark:text-emerald-400">{attendanceData?.presentDays || 0}</p>
+                                </div>
+                            </div>
+                            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 flex items-center gap-3">
+                                <XCircle size={24} className="text-rose-500" />
+                                <div>
+                                    <p className="text-[10px] font-black uppercase text-rose-600">Missed</p>
+                                    <p className="text-2xl font-black text-rose-700 dark:text-rose-400">{attendanceData?.absentDays || 0}</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                            <button onClick={() => changeMonth(-1)} className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800"><ChevronLeft size={18} /></button>
+                            <span className="text-sm font-black uppercase">
+                                {new Date(`${currentMonth}-01T00:00:00`).toLocaleString('en-IN', { month: 'long', year: 'numeric' })}
+                            </span>
+                            <button onClick={() => changeMonth(1)} className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800"><ChevronRight size={18} /></button>
+                        </div>
+
+                        <div className="grid grid-cols-7 gap-2 text-center text-[10px] font-black text-slate-400 uppercase">
+                            {['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((d) => <span key={d}>{d}</span>)}
+                        </div>
+                        <div className="grid grid-cols-7 gap-2">
+                            {(() => {
+                                const [year, month] = currentMonth.split('-').map(Number);
+                                const firstDay = new Date(year, month - 1, 1);
+                                const lastDate = new Date(year, month, 0).getDate();
+                                let startDay = firstDay.getDay();
+                                startDay = startDay === 0 ? 6 : startDay - 1;
+                                const cells = [];
+                                for (let i = 0; i < startDay; i++) cells.push(<div key={`e-${i}`} />);
+                                for (let d = 1; d <= lastDate; d++) {
+                                    const st = getDayStatus(d);
+                                    cells.push(
+                                        <div key={d} className={`aspect-square rounded-2xl border flex items-center justify-center text-xs font-black ${
+                                            st === 'Present'
+                                                ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 border-emerald-200'
+                                                : st === 'Absent'
+                                                    ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 border-rose-200'
+                                                    : 'bg-slate-50 dark:bg-[#0B1120] text-slate-400 border-slate-100 dark:border-slate-800'
+                                        }`}>
+                                            {d}
+                                        </div>
+                                    );
+                                }
+                                return cells;
+                            })()}
+                        </div>
+                    </div>
                 )}
-            </AnimatePresence>
+            </div>
+
+            {/* FULLSCREEN MAP OVERLAY */}
+            {isFullscreen && (
+                <div className="fixed inset-0 z-[300] bg-slate-950 flex flex-col">
+                    <div className="absolute top-5 left-5 right-5 z-[500] flex items-center justify-between pointer-events-none">
+                        <button onClick={() => setIsFullscreen(false)} className="pointer-events-auto p-3 rounded-2xl bg-white text-slate-800 shadow-xl">
+                            <X size={20} />
+                        </button>
+                        <div className="pointer-events-auto px-4 py-2 rounded-full bg-white/95 text-slate-800 text-xs font-black uppercase shadow-xl">
+                            {busData?.vehicle?.vehicleNumber} • {liveLocation ? `${liveLocation.speedKmh || 0} km/h` : 'Live Map'}
+                        </div>
+                        <button onClick={() => setMapLayer(mapLayer === 'hybrid' ? 'street' : 'hybrid')} className="pointer-events-auto px-3.5 py-2.5 rounded-2xl bg-white text-slate-800 text-xs font-black uppercase shadow-xl">
+                            {mapLayer === 'hybrid' ? 'Street' : 'Satellite'}
+                        </button>
+                    </div>
+                    <div className="flex-1">{renderMap(true)}</div>
+                </div>
+            )}
         </div>
     );
 };

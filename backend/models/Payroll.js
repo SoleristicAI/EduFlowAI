@@ -32,6 +32,8 @@ const payrollSchema = new mongoose.Schema({
     deductions: {
         attendanceDeduction: { type: Number, default: 0 },
         advanceDeduction: { type: Number, default: 0 },
+        transportDeduction: { type: Number, default: 0 },
+        transportDeductionNote: { type: String, default: '' },
         otherDeduction: { type: Number, default: 0 },
         otherDeductionNote: { type: String, default: '' },
         advanceIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'StaffAdvance' }]

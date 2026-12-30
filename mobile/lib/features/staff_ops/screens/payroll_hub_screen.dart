@@ -81,10 +81,8 @@ class _PayrollHubScreenState extends State<PayrollHubScreen> {
       final sheetData = results[0] is Map<String, dynamic>
           ? results[0] as Map<String, dynamic>
           : <String, dynamic>{};
-      final rawList = sheetData['rows'] ??
-          sheetData['records'] ??
-          sheetData['sheet'] ??
-          [];
+      final rawList =
+          sheetData['rows'] ?? sheetData['records'] ?? sheetData['sheet'] ?? [];
 
       final rawSetup = results[1] is List
           ? results[1] as List
@@ -142,7 +140,8 @@ class _PayrollHubScreenState extends State<PayrollHubScreen> {
     try {
       final res = await ApiClient.dio
           .post('/payroll/submit-for-approval', data: {'month': _month});
-      _snack((res.data?['message'] ?? 'Sent to Admin for approval!').toString());
+      _snack(
+          (res.data?['message'] ?? 'Sent to Admin for approval!').toString());
       await _fetchAll();
     } catch (_) {
       _snack('Failed to submit drafts', isError: true);
@@ -287,9 +286,9 @@ class _PayrollHubScreenState extends State<PayrollHubScreen> {
                                   },
                                 );
                                 if (sheetCtx.mounted) Navigator.pop(sheetCtx);
-                                _snack((res.data?['message'] ??
-                                        'Marked as Paid!')
-                                    .toString());
+                                _snack(
+                                    (res.data?['message'] ?? 'Marked as Paid!')
+                                        .toString());
                                 _fetchAll();
                               } on DioException catch (e) {
                                 setSheetState(() => saving = false);
@@ -464,8 +463,7 @@ class _PayrollHubScreenState extends State<PayrollHubScreen> {
                       const SizedBox(height: 10),
                       TextField(
                         controller: reasonCtrl,
-                        decoration:
-                            dec('Note for Admin Approval (Optional)'),
+                        decoration: dec('Note for Admin Approval (Optional)'),
                       ),
                     ],
                     const SizedBox(height: 14),
@@ -489,9 +487,8 @@ class _PayrollHubScreenState extends State<PayrollHubScreen> {
                                         'bankName': bankNameCtrl.text.trim(),
                                         'upiId': upiCtrl.text.trim(),
                                         'accountNumber': accCtrl.text.trim(),
-                                        'ifscCode': ifscCtrl.text
-                                            .trim()
-                                            .toUpperCase(),
+                                        'ifscCode':
+                                            ifscCtrl.text.trim().toUpperCase(),
                                       },
                                     },
                                   );
@@ -629,7 +626,8 @@ class _PayrollHubScreenState extends State<PayrollHubScreen> {
                             ),
                           ),
                           items: const [
-                            DropdownMenuItem(value: 'Cash', child: Text('Cash')),
+                            DropdownMenuItem(
+                                value: 'Cash', child: Text('Cash')),
                             DropdownMenuItem(value: 'UPI', child: Text('UPI')),
                             DropdownMenuItem(
                                 value: 'Bank Transfer', child: Text('Bank')),
@@ -660,7 +658,8 @@ class _PayrollHubScreenState extends State<PayrollHubScreen> {
                       onPressed: saving
                           ? null
                           : () async {
-                              final amt = num.tryParse(amtCtrl.text.trim()) ?? 0;
+                              final amt =
+                                  num.tryParse(amtCtrl.text.trim()) ?? 0;
                               if (selectedStaffId.isEmpty || amt <= 0) {
                                 _snack('Select staff and valid amount',
                                     isError: true);
@@ -679,9 +678,9 @@ class _PayrollHubScreenState extends State<PayrollHubScreen> {
                                   },
                                 );
                                 if (sheetCtx.mounted) Navigator.pop(sheetCtx);
-                                _snack((res.data?['message'] ??
-                                        'Advance saved!')
-                                    .toString());
+                                _snack(
+                                    (res.data?['message'] ?? 'Advance saved!')
+                                        .toString());
                                 _fetchAll();
                               } catch (_) {
                                 setSheetState(() => saving = false);
@@ -968,6 +967,17 @@ class _PayrollHubScreenState extends State<PayrollHubScreen> {
                                 color: StaffOpsColors.emerald)),
                       ],
                     ),
+                    if (row.transportDeduction > 0) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Bus Fee Cut: -${formatINR(row.transportDeduction)}${row.transportDeductionNote.isNotEmpty ? ' (${row.transportDeductionNote})' : ''}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: StaffOpsColors.rose,
+                        ),
+                      ),
+                    ],
                     if (_isAdmin &&
                         (row.status == 'Draft' ||
                             row.status == 'Pending Approval')) ...[
@@ -1116,15 +1126,16 @@ class _PayrollHubScreenState extends State<PayrollHubScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: StaffOpsColors.primaryDark,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 9),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                   child: const Text(
                     'Set / Bank',
-                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900),
+                    style:
+                        TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900),
                   ),
                 ),
               ],

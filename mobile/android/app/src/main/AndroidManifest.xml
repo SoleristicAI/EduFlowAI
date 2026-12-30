@@ -11,6 +11,13 @@
     <!-- 🔥 GPS PERMISSIONS LIVE TRACKING -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- 🔥 FOREGROUND LIVE BUS TRACKING (PHONE LOCK PAR BHI CHALEGA) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    
     <!-- 🔥 CAMERA PERMISSION FOR STAFF QR SCANNER -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />

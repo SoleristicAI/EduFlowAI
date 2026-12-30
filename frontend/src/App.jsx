@@ -110,6 +110,7 @@ import LibrarySetup from './pages/LibrarySetup';
 
 // Transport Related file path
 import TransportDashboard from './pages/transport/TransportDashboard';
+import DriverHome from './pages/transport/DriverHome';
 import TransportSetup from './pages/transport/TransportSetup';
 import ManageFleet from './pages/transport/ManageFleet';
 import LiveTracking from './pages/transport/LiveTracking';
@@ -250,6 +251,8 @@ function App() {
         navigate("/finance/dashboard");
       } else if (data.role === 'transport_incharge') {
         navigate("/transport/dashboard");
+        } else if (data.role === 'driver') {
+     navigate("/driver/home");
       } else if (data.role === 'librarian') {
         navigate("/librarian/dashboard");
       } else if (data.role === 'coordinator') {
@@ -693,18 +696,11 @@ function App() {
   //     localStorage.removeItem('theme');
   // }, []);
 
-  const dashboardPaths = ["/", "/dashboard", "/superadmin/dashboard", "/finance/dashboard", "/transport/dashboard", "/librarian/dashboard", "/coordinator/dashboard"];
+  const dashboardPaths = ["/", "/dashboard", "/superadmin/dashboard", "/finance/dashboard", "/transport/dashboard", "/librarian/dashboard", "/coordinator/dashboard", "/driver/home"];
   const isDashboard = dashboardPaths.includes(location.pathname);
-  const fullBleedPrefixes = [
-    "/staff/",
-    "/payroll",
-    "/teaching-logs",
-    "/teaching-planner",
-    "/my-teaching-plan",
-    "/admin/"
-  ];
+  const fullBleedPrefixes = ["/staff/", "/payroll", "/teaching-logs", "/teaching-planner", "/my-teaching-plan", "/transport", "/admin/"];
   const isFullBleedPage = fullBleedPrefixes.some((p) => location.pathname.startsWith(p));
-  const showBottomNav = ["/", "/dashboard"].includes(location.pathname) && ["student", "teacher"].includes(user.role);
+  const showBottomNav = isDashboard && !["admin", "superadmin"].includes(user.role);
 
   return (
     // 🔥 FIX 1: Main div ka background sirf wahi set karo jahan zaroori ho, takki Library/Transport ke apne colors clash na karein. 🔥
@@ -740,8 +736,9 @@ function App() {
               user.role === 'admin' ? <AdminHome searchQuery={searchQuery} onSupportClick={() => setIsTechModalOpen(true)} /> :
                 user.role === 'finance' ? <FinanceDashboard searchQuery={searchQuery} /> :
                   user.role === 'transport_incharge' ? <TransportDashboard /> :
-                    user.role === 'librarian' ? <LibrarianDashboard /> :
-                      user.role === 'coordinator' ? <CoordinatorHome user={user} searchQuery={searchQuery} /> :
+                    user.role === 'librarian' ? <LibrarianDashboard/> :
+                      user.role === 'driver' ? <DriverHome/> :
+                        user.role === 'coordinator' ? <CoordinatorHome searchQuery={searchQuery} user={user}/> :
                         user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
                           <StudentHome user={user} searchQuery={searchQuery} />
           } />
@@ -752,6 +749,7 @@ function App() {
                 user.role === 'finance' ? <FinanceDashboard searchQuery={searchQuery} /> :
                   user.role === 'transport_incharge' ? <TransportDashboard /> :
                     user.role === 'librarian' ? <LibrarianDashboard /> :
+                    user.role === 'driver' ? <DriverHome /> :
                     user.role === 'coordinator' ? <CoordinatorHome user={user} searchQuery={searchQuery} /> :
                       user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
                         <StudentHome user={user} searchQuery={searchQuery} />
@@ -788,6 +786,7 @@ function App() {
           <Route path="/admin/faculty-tracking" element={['admin', 'coordinator'].includes(user.role) ? <FacultyTracking /> : <Navigate to="/" />} />
           <Route path="/admin/faculty-schedule/:empId" element={['admin', 'coordinator'].includes(user.role) ? <FacultyScheduleView /> : <Navigate to="/" />} />
           <Route path="/admin/fees" element={<AdminFeesDetails />} />
+          <Route path="/driver/home" element={<DriverHome />} />
           <Route path="/admin/attendance-monitor" element={<AdminAttendanceMonitor />} />
           <Route path="/admin/academic-performance" element={<AdminAcademicPerformance />} />
          <Route

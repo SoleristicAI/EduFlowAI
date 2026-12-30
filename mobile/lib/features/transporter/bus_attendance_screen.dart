@@ -3,12 +3,13 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../shared/widgets/custom_loader.dart';
 
 class BusAttendanceScreen extends ConsumerStatefulWidget {
-  final Map<String, dynamic> extraData; // Data from DriverHome
+  final Map<String, dynamic> extraData;
 
   const BusAttendanceScreen({super.key, required this.extraData});
 
@@ -19,14 +20,10 @@ class BusAttendanceScreen extends ConsumerStatefulWidget {
 
 class _BusAttendanceScreenState extends ConsumerState<BusAttendanceScreen> {
   bool isLoading = true;
-  List<dynamic> groupedStops = [];
-
-  // State to hold attendance: { studentId: 'Present' / 'Absent' }
+  List<Map<String, dynamic>> groupedStops = [];
   Map<String, String> attendanceState = {};
-
-  // State to track loading for individual save buttons
   Map<String, bool> savingStops = {};
-  List<String> completedStops = []; // Stops marked as done
+  final Set<String> completedStops = {};
 
   late String routeId;
   late String tripId;
@@ -35,9 +32,9 @@ class _BusAttendanceScreenState extends ConsumerState<BusAttendanceScreen> {
   @override
   void initState() {
     super.initState();
-    routeId = widget.extraData['routeId'];
-    tripId = widget.extraData['tripId'];
-    tripType = widget.extraData['tripType'];
+    routeId = (widget.extraData['routeId'] ?? '').toString();
+    tripId = (widget.extraData['tripId'] ?? '').toString();
+    tripType = (widget.extraData['tripType'] ?? 'MORNING').toString();
     _fetchBoardingList();
   }
 
@@ -48,89 +45,113 @@ class _BusAttendanceScreenState extends ConsumerState<BusAttendanceScreen> {
         queryParameters: {'tripType': tripType},
       );
 
-      if (mounted) {
-        setState(() {
-          groupedStops = res.data['groupedData'];
+      if (!mounted) return;
+      final raw = res.data is Map && res.data['groupedData'] is List
+          ? (res.data['groupedData'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+          : <Map<String, dynamic>>[];
 
-          // Server se check karo ki aaj kaunse stop already save ho chuke hain
-          for (var stop in groupedStops) {
-            if (stop['isSavedToday'] == true) {
-              if (!completedStops.contains(stop['stopName'])) {
-                completedStops.add(stop['stopName']);
-              }
-              // Purane saved records restore karo (Present/Absent)
-              for (var record in stop['savedRecords']) {
-                attendanceState[record['studentId']] = record['status'];
-              }
-            } else {
-              // By default bacchon ko Present mark karo agar pehle se save nahi hai
-              for (var student in stop['students']) {
-                attendanceState[student['_id']] ??= 'Present';
+      setState(() {
+        groupedStops = raw;
+        for (final stop in groupedStops) {
+          final stopName = (stop['stopName'] ?? '').toString();
+          final riders = stop['students'] is List ? stop['students'] as List : [];
+          if (stop['isSavedToday'] == true) {
+            completedStops.add(stopName);
+            final saved =
+                stop['savedRecords'] is List ? stop['savedRecords'] as List : [];
+            for (final rec in saved) {
+              if (rec is Map && rec['studentId'] != null) {
+                attendanceState[rec['studentId'].toString()] =
+                    (rec['status'] ?? 'Present').toString();
               }
             }
           }
-          isLoading = false;
-        });
-      }
-    } catch (e) {
+          for (final r in riders) {
+            if (r is Map && r['_id'] != null) {
+              attendanceState[r['_id'].toString()] ??= 'Present';
+            }
+          }
+        }
+        isLoading = false;
+      });
+    } catch (_) {
       if (mounted) {
         setState(() => isLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("Failed to load roster!")));
+          const SnackBar(content: Text("Failed to load boarding roster!")),
+        );
       }
     }
   }
 
   Future<void> _saveStopAttendance(
-      String stopName, List<dynamic> students) async {
-    if (students.isEmpty) return;
+      String stopName, List<dynamic> riders) async {
+    if (riders.isEmpty) return;
 
     setState(() => savingStops[stopName] = true);
 
-    List<Map<String, String>> records = [];
-    for (var s in students) {
-      records.add({
-        'studentId': s['_id'],
-        'status': attendanceState[s['_id']] ?? 'Present'
-      });
-    }
+    final records = riders
+        .whereType()
+        .map((s) => {
+              'studentId': s['_id'].toString(),
+              'status': attendanceState[s['_id'].toString()] ?? 'Present',
+            })
+        .toList();
 
     try {
       await ApiClient.dio.post('/transport/driver/save-attendance', data: {
         'tripId': tripId,
         'routeId': routeId,
-        'tripType': tripType, // 🔥 Trip Type zaroor bhejo
+        'tripType': tripType,
         'stopName': stopName,
-        'records': records
+        'records': records,
       });
 
-      setState(() {
-        if (!completedStops.contains(stopName)) completedStops.add(stopName);
-      });
-
-      if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        setState(() => completedStops.add(stopName));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
             backgroundColor: Colors.green,
-            content: Text("Saved for $stopName! ✅")));
-    } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            backgroundColor: Colors.red, content: Text("Failed to save!")));
+            content: Text(
+              "Saved & ${tripType == 'MORNING' ? 'Picked-Up' : 'Dropped'} alerts sent for $stopName!",
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Colors.red,
+            content: Text("Failed to save stop attendance!"),
+          ),
+        );
+      }
     } finally {
-      setState(() => savingStops[stopName] = false);
+      if (mounted) setState(() => savingStops[stopName] = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = ref.watch(themeProvider) == ThemeMode.dark;
-    final bgColor = isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-    final cardColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final textPrimary = isDark ? Colors.white : const Color(0xFF1E293B);
-    final textSec = isDark ? const Color(0xFF94A3B8) : Colors.grey;
+    final bool isDark = ref.watch(themeProvider) == ThemeMode.dark;
+    final Color bgColor =
+        isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+    final Color cardColor = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final Color borderCol =
+        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    final Color textPrimary = isDark ? Colors.white : const Color(0xFF1E293B);
+    final Color textSec =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
-    if (isLoading)
+    if (isLoading) {
       return Scaffold(backgroundColor: bgColor, body: const CustomLoader());
+    }
+
+    final bool isMorning = tripType == 'MORNING';
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -138,286 +159,352 @@ class _BusAttendanceScreenState extends ConsumerState<BusAttendanceScreen> {
         slivers: [
           SliverToBoxAdapter(
             child: Container(
-              padding: const EdgeInsets.fromLTRB(20, 60, 20, 40),
+              padding: const EdgeInsets.fromLTRB(20, 56, 20, 32),
               decoration: BoxDecoration(
-                color: tripType == 'MORNING'
-                    ? const Color(0xFFF59E0B)
-                    : const Color(0xFF6366F1),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: isMorning
+                      ? const [Color(0xFFF59E0B), Color(0xFFD97706)]
+                      : const [Color(0xFF6366F1), Color(0xFF4F46E5)],
+                ),
                 borderRadius: const BorderRadius.only(
-                    bottomLeft: Radius.circular(36),
-                    bottomRight: Radius.circular(36)),
+                  bottomLeft: Radius.circular(36),
+                  bottomRight: Radius.circular(36),
+                ),
               ),
               child: Row(
                 children: [
                   GestureDetector(
                     onTap: () => context.pop(),
                     child: Container(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(11),
                       decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(16)),
+                        color: Colors.white.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(15),
+                      ),
                       child: const Icon(Icons.arrow_back, color: Colors.white),
                     ),
                   ),
-                  const SizedBox(width: 16),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text("Student Boarding",
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 22,
-                              fontWeight: FontWeight.w900,
-                              fontStyle: FontStyle.italic)),
-                      Text(
-                        "${DateFormat('dd MMM yyyy').format(DateTime.now()).toUpperCase()} • $tripType ROSTER",
-                        style: const TextStyle(
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isMorning ? "Morning Pickups" : "Evening Drops",
+                          style: const TextStyle(
                             color: Colors.white,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                        Text(
+                          "${DateFormat('dd MMM yyyy').format(DateTime.now()).toUpperCase()} • AUTO-ALERTS ACTIVE",
+                          style: const TextStyle(
+                            color: Colors.white70,
                             fontSize: 10,
                             fontWeight: FontWeight.w900,
-                            letterSpacing: 1.5),
-                      ),
-                    ],
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(18),
             sliver: SliverList(
               delegate: SliverChildBuilderDelegate(
                 (context, index) {
                   final stop = groupedStops[index];
-                  final students = stop['students'] as List<dynamic>;
-                  final isSaving = savingStops[stop['stopName']] ?? false;
-                  final isDone = completedStops.contains(stop['stopName']);
+                  final stopName = (stop['stopName'] ?? '').toString();
+                  final riders =
+                      stop['students'] is List ? stop['students'] as List : [];
+                  final isSaving = savingStops[stopName] ?? false;
+                  final isDone = completedStops.contains(stopName);
 
                   return Container(
-                    margin: const EdgeInsets.only(bottom: 24),
+                    margin: const EdgeInsets.only(bottom: 18),
                     decoration: BoxDecoration(
-                        color: cardColor,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                            color: isDone
-                                ? Colors.green
-                                : isDark
-                                    ? const Color(0xFF334155)
-                                    : const Color(0xFFF1F5F9),
-                            width: isDone ? 2 : 1),
-                        boxShadow: const [
-                          BoxShadow(
-                              color: Colors.black12,
-                              blurRadius: 10,
-                              offset: Offset(0, 5))
-                        ]),
+                      color: cardColor,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(
+                        color: isDone ? Colors.green : borderCol,
+                        width: isDone ? 2 : 1,
+                      ),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Stop Header
                         Container(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.all(15),
                           decoration: BoxDecoration(
-                              color: isDone
-                                  ? Colors.green.withValues(alpha: 0.1)
-                                  : isDark
-                                      ? const Color(0xFF0F172A)
-                                      : const Color(0xFFF8FAFC),
-                              borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(24))),
+                            color: isDone
+                                ? Colors.green.withValues(alpha: 0.1)
+                                : (isDark
+                                    ? const Color(0xFF0F172A)
+                                    : const Color(0xFFF8FAFC)),
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(22),
+                            ),
+                          ),
                           child: Row(
                             children: [
-                              Icon(Icons.location_on,
-                                  color: isDone
-                                      ? Colors.green
-                                      : const Color(0xFF42A5F5),
-                                  size: 24),
-                              const SizedBox(width: 12),
+                              Icon(
+                                Icons.location_on,
+                                color: isDone
+                                    ? Colors.green
+                                    : const Color(0xFF42A5F5),
+                                size: 22,
+                              ),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(stop['stopName'],
-                                        style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w900,
-                                            color: textPrimary)),
-                                    const SizedBox(height: 4),
                                     Text(
-                                        "Time: ${tripType == 'MORNING' ? stop['pickupTime'] : stop['dropTime']} • ${students.length} Students",
-                                        style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                            color: textSec)),
+                                      stopName,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w900,
+                                        color: textPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      "Time: ${isMorning ? (stop['pickupTime'] ?? '--') : (stop['dropTime'] ?? '--')} • ${riders.length} Riders",
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: textSec,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
                               if (isDone)
                                 const Icon(Icons.check_circle,
-                                    color: Colors.green)
+                                    color: Colors.green),
                             ],
                           ),
                         ),
-
-                        // Students List
-                        if (students.isEmpty)
+                        if (riders.isEmpty)
                           Padding(
-                              padding: const EdgeInsets.all(20),
-                              child: Center(
-                                  child: Text("No students from this stop",
-                                      style: TextStyle(
-                                          color: textSec,
-                                          fontStyle: FontStyle.italic))))
+                            padding: const EdgeInsets.all(18),
+                            child: Center(
+                              child: Text(
+                                "No students or staff assigned to this stop",
+                                style: TextStyle(
+                                  color: textSec,
+                                  fontSize: 12,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                              ),
+                            ),
+                          )
                         else
                           Padding(
-                            padding: const EdgeInsets.all(16),
+                            padding: const EdgeInsets.all(14),
                             child: Column(
-                              children: students.map((student) {
-                                final sId = student['_id'];
-                                final status = attendanceState[sId];
+                              children: riders.whereType().map((rider) {
+                                final rId = rider['_id'].toString();
+                                final status =
+                                    attendanceState[rId] ?? 'Present';
+                                final bool isStu = rider['role'] == 'student';
+                                final String phone =
+                                    (rider['phone'] ?? '').toString();
 
                                 return Padding(
-                                  padding: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.only(bottom: 10),
                                   child: Row(
                                     children: [
                                       CircleAvatar(
-                                          radius: 20,
-                                          backgroundImage: NetworkImage(student[
-                                                  'avatar'] ??
-                                              'https://cdn-icons-png.flaticon.com/512/149/149071.png')),
-                                      const SizedBox(width: 12),
+                                        radius: 19,
+                                        backgroundImage: NetworkImage(
+                                          (rider['avatar'] ??
+                                                  'https://cdn-icons-png.flaticon.com/512/149/149071.png')
+                                              .toString(),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            Text(student['name'],
-                                                style: TextStyle(
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: textPrimary)),
                                             Text(
-                                                "ID: ${student['enrollmentNo']}",
-                                                style: TextStyle(
-                                                    fontSize: 9,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: textSec)),
+                                              (rider['name'] ?? '').toString(),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w900,
+                                                color: textPrimary,
+                                              ),
+                                            ),
+                                            Text(
+                                              isStu
+                                                  ? "Class ${rider['grade'] ?? ''} • ${rider['enrollmentNo'] ?? ''}"
+                                                  : "${(rider['role'] ?? 'STAFF').toString().toUpperCase()} • ${rider['employeeId'] ?? ''}",
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.bold,
+                                                color: isStu
+                                                    ? textSec
+                                                    : const Color(0xFF42A5F5),
+                                              ),
+                                            ),
                                           ],
                                         ),
                                       ),
-                                      // P / A Toggles
+                                      if (phone.isNotEmpty)
+                                        IconButton(
+                                          onPressed: () async {
+                                            final uri = Uri.parse('tel:$phone');
+                                            if (await canLaunchUrl(uri)) {
+                                              await launchUrl(uri);
+                                            }
+                                          },
+                                          icon: const Icon(Icons.phone_rounded,
+                                              size: 18,
+                                              color: Color(0xFF42A5F5)),
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(
+                                              minWidth: 32, minHeight: 32),
+                                        ),
                                       Row(
                                         children: [
                                           GestureDetector(
                                             onTap: () => setState(() =>
-                                                attendanceState[sId] =
+                                                attendanceState[rId] =
                                                     'Present'),
                                             child: Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                      horizontal: 14,
+                                                      horizontal: 11,
                                                       vertical: 8),
                                               decoration: BoxDecoration(
+                                                color: status == 'Present'
+                                                    ? Colors.green
+                                                    : (isDark
+                                                        ? const Color(
+                                                            0xFF0F172A)
+                                                        : const Color(
+                                                            0xFFF1F5F9)),
+                                                borderRadius:
+                                                    const BorderRadius
+                                                        .horizontal(
+                                                        left: Radius.circular(
+                                                            11)),
+                                              ),
+                                              child: Text(
+                                                isMorning ? "PICK" : "DROP",
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w900,
                                                   color: status == 'Present'
-                                                      ? Colors.green
-                                                      : isDark
-                                                          ? const Color(
-                                                              0xFF0F172A)
-                                                          : const Color(
-                                                              0xFFF1F5F9),
-                                                  borderRadius:
-                                                      const BorderRadius
-                                                          .horizontal(
-                                                          left: Radius.circular(
-                                                              12))),
-                                              child: Text("P",
-                                                  style: TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: status == 'Present'
-                                                          ? Colors.white
-                                                          : textSec)),
+                                                      ? Colors.white
+                                                      : textSec,
+                                                ),
+                                              ),
                                             ),
                                           ),
                                           GestureDetector(
                                             onTap: () => setState(() =>
-                                                attendanceState[sId] =
+                                                attendanceState[rId] =
                                                     'Absent'),
                                             child: Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                      horizontal: 14,
+                                                      horizontal: 11,
                                                       vertical: 8),
                                               decoration: BoxDecoration(
+                                                color: status == 'Absent'
+                                                    ? Colors.redAccent
+                                                    : (isDark
+                                                        ? const Color(
+                                                            0xFF0F172A)
+                                                        : const Color(
+                                                            0xFFF1F5F9)),
+                                                borderRadius:
+                                                    const BorderRadius
+                                                        .horizontal(
+                                                        right: Radius.circular(
+                                                            11)),
+                                              ),
+                                              child: Text(
+                                                "ABS",
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w900,
                                                   color: status == 'Absent'
-                                                      ? Colors.redAccent
-                                                      : isDark
-                                                          ? const Color(
-                                                              0xFF0F172A)
-                                                          : const Color(
-                                                              0xFFF1F5F9),
-                                                  borderRadius:
-                                                      const BorderRadius
-                                                          .horizontal(
-                                                          right:
-                                                              Radius.circular(
-                                                                  12))),
-                                              child: Text("A",
-                                                  style: TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: status == 'Absent'
-                                                          ? Colors.white
-                                                          : textSec)),
+                                                      ? Colors.white
+                                                      : textSec,
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ],
-                                      )
+                                      ),
                                     ],
                                   ),
                                 );
                               }).toList(),
                             ),
                           ),
-
-                        // Save Button Per Stop
-                        if (students.isNotEmpty)
+                        if (riders.isNotEmpty)
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
                             child: ElevatedButton(
                               onPressed: isSaving
                                   ? null
-                                  : () => _saveStopAttendance(
-                                      stop['stopName'], students),
+                                  : () => _saveStopAttendance(stopName, riders),
                               style: ElevatedButton.styleFrom(
-                                  backgroundColor: isDone
-                                      ? Colors.green
-                                      : const Color(0xFF42A5F5),
-                                  minimumSize: const Size(double.infinity, 50),
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16))),
+                                backgroundColor: isDone
+                                    ? Colors.green
+                                    : const Color(0xFF42A5F5),
+                                minimumSize: const Size(double.infinity, 48),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(15),
+                                ),
+                              ),
                               child: isSaving
                                   ? const SizedBox(
-                                      width: 20,
-                                      height: 20,
+                                      width: 18,
+                                      height: 18,
                                       child: CircularProgressIndicator(
-                                          color: Colors.white, strokeWidth: 2))
-                                  : Text(isDone ? "SAVED" : "SAVE THIS STOP",
+                                        color: Colors.white,
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : Text(
+                                      isDone
+                                          ? "SAVED & ALERTS SENT ✓"
+                                          : "SAVE STOP & SEND ALERTS",
                                       style: const TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w900,
-                                          letterSpacing: 1)),
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 11.5,
+                                        letterSpacing: 0.8,
+                                      ),
+                                    ),
                             ),
-                          )
+                          ),
                       ],
                     ),
                   ).animate().fadeIn().slideX(
-                      begin: 0.05, delay: Duration(milliseconds: index * 100));
+                        begin: 0.04,
+                        delay: Duration(milliseconds: index * 70),
+                      );
                 },
                 childCount: groupedStops.length,
               ),
             ),
-          )
+          ),
         ],
       ),
     );

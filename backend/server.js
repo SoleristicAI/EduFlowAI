@@ -44,6 +44,8 @@ require('./utils/penaltyCron');
 
 const app = express();
 
+const { processBusLocation } = require('./utils/transportLocationEngine');
+
 const server = http.createServer(app);
 const io = new Server(server, {
     cors: {
@@ -52,26 +54,38 @@ const io = new Server(server, {
     }
 });
 
-// 🔥 SOCKET.IO EVENT ENGINE 🔥
+// Routes ko socket access dene ke liye
+app.set('io', io);
+
+// 🔥 SOCKET.IO EVENT ENGINE (Bus Room + Fleet Radar + Personal Alerts) 🔥
 io.on('connection', (socket) => {
-    console.log(`⚡ New Client Connected: ${socket.id}`);
-
     socket.on('join_bus_room', (vehicleId) => {
-        socket.join(vehicleId);
-        console.log(`🚌 Client joined room for bus: ${vehicleId}`);
+        if (vehicleId) socket.join(String(vehicleId));
     });
 
-    socket.on('send_location', (data) => {
-        io.to(data.vehicleId).emit('receive_location', {
-            latitude: data.latitude,
-            longitude: data.longitude,
-            speed: data.speed,
-            timestamp: new Date()
-        });
+    socket.on('join_fleet_room', (schoolId) => {
+        if (schoolId) socket.join(`fleet_${String(schoolId)}`);
     });
 
-    socket.on('disconnect', () => {
-        console.log(`🔌 Client Disconnected: ${socket.id}`);
+    socket.on('join_user_room', (userId) => {
+        if (userId) socket.join(`user_${String(userId)}`);
+    });
+
+    socket.on('send_location', async (data) => {
+        try {
+            if (!data?.vehicleId) return;
+            await processBusLocation(io, {
+                vehicleId: data.vehicleId,
+                latitude: data.latitude,
+                longitude: data.longitude,
+                speed: data.speed || 0,
+                speedUnit: data.speedUnit || 'mps',
+                heading: data.heading || 0,
+                source: 'DRIVER_PHONE'
+            });
+        } catch (err) {
+            console.error('SOCKET_LOC_ERR:', err.message);
+        }
     });
 });
 

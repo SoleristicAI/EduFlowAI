@@ -3,7 +3,7 @@ import {
     Wallet, Users, Clock, IndianRupee, TrendingUp, Plus, ArrowRight,
     Zap, CheckCircle, Layers, ShieldCheck, Megaphone, History,
     ChevronDown, Percent, Award, FileText, ArrowUpRight, Receipt,
-    GraduationCap, RefreshCw, CheckCircle2, Sparkles, QrCode
+    GraduationCap, RefreshCw, CheckCircle2, Sparkles, QrCode, Bus
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
@@ -257,6 +257,14 @@ const FinanceDashboard = ({ searchQuery = '' }) => {
                 icon: <FileText size={21} />,
                 accent: 'bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white',
                 path: '/staff/my-payslips'
+            },
+            {
+                label: 'My Bus & GPS',
+                subtitle: 'Live bus tracking, stop ETA & fee status',
+                tag: 'Transport',
+                icon: <Bus size={21} />,
+                accent: 'bg-sky-50 text-sky-600 group-hover:bg-sky-500 group-hover:text-white',
+                path: '/transport'
             }
         ],
         [concessionSummary, stats.pendingCount]

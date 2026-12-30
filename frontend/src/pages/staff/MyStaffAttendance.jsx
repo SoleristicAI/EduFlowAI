@@ -3,7 +3,7 @@ import {
     ArrowLeft, QrCode, Camera, CheckCircle2, Calendar, FileText,
     Shuffle, Send, X, RefreshCw, Image as ImageIcon
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import jsQR from 'jsqr';
 import API from '../../api';
 import Toast from '../../components/Toast';
@@ -16,6 +16,7 @@ const getTodayLocal = () => new Date().toLocaleDateString('en-CA');
 
 const MyStaffAttendance = () => {
     const navigate = useNavigate();
+    const location = useLocation();
     const [month, setMonth] = useState(getCurrentMonthLocal());
     const [loading, setLoading] = useState(true);
     const [history, setHistory] = useState(null);
@@ -70,6 +71,12 @@ const MyStaffAttendance = () => {
     useEffect(() => {
         fetchAll(month);
     }, [month]);
+
+    useEffect(() => {
+    if (new URLSearchParams(location.search).get('autoScan') === '1') {
+        startCameraScanner();
+    }
+}, []);
 
     useEffect(() => {
         return () => stopCamera();

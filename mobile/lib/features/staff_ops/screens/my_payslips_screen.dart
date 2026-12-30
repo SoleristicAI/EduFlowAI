@@ -157,8 +157,7 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
                     children: [
                       pw.Text('Employee: $empName',
                           style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                      pw.Text(
-                          'ID: $empId • Role: ${formatRoleLabel(empRole)}'),
+                      pw.Text('ID: $empId • Role: ${formatRoleLabel(empRole)}'),
                     ],
                   ),
                   pw.Column(
@@ -187,6 +186,7 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
                   ['Bonus / Incentives', rs(p.bonus)],
                   ['Attendance Deduction', '- ${rs(p.attendanceDeduction)}'],
                   ['Salary Advance Recovery', '- ${rs(p.advanceDeduction)}'],
+                  ['Transport Fee Deduction', '- ${rs(p.transportDeduction)}'],
                   ['Other Deductions', '- ${rs(p.otherDeduction)}'],
                   ['NET PAYABLE SALARY', rs(p.netPayable)],
                 ],
@@ -308,7 +308,8 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
                                           '-${formatINR(p.totalDeductions)}',
                                           StaffOpsColors.rose,
                                           textMuted),
-                                      _amtCol('Net Paid',
+                                      _amtCol(
+                                          'Net Paid',
                                           formatINR(p.netPayable),
                                           StaffOpsColors.emerald,
                                           textMuted),
@@ -323,6 +324,17 @@ class _MyPayslipsScreenState extends State<MyPayslipsScreen> {
                                       color: textMuted,
                                     ),
                                   ),
+                                  if (p.transportDeduction > 0) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Transport Fee Cut: -${formatINR(p.transportDeduction)}${p.transportDeductionNote.isNotEmpty ? ' (${p.transportDeductionNote})' : ''}',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: StaffOpsColors.rose,
+                                      ),
+                                    ),
+                                  ],
                                   const SizedBox(height: 12),
                                   SizedBox(
                                     width: double.infinity,

@@ -172,9 +172,8 @@ class ArrangementSlot {
     final rawFree = j['freeTeachers'] is List ? j['freeTeachers'] as List : [];
     return ArrangementSlot(
       grade: (j['grade'] ?? '').toString(),
-      periodIndex: (j['periodIndex'] is num)
-          ? (j['periodIndex'] as num).toInt()
-          : 0,
+      periodIndex:
+          (j['periodIndex'] is num) ? (j['periodIndex'] as num).toInt() : 0,
       startTime: (j['startTime'] ?? '').toString(),
       endTime: (j['endTime'] ?? '').toString(),
       subject: (j['subject'] ?? '').toString(),
@@ -218,7 +217,8 @@ class ArrangementDuty {
         startTime: (j['startTime'] ?? '').toString(),
         endTime: (j['endTime'] ?? '').toString(),
         room: (j['room'] ?? '').toString(),
-        absentTeacherName: (j['absentTeacherName'] ?? 'Absent Faculty').toString(),
+        absentTeacherName:
+            (j['absentTeacherName'] ?? 'Absent Faculty').toString(),
       );
 }
 
@@ -310,9 +310,8 @@ class TeachingPeriodSlot {
   factory TeachingPeriodSlot.fromJson(Map<String, dynamic> j) =>
       TeachingPeriodSlot(
         grade: (j['grade'] ?? '').toString(),
-        periodIndex: (j['periodIndex'] is num)
-            ? (j['periodIndex'] as num).toInt()
-            : 0,
+        periodIndex:
+            (j['periodIndex'] is num) ? (j['periodIndex'] as num).toInt() : 0,
         startTime: (j['startTime'] ?? '').toString(),
         endTime: (j['endTime'] ?? '').toString(),
         subject: (j['subject'] ?? '').toString(),
@@ -321,7 +320,8 @@ class TeachingPeriodSlot {
         teacherName: (j['teacherName'] ?? '').toString(),
         teacherEmpId: (j['teacherEmpId'] ?? '').toString(),
         isArrangement: j['isArrangement'] == true,
-        coveringFor: (j['coveringFor'] ?? j['originalTeacherName'] ?? '').toString(),
+        coveringFor:
+            (j['coveringFor'] ?? j['originalTeacherName'] ?? '').toString(),
         log: j['log'] is Map<String, dynamic>
             ? TeachingLogRecord.fromJson(j['log'] as Map<String, dynamic>)
             : null,
@@ -343,6 +343,8 @@ class PayrollRowModel {
   final num bonus;
   final num attendanceDeduction;
   final num advanceDeduction;
+  final double transportDeduction;
+  final String transportDeductionNote;
   final num otherDeduction;
   final num netPayable;
   final int present;
@@ -372,6 +374,8 @@ class PayrollRowModel {
     required this.bonus,
     required this.attendanceDeduction,
     required this.advanceDeduction,
+    this.transportDeduction = 0,
+    this.transportDeductionNote = '',
     required this.otherDeduction,
     required this.netPayable,
     required this.present,
@@ -388,7 +392,10 @@ class PayrollRowModel {
   });
 
   num get totalDeductions =>
-      attendanceDeduction + advanceDeduction + otherDeduction;
+      attendanceDeduction +
+      advanceDeduction +
+      transportDeduction +
+      otherDeduction;
 
   factory PayrollRowModel.fromJson(Map<String, dynamic> j) {
     final staff = j['staffId'] is Map<String, dynamic>
@@ -412,7 +419,8 @@ class PayrollRowModel {
       staffId: (staff['_id'] ?? j['staffId'] ?? '').toString(),
       staffName: (staff['name'] ?? 'Staff').toString(),
       staffRole: (staff['role'] ?? 'staff').toString(),
-      employeeId: (staff['employeeId'] ?? staff['customId'] ?? 'N/A').toString(),
+      employeeId:
+          (staff['employeeId'] ?? staff['customId'] ?? 'N/A').toString(),
       month: (j['month'] ?? '').toString(),
       status: (j['status'] ?? 'Draft').toString(),
       payslipNumber: (j['payslipNumber'] ?? '').toString(),
@@ -423,9 +431,10 @@ class PayrollRowModel {
       attendanceDeduction: (ded['attendanceDeduction'] is num)
           ? ded['attendanceDeduction'] as num
           : 0,
-      advanceDeduction: (ded['advanceDeduction'] is num)
-          ? ded['advanceDeduction'] as num
-          : 0,
+      advanceDeduction:
+          (ded['advanceDeduction'] is num) ? ded['advanceDeduction'] as num : 0,
+      transportDeduction: ((ded['transportDeduction'] ?? 0) as num).toDouble(),
+      transportDeductionNote: (ded['transportDeductionNote'] ?? '').toString(),
       otherDeduction:
           (ded['otherDeduction'] is num) ? ded['otherDeduction'] as num : 0,
       netPayable: (j['netPayable'] is num) ? j['netPayable'] as num : 0,

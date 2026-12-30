@@ -493,7 +493,7 @@ const PayrollHub = ({ user }) => {
                                 {rows.map((r) => {
                                     const att = r.attendanceBreakdown || {};
                                     const ded = r.deductions || {};
-                                    const totalDed = (ded.attendanceDeduction || 0) + (ded.advanceDeduction || 0) + (ded.otherDeduction || 0);
+                                    const totalDed = (ded.attendanceDeduction || 0) + (ded.advanceDeduction || 0) + (ded.transportDeduction || 0) + (ded.otherDeduction || 0);
                                     const badgeCls = r.status === 'Paid'
                                         ? 'bg-emerald-100 text-emerald-700'
                                         : r.status === 'Approved'
@@ -536,6 +536,13 @@ const PayrollHub = ({ user }) => {
                                                             P:{att.present || 0} • Late:{att.late || 0} • HD:{att.halfDay || 0} • Abs:{att.absent || 0} • Leave:{(att.paidLeave || 0) + (att.unpaidLeave || 0)}
                                                             {att.latePenaltyHalfDays > 0 && ` • Late Cut: ${att.latePenaltyHalfDays} HD`}
                                                         </p>
+
+                                                        {Number(ded.transportDeduction || 0) > 0 && (
+                                                            <p className="text-[11px] font-bold text-rose-500 mt-0.5">
+                                                                Bus Fee Cut: -{formatINR(ded.transportDeduction)}
+                                                                {ded.transportDeductionNote ? ` (${ded.transportDeductionNote})` : ''}
+                                                            </p>
+                                                        )}
                                                     </div>
                                                 </div>
 

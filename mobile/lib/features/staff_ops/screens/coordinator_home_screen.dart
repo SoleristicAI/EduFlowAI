@@ -383,6 +383,13 @@ class _CoordinatorHomeScreenState extends State<CoordinatorHomeScreen> {
         color: const Color(0xFF0D9488),
         path: '/staff/my-payslips',
       ),
+      _CoordModule(
+      title: 'My Bus & GPS',
+      subtitle: 'Live GPS, ETA & fee status',
+      icon: Icons.directions_bus_rounded,
+      color: StaffOpsColors.primary,
+      path: '/transport',
+    ),
     ];
   }
 

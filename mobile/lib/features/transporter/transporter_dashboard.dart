@@ -1,11 +1,17 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/network/api_client.dart';
-import '../../../shared/widgets/custom_loader.dart';
-
+import '../../../core/network/socket_service.dart';
 import '../../../core/theme/theme_provider.dart';
+import '../../../shared/widgets/custom_loader.dart';
 import '../../../shared/widgets/global_sidebar_wrapper.dart';
 
 class TransporterDashboard extends ConsumerStatefulWidget {
@@ -16,82 +22,172 @@ class TransporterDashboard extends ConsumerStatefulWidget {
       _TransporterDashboardState();
 }
 
-class _TransporterDashboardState extends ConsumerState<TransporterDashboard>
-    with SingleTickerProviderStateMixin {
-  bool isLoading = true;
-  List<dynamic> activeTrips = [];
+class _TransporterDashboardState extends ConsumerState<TransporterDashboard> {
+  final SocketService _socketService = SocketService();
+  final MapController _mapController = MapController();
 
-  // Dashboard Stats
+  bool isLoading = true;
+  bool isSatellite = true;
+  Timer? _autoPoll;
+
+  List<Map<String, dynamic>> activeTrips = [];
+  Map<String, Map<String, dynamic>> liveCoordsMap = {}; // vehicleId -> coords
+
   int totalDrivers = 0;
   int totalVehicles = 0;
   int totalRoutes = 0;
   int totalStudents = 0;
-  bool isMenuOpen = false;
-  late AnimationController _menuController;
-  late Animation<double> _menuAnimation;
+  int totalStaffRiders = 0;
+  int totalCapacity = 0;
+  int occupiedSeats = 0;
+  int hardwareGpsCount = 0;
+  List<Map<String, dynamic>> complianceAlerts = [];
 
   @override
   void initState() {
     super.initState();
-    _fetchLiveDashboardData();
-
-    _menuController = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 250));
-    _menuAnimation =
-        CurvedAnimation(parent: _menuController, curve: Curves.easeOutBack);
+    _initDashboard();
   }
 
   @override
   void dispose() {
-    _menuController.dispose();
+    _autoPoll?.cancel();
+    _socketService.offFleetLocationUpdate();
     super.dispose();
   }
 
-  void _toggleMenu() {
-    setState(() {
-      isMenuOpen = !isMenuOpen;
-      isMenuOpen ? _menuController.forward() : _menuController.reverse();
-    });
+  Future<void> _initDashboard() async {
+    await _fetchLiveDashboardData();
+    await _connectFleetSocket();
+    _autoPoll = Timer.periodic(
+      const Duration(seconds: 25),
+      (_) => _fetchLiveDashboardData(silent: true),
+    );
   }
 
-  Future<void> _fetchLiveDashboardData() async {
+  Future<void> _connectFleetSocket() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('user');
+      if (raw == null) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final rawSchool = decoded['schoolId'];
+      final String schoolId = rawSchool is Map
+          ? (rawSchool['_id'] ?? '').toString()
+          : (rawSchool ?? '').toString();
+      if (schoolId.isEmpty) return;
+
+      _socketService.initSocket();
+      _socketService.joinFleetRoom(schoolId);
+      _socketService.onFleetLocationUpdate((data) {
+        if (!mounted) return;
+        final vid = (data['vehicleId'] ?? '').toString();
+        final lat = (data['latitude'] as num?)?.toDouble();
+        final lng = (data['longitude'] as num?)?.toDouble();
+        if (vid.isEmpty || lat == null || lng == null) return;
+        final spd = data['speedKmh'] != null
+            ? (data['speedKmh'] as num).toDouble()
+            : ((data['speed'] as num?)?.toDouble() ?? 0.0) * 3.6;
+
+        setState(() {
+          liveCoordsMap[vid] = {
+            'lat': lat,
+            'lng': lng,
+            'speedKmh': spd,
+          };
+        });
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _fetchLiveDashboardData({bool silent = false}) async {
+    if (!silent && mounted) setState(() => isLoading = true);
     try {
       final res = await Future.wait([
         ApiClient.dio.get('/transport/trips/active'),
         ApiClient.dio.get('/transport/stats'),
       ]);
 
-      if (mounted) {
-        setState(() {
-          activeTrips = res[0].data['trips'] ?? [];
+      final rawTrips = (res[0].data is Map && res[0].data['trips'] is List)
+          ? (res[0].data['trips'] as List)
+              .whereType()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+          : <Map<String, dynamic>>[];
 
-          final stats = res[1].data;
-          totalDrivers = stats['totalDrivers'] ?? 0;
-          totalVehicles = stats['totalVehicles'] ?? 0;
-          totalRoutes = stats['totalRoutes'] ?? 0;
-          totalStudents = stats['totalStudents'] ?? 0;
+      final stats = res[1].data is Map
+          ? Map<String, dynamic>.from(res[1].data as Map)
+          : <String, dynamic>{};
 
-          isLoading = false;
-        });
+      final seeded = <String, Map<String, dynamic>>{};
+      for (final t in rawTrips) {
+        final veh = t['vehicle'] is Map ? t['vehicle'] as Map : null;
+        final vid = (veh?['_id'] ?? '').toString();
+        if (vid.isEmpty) continue;
+        final loc = (t['lastLocation'] is Map && t['lastLocation']['lat'] != null)
+            ? t['lastLocation'] as Map
+            : (veh?['lastLocation'] is Map && veh!['lastLocation']['lat'] != null
+                ? veh['lastLocation'] as Map
+                : null);
+        if (loc != null) {
+          seeded[vid] = {
+            'lat': (loc['lat'] as num).toDouble(),
+            'lng': (loc['lng'] as num).toDouble(),
+            'speedKmh': (loc['speed'] as num?)?.toDouble() ?? 0.0,
+          };
+        }
       }
+
+      final rawAlerts = stats['complianceAlerts'] is List
+          ? (stats['complianceAlerts'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+          : <Map<String, dynamic>>[];
+
+      if (!mounted) return;
+      setState(() {
+        activeTrips = rawTrips;
+        liveCoordsMap = {...seeded, ...liveCoordsMap};
+        totalDrivers = (stats['totalDrivers'] as num?)?.toInt() ?? 0;
+        totalVehicles = (stats['totalVehicles'] as num?)?.toInt() ?? 0;
+        totalRoutes = (stats['totalRoutes'] as num?)?.toInt() ?? 0;
+        totalStudents = (stats['totalStudents'] as num?)?.toInt() ?? 0;
+        totalStaffRiders = (stats['totalStaffRiders'] as num?)?.toInt() ?? 0;
+        totalCapacity = (stats['totalCapacity'] as num?)?.toInt() ?? 0;
+        occupiedSeats = (stats['occupiedSeats'] as num?)?.toInt() ??
+            (totalStudents + totalStaffRiders);
+        hardwareGpsCount = (stats['hardwareGpsCount'] as num?)?.toInt() ?? 0;
+        complianceAlerts = rawAlerts;
+        isLoading = false;
+      });
     } catch (e) {
       if (mounted) {
         setState(() => isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text("API Error: ${e.toString()}"),
-              backgroundColor: Colors.red),
-        );
-        debugPrint("Failed to fetch dashboard data: $e");
+        if (!silent) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("Failed to sync transport dashboard"),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        }
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    const accent = Color(0xFF42A5F5);
-final bool isDarkMode = ref.watch(themeProvider) == ThemeMode.dark;
-    // 🔥 FIX 1: CustomLoader ko bounded height di taaki Infinite Height error na aaye
+    const Color accent = Color(0xFF42A5F5);
+    final bool isDark = ref.watch(themeProvider) == ThemeMode.dark;
+    final Color cardColor = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final Color borderCol =
+        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    final Color textPrimary = isDark ? Colors.white : const Color(0xFF1E293B);
+    final Color textSec =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+
     if (isLoading) {
       return SizedBox(
         height: MediaQuery.of(context).size.height * 0.7,
@@ -99,232 +195,608 @@ final bool isDarkMode = ref.watch(themeProvider) == ThemeMode.dark;
       );
     }
 
-    // 🔥 POPSCOPE WRAPPER FOR BACK-PRESS LOGIC 🔥
+    final int seatPct = totalCapacity > 0
+        ? ((occupiedSeats / totalCapacity) * 100).round().clamp(0, 100)
+        : 0;
+
+    final List<Map<String, dynamic>> liveMarkers = [];
+    for (final t in activeTrips) {
+      final veh = t['vehicle'] is Map ? t['vehicle'] as Map : null;
+      final vid = (veh?['_id'] ?? '').toString();
+      final coords = liveCoordsMap[vid];
+      if (vid.isNotEmpty && coords != null) {
+        liveMarkers.add({
+          'trip': t,
+          'vid': vid,
+          'busNo': (veh?['vehicleNumber'] ?? 'BUS').toString(),
+          'lat': coords['lat'] as double,
+          'lng': coords['lng'] as double,
+          'speedKmh': coords['speedKmh'] as double,
+        });
+      }
+    }
+
+    final LatLng mapCenter = liveMarkers.isNotEmpty
+        ? LatLng(liveMarkers.first['lat'] as double,
+            liveMarkers.first['lng'] as double)
+        : const LatLng(28.9931, 77.0151);
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-        if (isMenuOpen) {
-          _toggleMenu();
-          return;
-        }
-        GlobalSidebarController.handleHomeBackPress(context, isDarkMode);
+        GlobalSidebarController.handleHomeBackPress(context, isDark);
       },
-      // 🔥 FIX 2: SCAFFOLD HATA KAR CONSTRAINED BOX + STACK USE KIYA 🔥
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          minHeight: MediaQuery.of(context).size.height *
-              0.8, // Force height taaki button bottom me rahe
-        ),
-        child: Stack(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // --- MAIN DASHBOARD CONTENT ---
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 20),
+            // 1. TOP 2x2 FLEET KPI GRID
+            Row(
+              children: [
+                _buildStatCard(
+                  title: "FLEET BUSES",
+                  value: totalVehicles.toString().padLeft(2, '0'),
+                  sub: "$totalDrivers Drivers • $hardwareGpsCount GPS",
+                  icon: Icons.directions_bus_rounded,
+                  color: const Color(0xFF10B981),
+                  cardColor: cardColor,
+                  borderCol: borderCol,
+                  textPrimary: textPrimary,
+                  textSec: textSec,
+                ),
+                const SizedBox(width: 12),
+                _buildStatCard(
+                  title: "ACTIVE RIDERS",
+                  value: occupiedSeats.toString().padLeft(2, '0'),
+                  sub: "$totalStudents Stu • $totalStaffRiders Staff",
+                  icon: Icons.people_alt_rounded,
+                  color: accent,
+                  cardColor: cardColor,
+                  borderCol: borderCol,
+                  textPrimary: textPrimary,
+                  textSec: textSec,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                _buildStatCard(
+                  title: "SEAT OCCUPANCY",
+                  value: "$seatPct%",
+                  sub: "$occupiedSeats / $totalCapacity Seats",
+                  icon: Icons.event_seat_rounded,
+                  color: const Color(0xFF6366F1),
+                  cardColor: cardColor,
+                  borderCol: borderCol,
+                  textPrimary: textPrimary,
+                  textSec: textSec,
+                ),
+                const SizedBox(width: 12),
+                _buildStatCard(
+                  title: "ROUTES & DOCS",
+                  value: totalRoutes.toString().padLeft(2, '0'),
+                  sub: complianceAlerts.isNotEmpty
+                      ? "${complianceAlerts.length} Doc Alert(s)"
+                      : "All Docs Valid",
+                  icon: Icons.alt_route_rounded,
+                  color: complianceAlerts.isNotEmpty
+                      ? const Color(0xFFF43F5E)
+                      : const Color(0xFFF59E0B),
+                  cardColor: cardColor,
+                  borderCol: borderCol,
+                  textPrimary: textPrimary,
+                  textSec: textSec,
+                ),
+              ],
+            ),
 
-                  // --- LIVE STATS GRID (2x2) ---
-                  Column(
-                    children: [
-                      Row(
-                        children: [
-                          _buildStatCard(
-                              "Total\nBuses",
-                              totalVehicles.toString().padLeft(2, '0'),
-                              Icons.directions_bus,
-                              Colors.teal),
-                          const SizedBox(width: 12),
-                          _buildStatCard(
-                              "Transport\nEnrolled",
-                              totalStudents.toString().padLeft(2, '0'),
-                              Icons.people_alt,
-                              accent),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          _buildStatCard(
-                              "Total\nRoutes",
-                              totalRoutes.toString().padLeft(2, '0'),
-                              Icons.alt_route,
-                              Colors.purple),
-                          const SizedBox(width: 12),
-                          _buildStatCard(
-                              "Total\nDrivers",
-                              totalDrivers.toString().padLeft(2, '0'),
-                              Icons.badge,
-                              Colors.amber),
-                        ],
-                      ),
-                    ],
-                  ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.1),
-
-                  const SizedBox(height: 24),
-
-                  // --- LIVE MAP OVERVIEW (Standby) ---
-                  Container(
-                    height: 220,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0F172A),
-                      borderRadius: BorderRadius.circular(32),
-                      boxShadow: [
-                        BoxShadow(
-                            color: accent.withValues(alpha: 0.2),
-                            blurRadius: 20,
-                            offset: const Offset(0, 10))
-                      ],
+            // 2. COMPLIANCE EXPIRY WARNING BANNER
+            if (complianceAlerts.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              GestureDetector(
+                onTap: () => context.push('/transporter/manage'),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF43F5E)
+                        .withValues(alpha: isDark ? 0.2 : 0.1),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: const Color(0xFFF43F5E).withValues(alpha: 0.4),
                     ),
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                            child: Opacity(
-                                opacity: 0.1,
-                                child: CustomPaint(painter: GridPainter()))),
-                        Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(16),
-                                decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border:
-                                        Border.all(color: accent, width: 2)),
-                                child: const Icon(Icons.satellite_alt,
-                                        color: accent, size: 32)
-                                    .animate(
-                                        onPlay: (c) => c.repeat(reverse: true))
-                                    .scale(
-                                        begin: const Offset(0.9, 0.9),
-                                        end: const Offset(1.1, 1.1)),
-                              ),
-                              const SizedBox(height: 12),
-                              const Text("Global Fleet Tracker Standby",
-                                  style: TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: 1)),
-                            ],
-                          ),
-                        ),
-                        Positioned(
-                          top: 20,
-                          right: 20,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                                color: Colors.teal.withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(20)),
-                            child: const Row(
-                              children: [
-                                Icon(Icons.circle,
-                                    color: Colors.tealAccent, size: 8),
-                                SizedBox(width: 6),
-                                Text("SYSTEM READY",
-                                    style: TextStyle(
-                                        color: Colors.tealAccent,
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.bold)),
-                              ],
-                            ),
-                          ),
-                        )
-                      ],
-                    ),
-                  )
-                      .animate()
-                      .fadeIn(delay: 200.ms, duration: 400.ms)
-                      .slideY(begin: 0.1),
-
-                  const SizedBox(height: 32),
-
-                  // --- DYNAMIC ACTIVE ROUTES LIST ---
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text("ACTIVE ROUTES",
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFF94A3B8),
-                              letterSpacing: 1.5)),
-                      GestureDetector(
-                        onTap: _fetchLiveDashboardData, // Refresh button
-                        child: const Icon(Icons.refresh,
-                            color: Color(0xFF94A3B8), size: 18),
-                      )
-                    ],
                   ),
-                  const SizedBox(height: 12),
-
-                  if (activeTrips.isEmpty)
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 40),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.warning_amber_rounded,
+                          color: Color(0xFFF43F5E), size: 22),
+                      const SizedBox(width: 10),
+                      Expanded(
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(Icons.local_parking,
-                                size: 40,
-                                color: Colors.grey.withValues(alpha: 0.3)),
-                            const SizedBox(height: 10),
-                            const Text("All buses are currently parked.",
-                                style: TextStyle(
-                                    color: Colors.grey,
-                                    fontWeight: FontWeight.bold)),
+                            Text(
+                              "COMPLIANCE ALERTS (${complianceAlerts.length})",
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFFF43F5E),
+                              ),
+                            ),
+                            Text(
+                              complianceAlerts
+                                  .take(2)
+                                  .map((a) =>
+                                      "${a['vehicleNumber']} (${a['docName']})")
+                                  .join(' • '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: textPrimary,
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                    )
-                  else
-                    ...activeTrips.map((trip) {
-                      final vehicle = trip['vehicle'];
-                      final route = trip['route'];
-                      if (vehicle == null || route == null) {
-                        return const SizedBox.shrink();
-                      }
+                      const Icon(Icons.chevron_right_rounded,
+                          color: Color(0xFFF43F5E)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
 
-                      final vehicleName =
-                          vehicle['vehicleNumber'] ?? 'Unknown Bus';
-                      final vehicleId = vehicle['_id'];
-                      final routeName = route['routeName'] ?? 'Unknown Route';
+            const SizedBox(height: 16),
 
-                      return _buildRouteCard(
-                          vehicleName, routeName, const Color(0xFF10B981), () {
-                        context.push('/transport/live-tracking', extra: {
-                          'vehicleId': vehicleId,
-                          'vehicleNumber': vehicleName,
-                        });
-                      });
-                    }),
-
-                  const SizedBox(height: 100),
+            // 3. QUICK OPERATIONS DOCK (CLEAN 3x2 GRID)
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: cardColor,
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(color: borderCol),
+              ),
+              child: GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.08,
+                children: [
+                  _quickTile("Manage Fleet", Icons.settings_rounded,
+                      const Color(0xFF475569), () => context.push('/transporter/manage'), isDark, textPrimary),
+                  _quickTile("Bulk Assign", Icons.person_add_alt_1_rounded,
+                      accent, () => context.push('/transport/assign'), isDark, textPrimary),
+                  _quickTile("Directory", Icons.map_rounded,
+                      const Color(0xFF6366F1), () => context.push('/transport/route-students'), isDark, textPrimary),
+                  _quickTile("Attendance", Icons.calendar_month_rounded,
+                      const Color(0xFF10B981), () => context.push('/transport/attendance-viewer'), isDark, textPrimary),
+                  _quickTile("Exemptions", Icons.money_off_rounded,
+                      const Color(0xFFF43F5E), () => context.push('/transport/exemptions'), isDark, textPrimary),
+                  _quickTile("My QR & Pay", Icons.qr_code_scanner_rounded,
+                      const Color(0xFFF59E0B), () => context.push('/staff/my-attendance'), isDark, textPrimary),
                 ],
               ),
             ),
 
-            // 🔥 DIM BACKGROUND JAB MENU OPEN HO 🔥
-            if (isMenuOpen)
-              Positioned.fill(
-                child: GestureDetector(
-                  onTap: _toggleMenu,
-                  behavior: HitTestBehavior.opaque,
-                  child: Container(
-                      color: Colors.black
-                          .withValues(alpha: 0.3)), // Halkasa dim effect
-                ),
-              ),
+            const SizedBox(height: 18),
 
-            // 🔥 FAB MENU POSITIONED AT BOTTOM RIGHT 🔥
-            Positioned(
-              top: 20, // Ekdum top par stats ke paas
-              right: 10,
-              child: _buildFabMenu(),
+            // 4. REAL LIVE MULTI-BUS FLEET RADAR MAP
+            Container(
+              decoration: BoxDecoration(
+                color: cardColor,
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(color: borderCol),
+              ),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF10B981)
+                                .withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.radar_rounded,
+                              color: Color(0xFF10B981), size: 18),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                "LIVE FLEET RADAR",
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: textPrimary,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                              ),
+                              Text(
+                                "${liveMarkers.length} Bus(es) broadcasting live GPS",
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: textSec,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: () =>
+                              setState(() => isSatellite = !isSatellite),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              isSatellite ? "STREET" : "SATELLITE",
+                              style: const TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                                color: accent,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ClipRRect(
+                    borderRadius: const BorderRadius.vertical(
+                      bottom: Radius.circular(27),
+                    ),
+                    child: SizedBox(
+                      height: 230,
+                      width: double.infinity,
+                      child: Stack(
+                        children: [
+                          FlutterMap(
+                            mapController: _mapController,
+                            options: MapOptions(
+                              initialCenter: mapCenter,
+                              initialZoom: liveMarkers.isNotEmpty ? 14 : 11,
+                              maxZoom: 22,
+                            ),
+                            children: [
+                              TileLayer(
+                                urlTemplate: isSatellite
+                                    ? 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}'
+                                    : 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+                                userAgentPackageName:
+                                    'com.soleristicai.eduflowai',
+                                maxZoom: 22,
+                                maxNativeZoom: 20,
+                              ),
+                              MarkerLayer(
+                                markers: liveMarkers.map((m) {
+                                  return Marker(
+                                    point: LatLng(m['lat'] as double,
+                                        m['lng'] as double),
+                                    width: 96,
+                                    height: 58,
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        context.push(
+                                          '/transport/live-tracking',
+                                          extra: {
+                                            'vehicleId': m['vid'],
+                                            'vehicleNumber': m['busNo'],
+                                          },
+                                        );
+                                      },
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 7, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF10B981),
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              border: Border.all(
+                                                  color: Colors.white,
+                                                  width: 1.5),
+                                            ),
+                                            child: Text(
+                                              m['busNo'].toString(),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 8.5,
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Container(
+                                            padding: const EdgeInsets.all(6),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF1E6FD9),
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                  color: Colors.white,
+                                                  width: 2),
+                                            ),
+                                            child: const Icon(
+                                              Icons.directions_bus_rounded,
+                                              color: Colors.white,
+                                              size: 14,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                          ),
+                          if (liveMarkers.isEmpty)
+                            Positioned(
+                              bottom: 12,
+                              left: 14,
+                              right: 14,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.72),
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: const Text(
+                                  "Waiting for active bus GPS pings...",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 22),
+
+            // 5. ACTIVE TRIPS LIST
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  "ACTIVE TRIPS (${activeTrips.length})",
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: textSec,
+                    letterSpacing: 1.4,
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () => _fetchLiveDashboardData(),
+                  child: Icon(Icons.refresh_rounded, color: textSec, size: 20),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            if (activeTrips.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 34),
+                decoration: BoxDecoration(
+                  color: cardColor,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: borderCol),
+                ),
+                child: Column(
+                  children: [
+                    Icon(Icons.local_parking_rounded,
+                        size: 38, color: textSec.withValues(alpha: 0.45)),
+                    const SizedBox(height: 8),
+                    Text(
+                      "All buses are currently parked.",
+                      style: TextStyle(
+                        color: textSec,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              ...activeTrips.map((trip) {
+                final veh = trip['vehicle'] is Map ? trip['vehicle'] as Map : null;
+                final rt = trip['route'] is Map ? trip['route'] as Map : null;
+                final drv = trip['driver'] is Map ? trip['driver'] as Map : null;
+                if (veh == null || rt == null) return const SizedBox.shrink();
+
+                final vid = (veh['_id'] ?? '').toString();
+                final busNo = (veh['vehicleNumber'] ?? 'Bus').toString();
+                final routeName = (rt['routeName'] ?? 'Route').toString();
+                final tType = (trip['tripType'] ?? '').toString();
+                final isHw = veh['trackingMode'] == 'HARDWARE_GPS';
+                final live = liveCoordsMap[vid];
+                final drvPhone = (drv?['phone'] ?? '').toString();
+
+                return GestureDetector(
+                  onTap: () {
+                    context.push('/transport/live-tracking', extra: {
+                      'vehicleId': vid,
+                      'vehicleNumber': busNo,
+                    });
+                  },
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(15),
+                    decoration: BoxDecoration(
+                      color: cardColor,
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: borderCol),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF10B981)
+                                    .withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(15),
+                              ),
+                              child: const Icon(Icons.directions_bus_rounded,
+                                  color: Color(0xFF10B981)),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 6,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        busNo,
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w900,
+                                          color: textPrimary,
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF10B981)
+                                              .withValues(alpha: 0.15),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          tType,
+                                          style: const TextStyle(
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w900,
+                                            color: Color(0xFF10B981),
+                                          ),
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: (isHw
+                                                  ? const Color(0xFF7C3AED)
+                                                  : accent)
+                                              .withValues(alpha: 0.15),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          isHw ? "GPS BOX" : "PHONE",
+                                          style: TextStyle(
+                                            fontSize: 8.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: isHw
+                                                ? const Color(0xFF7C3AED)
+                                                : accent,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    "$routeName • ${live != null ? '${(live['speedKmh'] as double).toStringAsFixed(0)} km/h' : 'Connecting...'}",
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: textSec,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (drvPhone.isNotEmpty)
+                              IconButton(
+                                onPressed: () async {
+                                  final uri = Uri.parse('tel:$drvPhone');
+                                  if (await canLaunchUrl(uri)) {
+                                    await launchUrl(uri);
+                                  }
+                                },
+                                icon: const Icon(Icons.phone_rounded,
+                                    color: Color(0xFF10B981), size: 20),
+                              ),
+                            const Icon(Icons.gps_fixed_rounded,
+                                color: accent, size: 20),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ).animate().fadeIn().slideX(begin: 0.04),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _quickTile(String label, IconData icon, Color color,
+      VoidCallback onTap, bool isDark, Color textPrimary) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: isDark ? 0.16 : 0.08),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: color.withValues(alpha: 0.25)),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w900,
+                color: textPrimary,
+              ),
             ),
           ],
         ),
@@ -332,208 +804,73 @@ final bool isDarkMode = ref.watch(themeProvider) == ThemeMode.dark;
     );
   }
 
-
-  // 🔥 PREMIUM FLOATING MENU (TOP TO BOTTOM) 🔥
-  Widget _buildFabMenu() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        // 1. Main Trigger Button (Ab ye sabse upar rahega)
-        FloatingActionButton(
-          onPressed: _toggleMenu,
-          backgroundColor: const Color(0xFF42A5F5),
-          child: AnimatedIcon(
-              icon: AnimatedIcons.menu_close,
-              progress: _menuAnimation,
-              color: Colors.white),
-        ),
-
-        // 2. Pop-out Menu Items (Ab ye button ke neeche khulenge)
-        SizeTransition(
-          sizeFactor: _menuAnimation,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              const SizedBox(height: 16),
-              _buildFabMenuItem(
-                  Icons.settings, "MANAGE", const Color(0xFF475569), () {
-                _toggleMenu();
-                context.push('/transporter/manage');
-              }),
-              const SizedBox(height: 12),
-              _buildFabMenuItem(
-                  Icons.person_add, "ASSIGN", const Color(0xFF42A5F5), () {
-                _toggleMenu();
-                context.push('/transport/assign');
-              }),
-              const SizedBox(height: 12),
-              _buildFabMenuItem(Icons.map, "DIRECTORY", Colors.purple, () {
-                _toggleMenu();
-                context.push('/transport/route-students');
-              }),
-              const SizedBox(height: 12),
-              _buildFabMenuItem(Icons.calendar_month, "ATTENDANCE", Colors.teal,
-                  () {
-                _toggleMenu();
-                context.push('/transport/attendance-viewer');
-              }),
-              const SizedBox(height: 12),
-              _buildFabMenuItem(Icons.money_off, "DISABLE FEES", Colors.orange,
-                  () {
-                _toggleMenu();
-                context.push('/transport/exemptions');
-              }),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildFabMenuItem(
-      IconData icon, String label, Color color, VoidCallback onTap) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              boxShadow: const [
-                BoxShadow(color: Colors.black26, blurRadius: 4)
-              ]),
-          child: Text(label,
-              style: TextStyle(
-                  color: color,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 10,
-                  letterSpacing: 1)),
-        ),
-        const SizedBox(width: 12),
-        FloatingActionButton.small(
-          heroTag: label, // Important for multiple FABs
-          onPressed: onTap,
-          backgroundColor: color,
-          child: Icon(icon, color: Colors.white, size: 20),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStatCard(
-      String title, String value, IconData icon, Color color) {
+  Widget _buildStatCard({
+    required String title,
+    required String value,
+    required String sub,
+    required IconData icon,
+    required Color color,
+    required Color cardColor,
+    required Color borderCol,
+    required Color textPrimary,
+    required Color textSec,
+  }) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: const Color(0xFFF1F5F9)),
-          boxShadow: [
-            BoxShadow(
-                color: Colors.black.withValues(alpha: 0.02),
-                blurRadius: 10,
-                offset: const Offset(0, 4))
-          ],
+          color: cardColor,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: borderCol),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1), shape: BoxShape.circle),
-              child: Icon(icon, color: color, size: 24),
-            ),
-            const SizedBox(height: 12),
-            Text(value,
-                style: const TextStyle(
-                    fontSize: 24,
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 9.5,
                     fontWeight: FontWeight.w900,
-                    color: Color(0xFF1E293B))),
-            Text(title,
-                style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF94A3B8),
-                    height: 1.2)),
+                    color: textSec,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.14),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, color: color, size: 17),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 23,
+                fontWeight: FontWeight.w900,
+                color: textPrimary,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              sub,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: textSec,
+              ),
+            ),
           ],
         ),
       ),
     );
   }
-
-  Widget _buildRouteCard(
-      String busId, String route, Color statusColor, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: const Color(0xFFF1F5F9))),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(16)),
-              child: Icon(Icons.directions_bus, color: statusColor),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(busId,
-                      style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF1E293B))),
-                  Text(route,
-                      style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF94A3B8))),
-                ],
-              ),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Icon(Icons.gps_fixed, color: statusColor, size: 20),
-                const SizedBox(height: 4),
-                const Text("TRACK",
-                    style: TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w900,
-                        color: Color(0xFF94A3B8))),
-              ],
-            )
-          ],
-        ),
-      ).animate().fadeIn(delay: 400.ms).slideX(begin: 0.1),
-    );
-  }
-}
-
-class GridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 1;
-    for (double i = 0; i < size.width; i += 20)
-      canvas.drawLine(Offset(i, 0), Offset(i, size.height), paint);
-    for (double i = 0; i < size.height; i += 20)
-      canvas.drawLine(Offset(0, i), Offset(size.width, i), paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
