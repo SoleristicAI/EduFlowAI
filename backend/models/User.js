@@ -102,7 +102,13 @@ const userSchema = new mongoose.Schema({
         isRepeater: Boolean    
     }],
     resetOTP: String,
-    otpExpires: Date
+    otpExpires: Date,
+    fcmTokens: [{
+        token: { type: String, required: true },
+        platform: { type: String, enum: ['android', 'ios', 'web'], default: 'android' },
+        deviceName: { type: String, default: '' },
+        updatedAt: { type: Date, default: Date.now }
+    }],
 }, { timestamps: true });
 
 // 🔥 BUG FIX: Modern Mongoose Async Hook 🔥

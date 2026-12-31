@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "782105297044",
+    "project_id": "eduflowai-ea857",
+    "storage_bucket": "eduflowai-ea857.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:782105297044:android:bcd622cc429428bc613481",
+        "android_client_info": {
+          "package_name": "com.soleristicai.eduflowai"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBxY0RLN1B0miau1hKMn-iAb8Sz0qy_1-w"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

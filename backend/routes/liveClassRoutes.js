@@ -6,6 +6,7 @@ const User = require('../models/User');
 const axios = require('axios');
 const cron = require('node-cron'); // Cron job for auto-delete
 const { protect } = require('../middleware/authMiddleware');
+const { sendPushToClass, sendPushToQuery } = require('../utils/pushService');
 
 // Helper function to calculate overlapping time
 const getMinutes = (timeStr) => {
@@ -106,6 +107,22 @@ router.post('/request', protect, async (req, res) => {
             endTime
         });
 
+        const escapedGrade = String(grade).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+     sendPushToQuery(
+         {
+             schoolId: req.user.schoolId,
+             role: { $in: ['teacher', 'coordinator'] },
+             assignedClass: new RegExp(`^${escapedGrade}$`, 'i'),
+             _id: { $ne: req.user._id }
+         },
+         {
+             title: 'Live Class Approval Needed 🎥',
+             body: `${req.user.name} requested a ${subjectName} live class for Class ${grade} on ${date} (${startTime}).`,
+             route: '/teacher/live-class',
+             type: 'LIVE_CLASS_REQUEST'
+         }
+     );
+
         res.status(201).json({ message: "Live Class Requested Successfully!", data: newClass });
     } catch (error) {
         res.status(500).json({ message: "Failed to request live class." });
@@ -175,6 +192,27 @@ router.put('/approve/:id', protect, async (req, res) => {
         liveClass.studentLink = zoomMeetingResponse.data.join_url;
         liveClass.status = "approved";
         await liveClass.save();
+
+        // 🔔 Notify Class Students That Live Class Is Approved & Ready
+     sendPushToClass(liveClass.schoolId, liveClass.grade, {
+         title: `Live Class Scheduled: ${liveClass.subjectName} 🎥`,
+         body: `Class with ${liveClass.proposerName} on ${liveClass.date} (${liveClass.startTime} - ${liveClass.endTime}). Tap to join.`,
+         route: '/live-class',
+         type: 'LIVE_CLASS_APPROVED',
+         channelId: 'eduflow_urgent',
+         data: { liveClassId: liveClass._id }
+     });
+
+     // 🔔 Notify Proposing Teacher
+     sendPushToQuery(
+         { schoolId: liveClass.schoolId, employeeId: liveClass.proposerId },
+         {
+             title: 'Live Class Approved ✅',
+             body: `Your ${liveClass.subjectName} Zoom class for Class ${liveClass.grade} (${liveClass.date}, ${liveClass.startTime}) is approved.`,
+             route: '/teacher/live-class',
+             type: 'LIVE_CLASS_APPROVED'
+         }
+     );
 
         res.json({ message: "Class Approved! Zoom meeting created." });
 

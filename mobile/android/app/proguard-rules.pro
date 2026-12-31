@@ -21,3 +21,6 @@
 -keep class com.google.barhopper.** { *; }
 -dontwarn com.google.mlkit.**
 -dontwarn androidx.camera.**
+# Firebase Messaging & Local Notifications
+-keep class com.google.firebase.** { *; }
+-keep class com.dexterous.flutterlocalnotifications.** { *; }

@@ -12,6 +12,7 @@
   "author": "",
   "license": "ISC",
   "type": "commonjs",
+  "engines": { "node": ">=22.0.0" },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "cloudinary": "^1.41.3",
@@ -19,6 +20,7 @@
     "csvtojson": "^2.0.14",
     "dotenv": "^16.6.1",
     "express": "^4.22.1",
+    "firebase-admin": "^14.7.0",
     "googleapis": "^173.0.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.6.3",

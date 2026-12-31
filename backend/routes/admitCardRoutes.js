@@ -7,6 +7,7 @@ const User = require('../models/User');
 const { protect, requirePermission } = require('../middleware/authMiddleware');
 const canManageAdmitCards = requirePermission('manageAdmitCards');
 const { compileExecutiveOverview } = require('../utils/feeExecutiveEngine');
+const { sendPushToUsers } = require('../utils/pushService');
 
 // Uses the school's exact master fee engine (Academic + Transport + Extra Charges + Concessions + Carry Forward)
 const computeLiveFeeDuesMap = async (schoolId) => {
@@ -156,6 +157,28 @@ router.post('/publish', protect, canManageAdmitCards, async (req, res) => {
             heldStudents: Array.isArray(heldStudents) ? heldStudents : [],
             session: school?.activeSession || '2026-2027'
         });
+
+        // 🔔 Fire-and-Forget Admit Card Release Push to Eligible Class Students
+     (async () => {
+         try {
+             const ds = await Datesheet.findById(datesheetId).select('classes title').lean();
+             if (!ds?.classes?.length) return;
+             const students = await fetchStudentsForDatesheet(req.user.schoolId, ds.classes);
+             const studentIds = students.map((s) => s._id);
+             if (studentIds.length > 0) {
+                 await sendPushToUsers(studentIds, {
+                     title: 'Admit Card Released 🪪',
+                     body: `Your ${newAdmitCard.examType} (${newAdmitCard.batch}) Admit Card is ready. Tap to view or download.`,
+                     route: '/admit-card',
+                     type: 'ADMIT_CARD_PUBLISHED',
+                     channelId: 'eduflow_urgent',
+                     data: { admitCardId: newAdmitCard._id }
+                 });
+             }
+         } catch (err) {
+             console.error('ADMITCARD_PUSH_ERR:', err.message);
+         }
+     })();
 
         res.status(201).json({ message: 'Admit Cards Published to Students! 🚀', data: newAdmitCard });
     } catch (error) {

@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/services/push_notification_service.dart';
 import '../../../core/network/api_client.dart';
 
 class AuthState {
@@ -46,6 +47,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       // 🔥 FIX: NAYA TOKEN API CLIENT KO DO! 🔥
       if (newAccount['token'] != null) {
         ApiClient.dio.options.headers['Authorization'] = 'Bearer ${newAccount['token']}';
+        PushNotificationService.syncTokenWithBackend();
       }
 
       state = AuthState(isLoading: false);
@@ -92,6 +94,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     // 🔥 FIX: SWITCH KARTE WAQT BHI API CLIENT KO NAYA TOKEN DO! 🔥
     if (accountData['token'] != null) {
       ApiClient.dio.options.headers['Authorization'] = 'Bearer ${accountData['token']}';
+      PushNotificationService.syncTokenWithBackend();
     }
   }
 
@@ -111,8 +114,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
         // 🔥 FIX: REMOVE HONE KE BAAD AGLA JO USER BANA HAI, USKA TOKEN BHI DO 🔥
         if (nextUser['token'] != null) {
           ApiClient.dio.options.headers['Authorization'] = 'Bearer ${nextUser['token']}';
+          PushNotificationService.syncTokenWithBackend();
         }
       } else {
+        await PushNotificationService.removeTokenFromBackend();
         await prefs.remove('user');
         ApiClient.dio.options.headers.remove('Authorization');
       }

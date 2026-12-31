@@ -3,6 +3,7 @@ const router = express.Router();
 const Notice = require('../models/Notice');
 const User = require('../models/User');
 const { protect, hasPermission } = require('../middleware/authMiddleware');
+const { sendPushToUsers, sendPushToQuery } = require('../utils/pushService');
 
 // Helper: Logical class sorting (Nursery -> LKG -> UKG -> 1..12)
 const sortGradesList = (grades) => {
@@ -176,6 +177,54 @@ router.post('/create', protect, async (req, res) => {
         const populated = await Notice.findById(notice._id)
             .populate('postedBy', 'name role')
             .populate('targetUsers', 'name role grade enrollmentNo employeeId customId');
+
+        // 🔔 Fire-and-Forget Targeted Notice Push
+        const pushPayload = {
+            title: category && category !== 'General' ? `[${category}] ${notice.title}` : `New Notice: ${notice.title}`,
+            body: notice.content.slice(0, 180),
+            route: '/notice-feed',
+            type: 'NOTICE',
+            channelId: category === 'Urgent' || category === 'Emergency' ? 'eduflow_urgent' : 'eduflow_general',
+            data: { noticeId: notice._id }
+        };
+
+        if (finalAudience === 'all') {
+            sendPushToQuery(
+                { schoolId: req.user.schoolId, _id: { $ne: req.user._id } },
+                pushPayload
+            );
+        } else if (finalAudience === 'teachers') {
+            sendPushToQuery(
+                {
+                    schoolId: req.user.schoolId,
+                    _id: { $ne: req.user._id },
+                    role: { $in: ['teacher', 'coordinator', 'finance', 'librarian', 'transport_incharge', 'staff'] }
+                },
+                pushPayload
+            );
+        } else if (finalAudience === 'drivers') {
+            sendPushToQuery(
+                { schoolId: req.user.schoolId, role: 'driver' },
+                pushPayload
+            );
+        } else if (finalAudience === 'specific_grade') {
+            if (targetGrade === 'All') {
+                sendPushToQuery({ schoolId: req.user.schoolId, role: 'student' }, pushPayload);
+            } else {
+                const gradesList = Array.isArray(targetGrade) ? targetGrade : [targetGrade];
+                const gradeRegexes = gradesList
+                    .filter(Boolean)
+                    .map((g) => new RegExp(`^${String(g).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'));
+                if (gradeRegexes.length > 0) {
+                    sendPushToQuery(
+                        { schoolId: req.user.schoolId, role: 'student', grade: { $in: gradeRegexes } },
+                        pushPayload
+                    );
+                }
+            }
+        } else if (['specific_students', 'specific_staff', 'specific_drivers'].includes(finalAudience)) {
+            sendPushToUsers(cleanUsers, pushPayload);
+        }
 
         res.status(201).json(populated);
     } catch (error) {

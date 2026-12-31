@@ -3,6 +3,7 @@ const router = express.Router();
 const Homework = require('../models/Homework');
 const School = require('../models/School');
 const { protect } = require('../middleware/authMiddleware');
+const { sendPushToClass } = require('../utils/pushService');
 
 // 1. TEACHER: Assign or Update Homework
 router.post('/assign', protect, async (req, res) => {
@@ -26,11 +27,12 @@ router.post('/assign', protect, async (req, res) => {
             date
         });
 
+        let isUpdated = false;
         if (homework) {
             homework.content = cleanContent;
             homework.teacherId = teacherId;
             await homework.save();
-            return res.json({ message: 'Diary Updated! ✅', homework });
+            isUpdated = true;
         } else {
             homework = await Homework.create({
                 schoolId,
@@ -40,8 +42,23 @@ router.post('/assign', protect, async (req, res) => {
                 date,
                 content: cleanContent
             });
-            return res.status(201).json({ message: 'Homework Assigned! 📚', homework });
         }
+
+        // 🔔 Fire-and-Forget Class Diary Push
+        sendPushToClass(schoolId, cleanClass, {
+            title: isUpdated
+                ? `Class Diary Updated (${cleanSubject}) 📚`
+                : `Class Diary: ${cleanSubject} 📚`,
+            body: `${req.user.name ? `${req.user.name}: ` : ''}${cleanContent.slice(0, 160)}`,
+            route: '/class-diary',
+            type: 'CLASS_DIARY',
+            data: { date, subject: cleanSubject }
+        });
+
+        return res.status(isUpdated ? 200 : 201).json({
+            message: isUpdated ? 'Diary Updated! ✅' : 'Homework Assigned! 📚',
+            homework
+        });
     } catch (error) {
         console.error('HOMEWORK_ASSIGN_ERROR:', error);
         res.status(500).json({ message: 'Failed to save class diary.' });

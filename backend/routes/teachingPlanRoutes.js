@@ -11,6 +11,7 @@ const Timetable = require('../models/Timetable');
 const Substitution = require('../models/Substitution');
 const User = require('../models/User');
 const School = require('../models/School');
+const { sendPushToUsers } = require('../utils/pushService');
 const { protect, requirePermission, staffOnly } = require('../middleware/authMiddleware');
 
 const canManagePlanner = requirePermission('manageTeachingPlans');
@@ -297,6 +298,16 @@ router.post('/assign', protect, canManagePlanner, async (req, res) => {
             { upsert: true, new: true }
         );
 
+        if (String(teacherId) !== String(req.user._id)) {
+         sendPushToUsers([teacherId], {
+             title: 'New Teaching Plan Assigned 📘',
+             body: `Class ${grade} (${subject}) on ${date}: ${String(targetTopic).trim().slice(0, 120)}`,
+             route: '/teacher/my-plans',
+             type: 'TEACHING_PLAN_ASSIGNED',
+             data: { planId: plan._id, date }
+         });
+     }
+
         res.status(201).json({ message: `Plan assigned for Class ${grade} (${subject})!`, plan });
     } catch (err) {
         console.error('TEACHING_PLAN_ASSIGN_ERROR:', err);
@@ -332,6 +343,7 @@ router.post('/copy-previous', protect, canManagePlanner, async (req, res) => {
         });
 
         let copiedCount = 0;
+        const copiedTeacherIds = new Set();
         for (const s of slots) {
             const key = `${String(s.grade).toUpperCase()}|${String(s.subject).toUpperCase()}`;
             const prev = latestByGradeSubject[key];
@@ -366,7 +378,18 @@ router.post('/copy-previous', protect, canManagePlanner, async (req, res) => {
                 status: 'Assigned'
             });
             copiedCount++;
+            if (s.teacherId && String(s.teacherId) !== String(req.user._id)) copiedTeacherIds.add(String(s.teacherId));
         }
+
+        if (copiedTeacherIds.size > 0) {
+         sendPushToUsers([...copiedTeacherIds], {
+             title: 'Daily Teaching Plans Ready 📘',
+             body: `Your teaching plans for ${targetDate} have been updated. Tap to view your schedule.`,
+             route: '/teacher/my-plans',
+             type: 'TEACHING_PLAN_ASSIGNED',
+             data: { date: targetDate }
+         });
+     }
 
         res.json({
             message: copiedCount > 0
@@ -492,6 +515,17 @@ router.post('/custom/create', protect, canManagePlanner, uploadPlannerFile.singl
             });
             created.push(doc);
         }
+
+        const notifyIds = targetIds.filter((id) => String(id) !== String(req.user._id));
+     if (notifyIds.length > 0) {
+         sendPushToUsers(notifyIds, {
+             title: attachmentUrl ? 'New Teaching Plan & PDF Assigned 📄' : 'New Teaching Plan Assigned 📘',
+             body: `${String(title).trim()}${grade ? ` • Class ${grade}` : ''}${subject ? ` (${subject})` : ''}`,
+             route: '/teacher/my-plans',
+             type: 'TEACHING_CUSTOM_PLAN',
+             data: { scope: planScope }
+         });
+     }
 
         res.status(201).json({
             message: `Planner${attachmentUrl ? ' & PDF' : ''} sent to ${created.length} teacher(s)!`,

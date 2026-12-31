@@ -4,6 +4,8 @@ const Book = require('../models/Book');
 const LibraryTransaction = require('../models/LibraryTransaction');
 const User = require('../models/User');
 const { protect } = require('../middleware/authMiddleware');
+const cron = require('node-cron');
+const { sendPushToUsers } = require('../utils/pushService');
 
 // ==========================================================
 // 🔥 LIBRARIAN DASHBOARD STATS 🔥
@@ -256,6 +258,17 @@ router.post('/issue', protect, async (req, res) => {
         book.availableCopies -= 1;
         await book.save();
 
+        const dueLabel = dueDate
+         ? new Date(dueDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+         : 'as scheduled';
+     sendPushToUsers([studentId], {
+         title: 'Library Book Issued 📖',
+         body: `"${book.title}" has been issued to you. Please return it by ${dueLabel}.`,
+         route: '/library',
+         type: 'LIBRARY_ISSUED',
+         data: { transactionId: transaction._id }
+     });
+
         res.status(201).json({ message: "Book issued successfully! 📖", transaction });
     } catch (error) {
         res.status(500).json({ message: "Failed to issue book." });
@@ -298,6 +311,13 @@ router.put('/return/:id', protect, async (req, res) => {
             book.availableCopies += 1;
             await book.save();
         }
+
+        sendPushToUsers([transaction.studentId], {
+         title: 'Library Book Returned ✅',
+         body: `"${book?.title || 'Your library book'}" has been returned successfully.`,
+         route: '/library',
+         type: 'LIBRARY_RETURNED'
+     });
 
         res.json({ message: "Book returned to inventory! ✅" });
     } catch (error) {
@@ -506,5 +526,47 @@ router.put('/renew/:id', protect, async (req, res) => {
         res.status(500).json({ message: "Failed to renew book." });
     }
 });
+
+// 🔔 DAILY 9:00 AM IST LIBRARY DUE-TOMORROW & OVERDUE PUSH REMINDER
+cron.schedule('0 9 * * *', async () => {
+    try {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const tomorrowStart = new Date(today);
+        tomorrowStart.setDate(tomorrowStart.getDate() + 1);
+        const dayAfterStart = new Date(today);
+        dayAfterStart.setDate(dayAfterStart.getDate() + 2);
+
+        const activeTx = await LibraryTransaction.find({
+            status: { $in: ['Issued', 'Overdue'] },
+            dueDate: { $lt: dayAfterStart }
+        }).populate('bookId', 'title').lean();
+
+        for (const tx of activeTx) {
+            const due = new Date(tx.dueDate);
+            due.setHours(0, 0, 0, 0);
+            const bookTitle = tx.bookId?.title || 'your library book';
+
+            if (due < today) {
+                sendPushToUsers([tx.studentId], {
+                    title: 'Library Book Overdue ⚠️',
+                    body: `"${bookTitle}" is overdue. Please return it to the library to avoid extra late fines.`,
+                    route: '/library',
+                    type: 'LIBRARY_OVERDUE',
+                    channelId: 'eduflow_urgent'
+                });
+            } else if (due >= tomorrowStart && due < dayAfterStart) {
+                sendPushToUsers([tx.studentId], {
+                    title: 'Library Book Due Tomorrow 📅',
+                    body: `Reminder: "${bookTitle}" is due tomorrow. Return or renew it on time.`,
+                    route: '/library',
+                    type: 'LIBRARY_DUE_SOON'
+                });
+            }
+        }
+    } catch (err) {
+        console.error('LIBRARY_REMINDER_CRON_ERR:', err.message);
+    }
+}, { timezone: 'Asia/Kolkata' });
 
 module.exports = router;

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import SidebarDrawer from './SidebarDrawer';
 import { motion, AnimatePresence } from 'framer-motion';
 import API from '../api';
+import { unregisterWebPush } from '../utils/webPushService';
 
 const Navbar = ({ user, searchQuery, setSearchQuery, onSupportClick }) => {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -65,7 +66,8 @@ const Navbar = ({ user, searchQuery, setSearchQuery, onSupportClick }) => {
     return () => clearInterval(interval);
   }, []);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await unregisterWebPush();
     const backup = localStorage.getItem('superadmin_backup');
     if (backup) {
       localStorage.setItem('user', backup);

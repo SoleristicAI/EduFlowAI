@@ -6,6 +6,7 @@ const FeeStructure = require('../models/FeeStructure');
 const User = require('../models/User'); // <--- YE LINE ADD KARO AGAR NAHI HAI TOH
 const multer = require('multer');
 const path = require('path');
+const { sendPushToUsers, sendPushToSchool } = require('../utils/pushService');
 
 const FeeConcession = require('../models/FeeConcession');
 const { applyConcession, getStudentConcession, getSchoolConcessionMap, formatConcessionSummary } = require('../utils/concessionHelper');
@@ -176,10 +177,10 @@ router.post('/capture-with-screenshot', protect, upload.single('screenshot'), as
         const isTransport = feeType === 'Transport';
         const categoryLabel = isTransport ? 'Transport Monthly Fees' : 'Monthly Fees + Penalty';
         const routeName = studentData.transportRoute ? studentData.transportRoute.routeName : 'N/A';
-       const stopName = studentData.transportStop?.stopName || 'N/A';
-        
-        const remarksLabel = isTransport 
-            ? `TRANSPORT FEE - ROUTE: ${routeName} | STOP: ${stopName}` 
+        const stopName = studentData.transportStop?.stopName || 'N/A';
+
+        const remarksLabel = isTransport
+            ? `TRANSPORT FEE - ROUTE: ${routeName} | STOP: ${stopName}`
             : `ONLINE PAYMENT (INCLUDES PENALTY/LATE FEES)`;
 
         await Fee.create({
@@ -187,22 +188,29 @@ router.post('/capture-with-screenshot', protect, upload.single('screenshot'), as
             student: studentId,
             recordedGrade: req.user.grade,
             recordedEnrollmentNo: req.user.enrollmentNo,
-            
+
             // 🔥 NAYA: Slip ke liye Transport Details lock kar di 🔥
-            feeType: feeType || 'Academic', 
+            feeType: feeType || 'Academic',
             recordedRoute: isTransport ? routeName : null,
             recordedStop: isTransport ? stopName : null,
 
-            session: schoolData.activeSession || '2027-2028', 
+            session: schoolData.activeSession || '2027-2028',
             amountPaid: Number(amount) || 0,
             paymentScreenshot: `/uploads/${req.file.filename}`,
             paymentMode: method || 'Online',
-            date: new Date(), 
+            date: new Date(),
             month: new Date().toLocaleString('default', { month: 'long' }),
             year: new Date().getFullYear(),
             remarks: remarksLabel,
             feeCategory: categoryLabel,
             status: 'Pending'
+        });
+
+        sendPushToSchool(schoolId, ['finance'], {
+            title: 'New Fee Screenshot Submitted 💳',
+            body: `${req.user.name} (${req.user.grade || 'Student'}) submitted ₹${Number(amount) || 0} (${feeType || 'Academic'}) for verification.`,
+            route: '/finance/dashboard',
+            type: 'FEE_SCREENSHOT_SUBMITTED'
         });
 
         res.json({ success: true, message: "Neural Signal Captured! 📡" });
@@ -219,11 +227,11 @@ router.get('/audit/pending-verifications', protect, financeOnly, async (req, res
         const schoolId = req.user.schoolId;
         const School = require('../models/School');
         const school = await School.findById(schoolId).select('activeSession');
-        
-        const requestedSession = req.query.session; 
+
+        const requestedSession = req.query.session;
         const targetSession = requestedSession || school?.activeSession || '2026-2027';
-        
-        const sessionFilter = targetSession === '2026-2027' 
+
+        const sessionFilter = targetSession === '2026-2027'
             ? { $or: [{ session: targetSession }, { session: { $exists: false } }] }
             : { session: targetSession };
 
@@ -251,9 +259,9 @@ router.get('/audit/pending-verifications', protect, financeOnly, async (req, res
             return doc;
         });
 
-        res.json({ 
-            pending: mapWithSnapshot(pending), 
-            resolved: mapWithSnapshot(resolved) 
+        res.json({
+            pending: mapWithSnapshot(pending),
+            resolved: mapWithSnapshot(resolved)
         });
     } catch (error) {
         res.status(500).json({ message: 'Audit Feed Failure' });
@@ -271,6 +279,14 @@ router.post('/audit/verify-payment', protect, financeOrAdmin, async (req, res) =
         feeRecord.status = 'Verified';
         await feeRecord.save();
 
+        sendPushToUsers([feeRecord.student], {
+            title: 'Fee Payment Verified ✅',
+            body: `Your payment of ₹${Number(feeRecord.amountPaid || 0).toLocaleString('en-IN')} (${feeRecord.feeType || 'Academic'}) is verified. Tap to view receipt.`,
+            route: feeRecord.feeType === 'Transport' ? '/student/transport-fees' : '/student/fees',
+            type: 'FEE_VERIFIED',
+            data: { feeId: feeRecord._id }
+        });
+
         res.json({ success: true, message: 'Signal Verified. Ledger Updated! ⚡' });
     } catch (error) {
         res.status(500).json({ message: 'Verification Failed' });
@@ -282,7 +298,16 @@ router.post('/audit/reject-payment', protect, financeOrAdmin, async (req, res) =
     try {
         const { feeId } = req.body;
         // Status Rejected karo - Ye entry database mein rahegi par balance calculation se bahar ho jayegi
-        await Fee.findByIdAndUpdate(feeId, { status: 'Rejected' });
+        const rejectedFee = await Fee.findByIdAndUpdate(feeId, { status: 'Rejected' }, { new: true });
+        if (rejectedFee?.student) {
+            sendPushToUsers([rejectedFee.student], {
+                title: 'Payment Verification Failed ⚠️',
+                body: `Your submitted payment of ₹${Number(rejectedFee.amountPaid || 0).toLocaleString('en-IN')} was rejected. Please contact Finance Office.`,
+                route: rejectedFee.feeType === 'Transport' ? '/student/transport-fees' : '/student/fees',
+                type: 'FEE_REJECTED',
+                channelId: 'eduflow_urgent'
+            });
+        }
         res.json({ success: true, message: 'Signal Rejected. Security Maintained! 🛡️' });
     } catch (error) {
         res.status(500).json({ message: 'Rejection Failed' });
@@ -295,11 +320,11 @@ router.get('/reports/summary', protect, financeOnly, async (req, res) => {
         const schoolId = req.user.schoolId;
         const School = require('../models/School');
         const school = await School.findById(schoolId).select('activeSession');
-        
+
         const requestedSession = req.query.session;
         const targetSession = requestedSession || school?.activeSession || '2026-2027';
-        
-        const sessionFilter = targetSession === '2026-2027' 
+
+        const sessionFilter = targetSession === '2026-2027'
             ? { $or: [{ session: targetSession }, { session: { $exists: false } }] }
             : { session: targetSession };
 
@@ -313,7 +338,7 @@ router.get('/reports/summary', protect, financeOnly, async (req, res) => {
         const mappedHistory = feeHistory.map(f => {
             const doc = f.toObject();
             if (doc.student) {
-                if (doc.recordedGrade) doc.student.grade = doc.recordedGrade; 
+                if (doc.recordedGrade) doc.student.grade = doc.recordedGrade;
                 if (doc.recordedEnrollmentNo) doc.student.enrollmentNo = doc.recordedEnrollmentNo;
             }
             return doc;
@@ -332,7 +357,7 @@ router.get('/reports/summary', protect, financeOnly, async (req, res) => {
             { $match: matchCondition },
             {
                 $lookup: {
-                    from: 'users', 
+                    from: 'users',
                     localField: 'student',
                     foreignField: '_id',
                     as: 'studentInfo'
@@ -352,9 +377,9 @@ router.get('/reports/summary', protect, financeOnly, async (req, res) => {
         res.json({
             totalCollected,
             transactionCount: mappedHistory.length,
-            classWise: classWiseRaw.filter(item => item._id !== null), 
+            classWise: classWiseRaw.filter(item => item._id !== null),
             history: mappedHistory,
-            targetSession 
+            targetSession
         });
     } catch (error) {
         console.error("REPORT_API_ERROR:", error);
@@ -376,11 +401,11 @@ router.get('/student-summary', protect, async (req, res) => {
 
         const schoolData = await School.findById(schoolId);
         const adminUser = await User.findOne({ schoolId, role: 'admin' }).select('name email');
-        
+
         // 1. Session Filter Logic (Legacy Support)
         const targetSession = requestedSession || schoolData.activeSession;
         const isPastSession = targetSession !== schoolData.activeSession;
-        
+
         const sessionFilter = targetSession === '2026-2027'
             ? { $or: [{ session: targetSession }, { session: { $exists: false } }] }
             : { session: targetSession };
@@ -388,7 +413,7 @@ router.get('/student-summary', protect, async (req, res) => {
         const rawGrade = student.grade || "";
         const numericPart = rawGrade.match(/\d+/);
         const classMatch = numericPart ? `Class ${numericPart[0]}` : rawGrade;
-        
+
         // 🔥 Naya session naya fee structure laayega, past wala past structure
         const FeeStructure = require('../models/FeeStructure'); // In case not defined globally
         const structure = await FeeStructure.findOne({ schoolId, className: classMatch });
@@ -431,7 +456,7 @@ router.get('/student-summary', protect, async (req, res) => {
         oneTimeFixed = applyConcession(baseOneTimeFixed, stuConcession?.oneTimeAcademic).final;
         const concessionInfo = formatConcessionSummary(stuConcession, baseMonthlyUnit, baseOneTimeFixed, 0);
 
-      // --- ⏳ TIME-FREEZE CALCULATION LOGIC ⏳ ---
+        // --- ⏳ TIME-FREEZE CALCULATION LOGIC ⏳ ---
         const joinDate = new Date(student.createdAt);
         let calculationEndDate = new Date();
 
@@ -453,7 +478,7 @@ router.get('/student-summary', protect, async (req, res) => {
         let monthsElapsed = 0;
         if (calculationEndDate >= effectiveStartDate) {
             monthsElapsed = (calculationEndDate.getFullYear() - effectiveStartDate.getFullYear()) * 12 + (calculationEndDate.getMonth() - effectiveStartDate.getMonth());
-            
+
             // 🔥 THE DOUBLE-BILLING FIX 🔥
             // Naye bache ko join karte hi 1st month ki fee lagni chahiye (+1).
             // Lekin purane bache ki is mahine (August) ki fee ALREADY pichle session (Legacy) mein calculate ho chuki hai!
@@ -468,14 +493,14 @@ router.get('/student-summary', protect, async (req, res) => {
         let carryForwardDues = 0;
         let carryForwardAdvance = 0;
 
-       if (!isPastSession && schoolData.activeSession !== '2026-2027') {
+        if (!isPastSession && schoolData.activeSession !== '2026-2027') {
             const legacyPayments = await Fee.find({
                 student: studentId, schoolId, status: 'Verified',
                 feeType: { $ne: 'Transport' }, // 🔥 THE FIX: Yahan bhi transport exclude kar do
                 $or: [{ session: '2026-2027' }, { session: { $exists: false } }]
             });
             const totalLegacyPaid = legacyPayments.reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0);
-            
+
             let prevClassMatch = classMatch;
             let altPrevClassMatch = rawGrade;
             const numMatch = rawGrade.match(/\d+/);
@@ -498,28 +523,28 @@ router.get('/student-summary', protect, async (req, res) => {
                         else legacyOneTime += legacyStructure.fees[k].amount;
                     }
                 });
-                
-               const today = new Date();
-                    const legacyEndDate = schoolData.sessionStartDate ? new Date(schoolData.sessionStartDate) : new Date(today.getFullYear(), 3, 1);
-                    
-                    // 👇🔥 MASTER FIX: Agar baccha session start hone ke BAAD aaya hai, toh legacy zero kar do! 🔥👇
-                    if (joinDate > legacyEndDate) {
-                        carryForwardDues = 0;
-                        carryForwardAdvance = 0;
-                    } else {
-                        // Purane baccho ke liye normal calculation
-                        let legacyMonths = Math.max(1, (legacyEndDate.getFullYear() - joinDate.getFullYear()) * 12 + (legacyEndDate.getMonth() - joinDate.getMonth()) + 1);
-                        if (legacyMonths > 12) legacyMonths = 12;
-                        
-                        const legacyExpected = (legacyMonthly * legacyMonths) + legacyOneTime;
-                        const legacyNet = legacyExpected - totalLegacyPaid;
 
-                        if (legacyNet > 0) {
-                            carryForwardDues = legacyNet;
-                        } else if (legacyNet < 0) {
-                            carryForwardAdvance = Math.abs(legacyNet);
-                        }
+                const today = new Date();
+                const legacyEndDate = schoolData.sessionStartDate ? new Date(schoolData.sessionStartDate) : new Date(today.getFullYear(), 3, 1);
+
+                // 👇🔥 MASTER FIX: Agar baccha session start hone ke BAAD aaya hai, toh legacy zero kar do! 🔥👇
+                if (joinDate > legacyEndDate) {
+                    carryForwardDues = 0;
+                    carryForwardAdvance = 0;
+                } else {
+                    // Purane baccho ke liye normal calculation
+                    let legacyMonths = Math.max(1, (legacyEndDate.getFullYear() - joinDate.getFullYear()) * 12 + (legacyEndDate.getMonth() - joinDate.getMonth()) + 1);
+                    if (legacyMonths > 12) legacyMonths = 12;
+
+                    const legacyExpected = (legacyMonthly * legacyMonths) + legacyOneTime;
+                    const legacyNet = legacyExpected - totalLegacyPaid;
+
+                    if (legacyNet > 0) {
+                        carryForwardDues = legacyNet;
+                    } else if (legacyNet < 0) {
+                        carryForwardAdvance = Math.abs(legacyNet);
                     }
+                }
             }
         }
 
@@ -650,12 +675,12 @@ router.get('/admin/dashboard-chart', protect, async (req, res) => {
         const School = require('../models/School');
         const User = require('../models/User');
         const FeeStructure = require('../models/FeeStructure');
-        const Fee = require('../models/Fee'); 
+        const Fee = require('../models/Fee');
 
         const schoolData = await School.findById(schoolId);
         const targetSession = schoolData?.activeSession || '2026-2027';
 
-        const sessionFilter = targetSession === '2026-2027' 
+        const sessionFilter = targetSession === '2026-2027'
             ? { $or: [{ session: targetSession }, { session: { $exists: false } }] }
             : { session: targetSession };
 
@@ -689,16 +714,16 @@ router.get('/admin/dashboard-chart', protect, async (req, res) => {
         const chartDaily = Object.keys(dailyData).map(day => ({ name: `${day} ${currentMonth}`, amount: dailyData[day] }));
 
         // 🔥 PENDING LOGIC (SEPARATE MATH FOR ACADEMIC & TRANSPORT) 🔥
-        const students = await User.find({ 
+        const students = await User.find({
             schoolId, role: 'student', status: { $nin: ['Left', 'Alumni'] }
         }).select('name grade createdAt transportStop transportStartDate transportRoute');
 
         let defaulterCount = 0;
-        let totalNetPendingForDashboard = 0; 
-        let calculationEndDate = new Date(); 
-        
+        let totalNetPendingForDashboard = 0;
+        let calculationEndDate = new Date();
+
         if (schoolData.sessionStartDate && targetSession !== schoolData.activeSession) {
-            calculationEndDate = new Date(schoolData.sessionStartDate); 
+            calculationEndDate = new Date(schoolData.sessionStartDate);
         }
 
         const concessionMap = await getSchoolConcessionMap(schoolId, targetSession);
@@ -710,9 +735,9 @@ router.get('/admin/dashboard-chart', protect, async (req, res) => {
             const rawGrade = student.grade;
             const numericPart = rawGrade.match(/\d+/);
             const classMatch = numericPart ? `Class ${numericPart[0]}` : rawGrade;
-            
+
             const structure = await FeeStructure.findOne({ schoolId, className: classMatch });
-            
+
             let monthlyUnit = 0;
             let oneTimeFixed = 0;
 
@@ -742,14 +767,14 @@ router.get('/admin/dashboard-chart', protect, async (req, res) => {
                 const sStart = new Date(schoolData.sessionStartDate);
                 if (joinDate < sStart) {
                     effectiveStartDate = sStart;
-                    isLegacyStudent = true; 
+                    isLegacyStudent = true;
                 }
             }
 
             let academicMonthsElapsed = 0;
             if (calculationEndDate >= effectiveStartDate) {
                 academicMonthsElapsed = (calculationEndDate.getFullYear() - effectiveStartDate.getFullYear()) * 12 + (calculationEndDate.getMonth() - effectiveStartDate.getMonth());
-                if (!isLegacyStudent) academicMonthsElapsed += 1; 
+                if (!isLegacyStudent) academicMonthsElapsed += 1;
             }
             if (academicMonthsElapsed < 0) academicMonthsElapsed = 0;
             if (academicMonthsElapsed > 12) academicMonthsElapsed = 12;
@@ -791,16 +816,16 @@ router.get('/admin/dashboard-chart', protect, async (req, res) => {
                     transportMonthsElapsed = (calculationEndDate.getFullYear() - tEffectiveStart.getFullYear()) * 12 + (calculationEndDate.getMonth() - tEffectiveStart.getMonth());
                     if (!isTransportLegacy) transportMonthsElapsed += 1;
                 }
-                
+
                 if (transportMonthsElapsed < 0) transportMonthsElapsed = 0;
                 if (transportMonthsElapsed > 12) transportMonthsElapsed = 12;
 
                 // Exempted Months check
-                const exemptedMonths = schoolData.transportExemptMonths || []; 
+                const exemptedMonths = schoolData.transportExemptMonths || [];
                 finalTransportBillableMonths = transportMonthsElapsed;
                 let tempDate = new Date(tEffectiveStart.getFullYear(), tEffectiveStart.getMonth(), 1);
-                
-                for(let i = 0; i < transportMonthsElapsed; i++) {
+
+                for (let i = 0; i < transportMonthsElapsed; i++) {
                     if (exemptedMonths.some(ex => ex.monthIndex === tempDate.getMonth() && ex.year === tempDate.getFullYear())) {
                         finalTransportBillableMonths--;
                     }
@@ -822,14 +847,14 @@ router.get('/admin/dashboard-chart', protect, async (req, res) => {
                     $or: [{ session: '2026-2027' }, { session: { $exists: false } }]
                 });
                 const totalLegacyPaid = legacyPayments.reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0);
-                
+
                 // Pure saal ka legacy structure check karne ka logic (Same as Finance)
                 let prevClassMatch = classMatch;
                 let altPrevClassMatch = rawGrade;
                 if (numericPart && parseInt(numericPart[0]) > 1) {
                     const prevNum = parseInt(numericPart[0]) - 1;
                     prevClassMatch = `Class ${prevNum}`;
-                    altPrevClassMatch = rawGrade.replace(numericPart[0], prevNum); 
+                    altPrevClassMatch = rawGrade.replace(numericPart[0], prevNum);
                 }
 
                 const legacyStructure = await FeeStructure.findOne({ schoolId, $or: [{ className: prevClassMatch }, { className: altPrevClassMatch }] });
@@ -842,9 +867,9 @@ router.get('/admin/dashboard-chart', protect, async (req, res) => {
                             else legacyOneTime += legacyStructure.fees[k].amount;
                         }
                     });
-                    
+
                     const legacyEndDate = schoolData.sessionStartDate ? new Date(schoolData.sessionStartDate) : new Date(new Date().getFullYear(), 3, 1);
-                    
+
                     let legacyMonths = Math.max(1, (legacyEndDate.getFullYear() - joinDate.getFullYear()) * 12 + (legacyEndDate.getMonth() - joinDate.getMonth()) + 1);
                     if (legacyMonths > 12) legacyMonths = 12;
                     if (joinDate > legacyEndDate) legacyMonths = 0;
@@ -867,10 +892,10 @@ router.get('/admin/dashboard-chart', protect, async (req, res) => {
 
             let remainingOneTime = Math.max(0, oneTimeFixed - totalCombinedPayment);
             let surplusAfterOneTime = Math.max(0, totalCombinedPayment - oneTimeFixed);
-            
+
             let totalAvailableForMonthly = surplusAfterOneTime;
             let remainingMonthly = Math.max(0, totalTargetMonthly - totalAvailableForMonthly);
-            
+
             // Final Outstanding
             let netOutstanding = remainingMonthly + remainingOneTime;
 
@@ -914,7 +939,7 @@ router.get('/receipt/:paymentId', protect, async (req, res) => {
                 path: 'student',
                 select: 'name enrollmentNo grade fatherName phone address'
             })
-            .populate('schoolId'); 
+            .populate('schoolId');
 
         if (!payment) {
             return res.status(404).json({ message: 'Receipt Identity Not Found! ❌' });
@@ -966,9 +991,9 @@ router.post('/finalize-online-payment', protect, async (req, res) => {
             amountPaid: amount,
             recordedGrade: req.user.grade,
             recordedEnrollmentNo: req.user.enrollmentNo,
-            
+
             // 👇🔥 YE RHA TERA SABSE BADA FIX 🔥👇
-            session: schoolData.activeSession || '2027-2028', 
+            session: schoolData.activeSession || '2027-2028',
             // 👆👆👆👆👆👆👆👆👆👆👆👆👆👆👆👆
 
             month: month || new Date().toLocaleString('default', { month: 'long' }),
@@ -1114,7 +1139,7 @@ router.get('/tracker/classes', protect, financeOnly, async (req, res) => {
         const schoolId = req.user.schoolId;
         const School = require('../models/School');
         const school = await School.findById(schoolId).select('activeSession');
-        
+
         const targetSession = req.query.session || school?.activeSession || '2026-2027';
         const isPastSession = targetSession !== school?.activeSession;
 
@@ -1126,7 +1151,7 @@ router.get('/tracker/classes', protect, financeOnly, async (req, res) => {
             classList = await User.distinct('grade', { schoolId, role: 'student' });
         } else {
             // 🔥 PAST SESSION: Get classes from the Fee Ledger 🔥
-            const sessionFilter = targetSession === '2026-2027' 
+            const sessionFilter = targetSession === '2026-2027'
                 ? { $or: [{ session: targetSession }, { session: { $exists: false } }] }
                 : { session: targetSession };
 
@@ -1162,7 +1187,7 @@ router.get('/tracker/students/:grade', protect, financeOnly, async (req, res) =>
         const School = require('../models/School');
         const User = require('../models/User');
         const school = await School.findById(schoolId).select('activeSession');
-        
+
         const targetSession = req.query.session || school?.activeSession || '2026-2027';
         const isPastSession = targetSession !== school?.activeSession;
 
@@ -1176,7 +1201,7 @@ router.get('/tracker/students/:grade', protect, financeOnly, async (req, res) =>
             mappedStudents = students.map(s => s.toObject());
         } else {
             // 🔥 PAST SESSION: Fetch students who paid fees in this class from Ledger 🔥
-            const sessionFilter = targetSession === '2026-2027' 
+            const sessionFilter = targetSession === '2026-2027'
                 ? { $or: [{ session: targetSession }, { session: { $exists: false } }] }
                 : { session: targetSession };
 
@@ -1193,7 +1218,7 @@ router.get('/tracker/students/:grade', protect, financeOnly, async (req, res) =>
                         $expr: { $eq: [{ $ifNull: ['$recordedGrade', '$studentInfo.grade'] }, grade] }
                     }
                 },
-                { $group: { _id: '$student' } } 
+                { $group: { _id: '$student' } }
             ]);
 
             const distinctStudentIds = studentIdsWithPayments.map(item => item._id);
@@ -1202,7 +1227,7 @@ router.get('/tracker/students/:grade', protect, financeOnly, async (req, res) =>
                 _id: { $in: distinctStudentIds },
                 schoolId
             }).select('name enrollmentNo grade admissionNo phone role status');
-            
+
             mappedStudents = students.map(s => {
                 const doc = s.toObject();
                 doc.grade = grade; // Override memory grade to matched past grade
@@ -1222,7 +1247,7 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
         const studentId = req.params.studentId;
         const schoolId = req.user.schoolId;
         const requestedSession = req.query.session; // Frontend se aayega
-        
+
         const today = new Date();
         const currentYear = today.getFullYear();
 
@@ -1239,8 +1264,8 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
         // 1. Session Filter Logic
         const targetSession = requestedSession || schoolData.activeSession;
         const isPastSession = targetSession !== schoolData.activeSession;
-        
-        const sessionFilter = targetSession === '2026-2027' 
+
+        const sessionFilter = targetSession === '2026-2027'
             ? { $or: [{ session: targetSession }, { session: { $exists: false } }] }
             : { session: targetSession };
 
@@ -1253,12 +1278,12 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
             className: classMatch
         });
 
-       const verifiedPayments = await Fee.find({
+        const verifiedPayments = await Fee.find({
             student: studentId,
             schoolId,
             status: 'Verified',
             feeType: { $ne: 'Transport' }, // 🔥 THE FIX: Isolate Academic
-            ...sessionFilter 
+            ...sessionFilter
         }).sort({ date: -1 });
 
         let monthlyUnit = 0;
@@ -1303,7 +1328,7 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
 
         // 🔥 FIX 1: "Double Billing" roko (Arjun ka zero month gino agar wo pichle saal se hai) 🔥
         let effectiveStartDate = joinDate;
-        let isLegacyStudent = false; 
+        let isLegacyStudent = false;
 
         if (!isPastSession && schoolData.sessionStartDate) {
             const sStart = new Date(schoolData.sessionStartDate);
@@ -1316,11 +1341,11 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
         let monthsElapsed = 0;
         if (calculationEndDate >= effectiveStartDate) {
             monthsElapsed = (calculationEndDate.getFullYear() - effectiveStartDate.getFullYear()) * 12 + (calculationEndDate.getMonth() - effectiveStartDate.getMonth());
-            
+
             // Naye bache ko join karte hi pehle mahine ki fee lagegi
             // Lekin purane bache ki overlap month fee pichle session mein lag chuki hai
             if (!isLegacyStudent) {
-                monthsElapsed += 1; 
+                monthsElapsed += 1;
             }
         }
         if (monthsElapsed < 0) monthsElapsed = 0;
@@ -1330,26 +1355,26 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
         let carryForwardDues = 0;
         let carryForwardAdvance = 0;
 
-      if (!isPastSession && schoolData.activeSession !== '2026-2027') {
+        if (!isPastSession && schoolData.activeSession !== '2026-2027') {
             const legacyPayments = await Fee.find({
                 student: studentId, schoolId, status: 'Verified',
                 feeType: { $ne: 'Transport' }, // 🔥 THE FIX: Isolate Academic
                 $or: [{ session: '2026-2027' }, { session: { $exists: false } }]
             });
             const totalLegacyPaid = legacyPayments.reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0);
-            
+
             let prevClassMatch = classMatch;
             let altPrevClassMatch = rawGrade;
             const numMatch = rawGrade.match(/\d+/);
             if (numMatch && parseInt(numMatch[0]) > 1) {
                 const prevNum = parseInt(numMatch[0]) - 1;
                 prevClassMatch = `Class ${prevNum}`;
-                altPrevClassMatch = rawGrade.replace(numMatch[0], prevNum); 
+                altPrevClassMatch = rawGrade.replace(numMatch[0], prevNum);
             }
 
-            const legacyStructure = await FeeStructure.findOne({ 
-                schoolId, 
-                $or: [{ className: prevClassMatch }, { className: altPrevClassMatch }] 
+            const legacyStructure = await FeeStructure.findOne({
+                schoolId,
+                $or: [{ className: prevClassMatch }, { className: altPrevClassMatch }]
             });
 
             if (legacyStructure && legacyStructure.fees) {
@@ -1360,10 +1385,10 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
                         else legacyOneTime += legacyStructure.fees[k].amount;
                     }
                 });
-                
+
                 const today = new Date();
                 const legacyEndDate = schoolData.sessionStartDate ? new Date(schoolData.sessionStartDate) : new Date(today.getFullYear(), 3, 1);
-                
+
                 let legacyMonths = Math.max(1, (legacyEndDate.getFullYear() - joinDate.getFullYear()) * 12 + (legacyEndDate.getMonth() - joinDate.getMonth()) + 1);
                 if (legacyMonths > 12) legacyMonths = 12;
                 if (joinDate > legacyEndDate) legacyMonths = 0;
@@ -1381,7 +1406,7 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
         }
 
         // 🔥 CALCULATE NEW SESSION OUTSTANDING 🔥
-        
+
         // 1. Purana Dues monthly bill mein add hoga
         const totalTargetMonthly = (monthlyUnit * monthsElapsed) + carryForwardDues;
         const totalPaidCurrentSession = verifiedPayments.reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0);
@@ -1389,7 +1414,7 @@ router.get('/audit/:studentId', protect, financeOnly, async (req, res) => {
         // 2. Purana Advance One-Time bill ko discount karega
         const totalCombinedPayment = totalPaidCurrentSession + carryForwardAdvance;
 
-       // 🔥 FETCH STUDENT EXTRA CHARGES / FINES (LEDGER) 🔥
+        // 🔥 FETCH STUDENT EXTRA CHARGES / FINES (LEDGER) 🔥
         const extraChargesData = await getStudentExtraCharges(schoolId, studentId, targetSession);
         const extraChargesTotal = extraChargesData.totalExtra;
 
@@ -1460,15 +1485,15 @@ router.get('/audit-transport/:studentId', protect, financeOnly, async (req, res)
         const User = require('../models/User');
         const School = require('../models/School');
         const Fee = require('../models/Fee');
-        
+
         const student = await User.findOne({ _id: studentId, schoolId }).populate('transportRoute');
         if (!student) return res.status(404).json({ message: 'Identity missing' });
 
         const schoolData = await School.findById(schoolId);
         const targetSession = requestedSession || schoolData.activeSession;
         const isPastSession = targetSession !== schoolData.activeSession;
-        
-        const sessionFilter = targetSession === '2026-2027' 
+
+        const sessionFilter = targetSession === '2026-2027'
             ? { $or: [{ session: targetSession }, { session: { $exists: false } }] }
             : { session: targetSession };
 
@@ -1493,7 +1518,7 @@ router.get('/audit-transport/:studentId', protect, financeOnly, async (req, res)
 
         let tJoinDate;
         if (student.transportStartDate) {
-            tJoinDate = new Date(student.transportStartDate); 
+            tJoinDate = new Date(student.transportStartDate);
         } else {
             const admissionDate = new Date(student.createdAt);
             const sessionStart = schoolData.sessionStartDate ? new Date(schoolData.sessionStartDate) : new Date(new Date().getFullYear(), 3, 1);
@@ -1504,37 +1529,37 @@ router.get('/audit-transport/:studentId', protect, financeOnly, async (req, res)
 
         if (tJoinDate.getDate() > 15) {
             tEffectiveStartDate.setMonth(tEffectiveStartDate.getMonth() + 1);
-            tEffectiveStartDate.setDate(1); 
+            tEffectiveStartDate.setDate(1);
         }
 
         let isTransportLegacy = false;
         if (schoolData.sessionStartDate) {
             const sStart = new Date(schoolData.sessionStartDate);
             if (tJoinDate < sStart) {
-                tEffectiveStartDate = sStart; 
-                isTransportLegacy = true; 
+                tEffectiveStartDate = sStart;
+                isTransportLegacy = true;
             }
         }
 
         let calculationEndDate = new Date();
         if (isPastSession && schoolData.sessionStartDate) {
-            calculationEndDate = new Date(schoolData.sessionStartDate); 
+            calculationEndDate = new Date(schoolData.sessionStartDate);
         }
 
         let transportMonthsElapsed = 0;
         if (calculationEndDate >= tEffectiveStartDate && !isBusRemoved) {
             transportMonthsElapsed = (calculationEndDate.getFullYear() - tEffectiveStartDate.getFullYear()) * 12 + (calculationEndDate.getMonth() - tEffectiveStartDate.getMonth());
-            if (!isTransportLegacy) transportMonthsElapsed += 1; 
+            if (!isTransportLegacy) transportMonthsElapsed += 1;
         }
-        
+
         if (transportMonthsElapsed < 0) transportMonthsElapsed = 0;
         if (transportMonthsElapsed > 12) transportMonthsElapsed = 12;
 
-        const exemptedMonths = schoolData.transportExemptMonths || []; 
+        const exemptedMonths = schoolData.transportExemptMonths || [];
         let finalBillableMonths = transportMonthsElapsed;
-        
+
         let tempDate = new Date(tEffectiveStartDate.getFullYear(), tEffectiveStartDate.getMonth(), 1);
-        for(let i = 0; i < transportMonthsElapsed; i++) {
+        for (let i = 0; i < transportMonthsElapsed; i++) {
             const isExempted = exemptedMonths.some(ex => ex.monthIndex === tempDate.getMonth() && ex.year === tempDate.getFullYear());
             if (isExempted) {
                 finalBillableMonths--;
@@ -1556,7 +1581,7 @@ router.get('/audit-transport/:studentId', protect, financeOnly, async (req, res)
             });
             const totalLegacyPaid = legacyPayments.reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0);
             const legacyEndDate = schoolData.sessionStartDate ? new Date(schoolData.sessionStartDate) : new Date(new Date().getFullYear(), 3, 1);
-            
+
             let legacyMonths = Math.max(1, (legacyEndDate.getFullYear() - tJoinDate.getFullYear()) * 12 + (legacyEndDate.getMonth() - tJoinDate.getMonth()) + 1);
             if (legacyMonths > 12) legacyMonths = 12;
             if (tJoinDate > legacyEndDate) legacyMonths = 0;
@@ -1597,7 +1622,7 @@ router.get('/audit-transport/:studentId', protect, financeOnly, async (req, res)
             grandTotal: remainingMonthly,
             advanceBalance: finalAdvance,
             paymentHistory: groupedHistory,
-            targetSession, 
+            targetSession,
             isActiveSession: !isPastSession
         });
 
@@ -1681,7 +1706,7 @@ router.post('/settings/transport-exempt', protect, async (req, res) => {
     try {
         const { monthIndex, year } = req.body;
         const School = require('../models/School');
-        
+
         // Pehle check karo ki ye month already off toh nahi hai
         const school = await School.findById(req.user.schoolId);
         const exists = school.transportExemptMonths.some(e => e.monthIndex === monthIndex && e.year === year);
@@ -1699,7 +1724,7 @@ router.delete('/settings/transport-exempt/:id', protect, async (req, res) => {
     try {
         const School = require('../models/School');
         const school = await School.findById(req.user.schoolId);
-        
+
         const exemption = school.transportExemptMonths.id(req.params.id);
         if (!exemption) return res.status(404).json({ message: 'Record not found' });
 
@@ -1729,15 +1754,15 @@ router.get('/transport-summary', protect, async (req, res) => {
         const School = require('../models/School');
         const Fee = require('../models/Fee');
         const student = await User.findById(studentId).populate('schoolId').populate('transportRoute');
-        
+
         if (!student) return res.status(404).json({ message: 'Identity missing' });
 
         const schoolData = await School.findById(schoolId);
         const adminUser = await User.findOne({ schoolId, role: 'admin' }).select('name email');
         const targetSession = requestedSession || schoolData.activeSession;
         const isPastSession = targetSession !== schoolData.activeSession;
-        
-        const sessionFilter = targetSession === '2026-2027' 
+
+        const sessionFilter = targetSession === '2026-2027'
             ? { $or: [{ session: targetSession }, { session: { $exists: false } }] }
             : { session: targetSession };
 
@@ -1763,7 +1788,7 @@ router.get('/transport-summary', protect, async (req, res) => {
 
         let tJoinDate;
         if (student.transportStartDate) {
-            tJoinDate = new Date(student.transportStartDate); 
+            tJoinDate = new Date(student.transportStartDate);
         } else {
             const admissionDate = new Date(student.createdAt);
             const sessionStart = schoolData.sessionStartDate ? new Date(schoolData.sessionStartDate) : new Date(new Date().getFullYear(), 3, 1);
@@ -1774,38 +1799,38 @@ router.get('/transport-summary', protect, async (req, res) => {
 
         if (tJoinDate.getDate() > 15) {
             tEffectiveStartDate.setMonth(tEffectiveStartDate.getMonth() + 1);
-            tEffectiveStartDate.setDate(1); 
+            tEffectiveStartDate.setDate(1);
         }
 
         let isTransportLegacy = false;
         if (schoolData.sessionStartDate) {
             const sStart = new Date(schoolData.sessionStartDate);
             if (tJoinDate < sStart) {
-                tEffectiveStartDate = sStart; 
-                isTransportLegacy = true; 
+                tEffectiveStartDate = sStart;
+                isTransportLegacy = true;
             }
         }
 
         let calculationEndDate = new Date();
         if (isPastSession && schoolData.sessionStartDate) {
-            calculationEndDate = new Date(schoolData.sessionStartDate); 
+            calculationEndDate = new Date(schoolData.sessionStartDate);
         }
 
         // 🔥 EXACT MATH LOGIC (NO WHILE LOOP) 🔥
         let transportMonthsElapsed = 0;
         if (calculationEndDate >= tEffectiveStartDate && !isBusRemoved) {
             transportMonthsElapsed = (calculationEndDate.getFullYear() - tEffectiveStartDate.getFullYear()) * 12 + (calculationEndDate.getMonth() - tEffectiveStartDate.getMonth());
-            if (!isTransportLegacy) transportMonthsElapsed += 1; 
+            if (!isTransportLegacy) transportMonthsElapsed += 1;
         }
-        
+
         if (transportMonthsElapsed < 0) transportMonthsElapsed = 0;
         if (transportMonthsElapsed > 12) transportMonthsElapsed = 12;
 
-        const exemptedMonths = schoolData.transportExemptMonths || []; 
+        const exemptedMonths = schoolData.transportExemptMonths || [];
         let finalBillableMonths = transportMonthsElapsed;
-        
+
         let tempDate = new Date(tEffectiveStartDate.getFullYear(), tEffectiveStartDate.getMonth(), 1);
-        for(let i = 0; i < transportMonthsElapsed; i++) {
+        for (let i = 0; i < transportMonthsElapsed; i++) {
             const isExempted = exemptedMonths.some(ex => ex.monthIndex === tempDate.getMonth() && ex.year === tempDate.getFullYear());
             if (isExempted) {
                 finalBillableMonths--;
@@ -1826,15 +1851,15 @@ router.get('/transport-summary', protect, async (req, res) => {
                 $or: [{ session: '2026-2027' }, { session: { $exists: false } }]
             });
             const totalLegacyPaid = legacyPayments.reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0);
-            
+
             const legacyEndDate = schoolData.sessionStartDate ? new Date(schoolData.sessionStartDate) : new Date(new Date().getFullYear(), 3, 1);
-            
+
             let legacyMonths = Math.max(1, (legacyEndDate.getFullYear() - tJoinDate.getFullYear()) * 12 + (legacyEndDate.getMonth() - tJoinDate.getMonth()) + 1);
             if (legacyMonths > 12) legacyMonths = 12;
             if (tJoinDate > legacyEndDate) legacyMonths = 0;
 
             // Agar legacy ke time pe bus thi tabhi charge karo
-            const legacyExpected = (student.transportStop?.price || 0) * legacyMonths; 
+            const legacyExpected = (student.transportStop?.price || 0) * legacyMonths;
             const legacyNet = legacyExpected - totalLegacyPaid;
 
             if (legacyNet > 0) carryForwardDues = legacyNet;
@@ -2009,6 +2034,14 @@ router.post('/admin/send-reminder', protect, async (req, res) => {
             noticeType: 'fee_alert',
             isTargeted: true,
             targetStudents: defaulterIds
+        });
+
+        sendPushToUsers(defaulterIds, {
+            title: '🚨 Urgent Fee Reminder',
+            body: message.trim().slice(0, 180),
+            route: '/student/fees',
+            type: 'FEE_REMINDER',
+            channelId: 'eduflow_urgent'
         });
 
         res.status(201).json({
@@ -2246,6 +2279,13 @@ router.post('/concessions/save', protect, financeOrAdmin, async (req, res) => {
             { upsert: true, new: true, setDefaultsOnInsert: true }
         );
 
+        sendPushToUsers([studentId], {
+            title: 'Fee Concession Updated 🎓',
+            body: `${category || 'Scholarship'} concession has been applied to your ${currentSession} fee account.`,
+            route: '/student/fees',
+            type: 'FEE_CONCESSION'
+        });
+
         res.status(201).json({
             success: true,
             message: 'Student Fee Concession / Scholarship Saved & Synced! ✅',
@@ -2367,6 +2407,13 @@ router.post('/extra-charges/create', protect, financeOrAdmin, async (req, res) =
         }));
 
         await ExtraCharge.insertMany(docsToInsert);
+
+        sendPushToUsers(targetStudents.map((s) => s._id), {
+            title: `Fee Ledger Update: ${title.trim()}`,
+            body: `₹${numericAmount.toLocaleString('en-IN')} (${category || 'Miscellaneous'}) added to your account.${reason ? ` ${reason.trim().slice(0, 90)}` : ''}`,
+            route: '/student/fees',
+            type: 'FEE_EXTRA_CHARGE'
+        });
 
         res.status(201).json({
             success: true,

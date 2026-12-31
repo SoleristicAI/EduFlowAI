@@ -6,6 +6,7 @@ const User = require('../models/User');
 const LeaveRequest = require('../models/LeaveRequest');
 const { protect, teacherOnly, adminOnly, hasPermission} = require('../middleware/authMiddleware');
 const { getMyClassList } = require('../controllers/attendanceController');
+const { sendPushToUsers } = require('../utils/pushService');
 
 const AcademicEvent = require('../models/AcademicEvent');
 
@@ -304,6 +305,48 @@ router.post('/mark', protect, async (req, res) => {
                 grade, date, records,
                 session: currentSession // Save with session tag
             });
+        }
+
+    // 🔔 Fire-and-Forget Push Notifications (Today's Attendance Only)
+        const todayIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
+        if (date === todayIST && Array.isArray(records) && records.length > 0) {
+            const presentIds = [];
+            const lateIds = [];
+            const absentIds = [];
+
+            records.forEach((r) => {
+                const sid = r.studentId || r.student;
+                if (!sid) return;
+                if (r.status === 'Absent') absentIds.push(sid);
+                else if (r.status === 'Late') lateIds.push(sid);
+                else if (r.status === 'Present') presentIds.push(sid);
+            });
+
+            if (presentIds.length > 0) {
+                sendPushToUsers(presentIds, {
+                    title: 'Attendance Marked ✅',
+                    body: `Your attendance for Class ${grade} is marked Present today (${date}).`,
+                    route: '/attendance',
+                    type: 'ATTENDANCE_PRESENT'
+                });
+            }
+            if (lateIds.length > 0) {
+                sendPushToUsers(lateIds, {
+                    title: 'Late Arrival Marked ⏰',
+                    body: `Your attendance for Class ${grade} is marked Late today (${date}).`,
+                    route: '/attendance',
+                    type: 'ATTENDANCE_LATE'
+                });
+            }
+            if (absentIds.length > 0) {
+                sendPushToUsers(absentIds, {
+                    title: 'Absent Alert ⚠️',
+                    body: `Your child has been marked Absent today (${date}). If your child is in school, please contact the Class Teacher immediately.`,
+                    route: '/attendance',
+                    type: 'ATTENDANCE_ABSENT',
+                    channelId: 'eduflow_urgent'
+                });
+            }
         }
 
         res.status(201).json({ message: 'Attendance Synchronized! ✅', attendance });

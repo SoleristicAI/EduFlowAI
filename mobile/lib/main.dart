@@ -1,13 +1,17 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme/theme_provider.dart';
 import 'core/network/api_client.dart';
+import 'core/services/push_notification_service.dart';
 import 'routes/app_router.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
   await ApiClient.init(); // Load saved token
-  runApp(const ProviderScope(child: EduFlowApp())); 
+  await PushNotificationService.init(); // 🔔 Init FCM + Foreground Banners + Deep Linking
+  runApp(const ProviderScope(child: EduFlowApp()));
 }
 
 // 🔥 1. StatelessWidget ki jagah ConsumerWidget lagana hai

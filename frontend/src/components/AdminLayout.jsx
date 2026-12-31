@@ -10,6 +10,7 @@ import { getAdminDarkMode, setAdminDarkMode, applyAdminThemeToDom } from '../uti
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import API from '../api';
+import { unregisterWebPush } from '../utils/webPushService';
 import '../styles/adminDarkMode.css';
 
 const AdminShell = ({ onSupportClick, children }) => {
@@ -128,7 +129,8 @@ const AdminShell = ({ onSupportClick, children }) => {
         return () => clearTimeout(delayDebounceFn);
     }, [globalSearch]);
 
-    const handleLogout = () => {
+    const handleLogout = async () => {
+        await unregisterWebPush();
         const backup = localStorage.getItem('superadmin_backup');
         if (backup) {
             localStorage.setItem('user', backup);

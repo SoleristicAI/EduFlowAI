@@ -12,6 +12,7 @@
   "dependencies": {
     "@tailwindcss/postcss": "^4.1.18",
     "axios": "^1.13.5",
+    "firebase": "^13.5.1",
     "framer-motion": "^12.34.0",
     "html2pdf.js": "^0.14.0",
     "jspdf": "^4.2.1",

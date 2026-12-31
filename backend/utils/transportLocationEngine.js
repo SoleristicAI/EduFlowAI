@@ -4,6 +4,7 @@ const Route = require('../models/Route');
 const School = require('../models/School');
 const User = require('../models/User');
 const TransportAlert = require('../models/TransportAlert');
+const { sendPushToUsers } = require('./pushService');
 
 const getTodayIST = () =>
     new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
@@ -61,6 +62,22 @@ const dispatchTransportAlert = async (io, {
         if (io) {
             io.to(`user_${userId.toString()}`).emit('transport_alert', alert);
         }
+
+        // 🔔 Fire-and-Forget Push Notification (Bus Start, 5-Min Away, Picked Up, Dropped)
+   sendPushToUsers([userId], {
+       title,
+       body: message,
+       route: '/transport',
+       type: `TRANSPORT_${type}`,
+       channelId: 'eduflow_urgent',
+       data: {
+           tripId: tripId || '',
+           vehicleId: vehicleId || '',
+           routeId: routeId || '',
+           stopName
+       }
+   });
+   
         return alert;
     } catch (err) {
         console.error('TRANSPORT_ALERT_DISPATCH_ERR:', err.message);

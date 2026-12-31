@@ -3,6 +3,7 @@ const router = express.Router();
 const Assignment = require('../models/Assignment');
 const Submission = require('../models/Submission');
 const { protect, teacherOnly } = require('../middleware/authMiddleware');
+const { sendPushToClass, sendPushToUsers } = require('../utils/pushService');
 
 // @desc    Create new assignment
 router.post('/create', protect, teacherOnly, async (req, res) => {
@@ -18,6 +19,16 @@ router.post('/create', protect, teacherOnly, async (req, res) => {
             dueDate,
             fileUrl,
             totalMarks
+        });
+        const dueStr = dueDate
+            ? new Date(dueDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+            : '';
+        sendPushToClass(req.user.schoolId, grade, {
+            title: `New Assignment: ${subject || 'Homework'} 📝`,
+            body: `${title}${dueStr ? ` • Due: ${dueStr}` : ''}`,
+            route: '/assignments',
+            type: 'ASSIGNMENT_NEW',
+            data: { assignmentId: assignment._id }
         });
         res.status(201).json(assignment);
     } catch (error) {
@@ -84,6 +95,13 @@ router.put('/grade/:submissionId', protect, teacherOnly, async (req, res) => {
             { new: true }
         );
         if (!submission) return res.status(404).json({ message: 'Submission not found' });
+        sendPushToUsers([submission.student], {
+         title: 'Assignment Graded 🎯',
+         body: `Marks Obtained: ${marksObtained}${feedback ? ` • ${String(feedback).slice(0, 100)}` : ''}`,
+         route: '/assignments',
+         type: 'ASSIGNMENT_GRADED',
+         data: { submissionId: submission._id }
+     });
         res.json({ message: 'Grading completed!', submission });
     } catch (error) {
         res.status(500).json({ message: 'Server Error grading assignment' });

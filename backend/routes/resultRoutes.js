@@ -5,6 +5,7 @@ const User = require('../models/User');
 const Timetable = require('../models/Timetable');
 const School = require('../models/School');
 const { protect } = require('../middleware/authMiddleware');
+const { sendPushToUsers, sendPushToClass, sendPushToQuery } = require('../utils/pushService');
 
 // 1. Class Teacher Initiates Result Request
 router.post('/initiate', protect, async (req, res) => {
@@ -53,6 +54,24 @@ router.post('/initiate', protect, async (req, res) => {
             subjects: subjectsData, studentMarks: studentMarksData,
             session: currentSession // Always save in current session
         });
+
+        // 🔔 Notify Assigned Subject Teachers to Upload Marks
+     const assignedEmpIds = [
+         ...new Set(subjectsData.flatMap((s) => s.assignedTeachers || []))
+     ].filter((id) => id && id !== initiatorId);
+
+     if (assignedEmpIds.length > 0) {
+         sendPushToQuery(
+             { schoolId, employeeId: { $in: assignedEmpIds } },
+             {
+                 title: 'Exam Marks Entry Open 📝',
+                 body: `Please enter ${examTitle} marks for Class ${grade} (Max Marks: ${maxMarks}).`,
+                 route: '/teacher/results',
+                 type: 'RESULT_MARKS_REQUEST',
+                 data: { resultId: newResult._id, grade }
+             }
+         );
+     } 
 
         res.status(201).json({ message: "Initiated!", data: newResult });
     } catch (error) { res.status(500).json({ message: "Failed to initiate." }); }
@@ -154,6 +173,26 @@ router.put('/publish/:resultId', protect, async (req, res) => {
 
         result.status = 'published';
         await result.save();
+
+        // 🔔 Notify Students That Exam Result Is Published
+     const studentIds = (result.studentMarks || [])
+         .map((sm) => sm.studentId)
+         .filter(Boolean);
+
+     const resultPayload = {
+         title: 'Exam Result Published 🎉',
+         body: `Your ${result.examTitle} result for Class ${result.grade} is now live. Tap to check your marks and rank.`,
+         route: '/exam-results',
+         type: 'RESULT_PUBLISHED',
+         channelId: 'eduflow_urgent',
+         data: { resultId: result._id, examTitle: result.examTitle }
+     };
+
+     if (studentIds.length > 0) {
+         sendPushToUsers(studentIds, resultPayload);
+     } else {
+         sendPushToClass(result.schoolId, result.grade, resultPayload);
+     }
 
         res.json({ message: "Results Published to Student Dashboards!" });
     } catch (error) {

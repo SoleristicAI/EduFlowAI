@@ -7,6 +7,37 @@ const AcademicEvent = require('../models/AcademicEvent');
 const { protect, adminOnly, requirePermission } = require('../middleware/authMiddleware');
 const canManageDatesheet = requirePermission('manageDatesheet');
 
+const { sendPushToQuery } = require('../utils/pushService');
+
+const notifyDatesheetPublished = (schoolId, title, classes = []) => {
+    const cleanBases = [
+        ...new Set((classes || []).map((c) => String(c).split('-')[0].trim()).filter(Boolean))
+    ];
+    if (cleanBases.length > 0) {
+        const gradeRegexes = cleanBases.map(
+            (cls) => new RegExp(`^${cls.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(-[A-Za-z0-9]+)?$`, 'i')
+        );
+        sendPushToQuery(
+            { schoolId, role: 'student', grade: { $in: gradeRegexes } },
+            {
+                title: 'Exam Datesheet Published 📅',
+                body: `${title} schedule is now available. Tap to view your exam dates.`,
+                route: '/exam-datesheet',
+                type: 'DATESHEET_PUBLISHED'
+            }
+        );
+    }
+    sendPushToQuery(
+        { schoolId, role: { $in: ['teacher', 'coordinator'] } },
+        {
+            title: 'New Exam Datesheet 📅',
+            body: `${title} datesheet has been published for Classes ${cleanBases.join(', ') || 'All'}.`,
+            route: '/teacher/datesheet',
+            type: 'DATESHEET_PUBLISHED'
+        }
+    );
+};
+
 // Timezone-safe flexible date parser (handles YYYY-MM-DD, DD-MM-YYYY, or Date strings)
 const parseFlexibleDate = (raw) => {
     if (!raw) return null;
@@ -237,6 +268,8 @@ router.post('/save', protect, canManageDatesheet, async (req, res) => {
             session: school?.activeSession || '2026-2027'
         });
 
+        notifyDatesheetPublished(req.user.schoolId, newDatesheet.title, newDatesheet.classes);
+
         res.status(201).json({ message: 'Datesheet Published Successfully! 🚀', data: newDatesheet });
     } catch (error) {
         console.error('DATESHEET_SAVE_ERROR:', error);
@@ -267,6 +300,8 @@ router.post('/save-manual', protect, canManageDatesheet, async (req, res) => {
             signatures: signatures || { incharge: '' },
             session: school?.activeSession || '2026-2027'
         });
+
+        notifyDatesheetPublished(req.user.schoolId, newDatesheet.title, newDatesheet.classes);
 
         res.status(201).json({ message: 'Manual Datesheet Published with Matrix! 🚀', data: newDatesheet });
     } catch (error) {

@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion'; // Animation ke liye
-import { Bot, Cpu, Zap, ShieldCheck, X, Eye, EyeOff, Lock, Mail, ArrowLeft } from 'lucide-react';
+import { Bot, Cpu, Zap, ShieldCheck, X, Eye, EyeOff, Lock, Mail, ArrowLeft, Bell } from 'lucide-react';
+import { initWebPush, resolveWebPushRoute } from './utils/webPushService';
+
 import API from './api';
 import Navbar from './components/Navbar';
 import BottomNav from './components/BottomNav';
@@ -179,6 +181,21 @@ function App() {
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [loginError, setLoginError] = useState('');
   const [bypassMsg, setBypassMsg] = useState({ text: '', type: '' });
+  const [livePushToast, setLivePushToast] = useState(null);
+
+  useEffect(() => {
+    if (!user?._id) return;
+    let toastTimer = null;
+    initWebPush((incoming) => {
+      setLivePushToast(incoming);
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => setLivePushToast(null), 6500);
+    });
+    return () => {
+      if (toastTimer) clearTimeout(toastTimer);
+    };
+  }, [user?._id]);
+
   const navigate = useNavigate();
   const location = useLocation();
   const { isDarkMode, isMatrixActive } = useTheme();
@@ -251,8 +268,8 @@ function App() {
         navigate("/finance/dashboard");
       } else if (data.role === 'transport_incharge') {
         navigate("/transport/dashboard");
-        } else if (data.role === 'driver') {
-     navigate("/driver/home");
+      } else if (data.role === 'driver') {
+        navigate("/driver/home");
       } else if (data.role === 'librarian') {
         navigate("/librarian/dashboard");
       } else if (data.role === 'coordinator') {
@@ -721,13 +738,12 @@ function App() {
       <AdminLayout
         isAdmin={user?.role === 'admin'}
         onSupportClick={() => setIsTechModalOpen(true)}
-        fallbackClassName={`relative z-0 overflow-x-hidden ${
-          isDashboard
+        fallbackClassName={`relative z-0 overflow-x-hidden ${isDashboard
             ? 'pt-16 pb-20 min-h-screen'
             : isFullBleedPage
               ? 'pt-0 pb-0 min-h-screen'
               : 'pt-6 pb-32 min-h-screen'
-        } bg-[#F1F5F9]`}
+          } bg-[#F1F5F9]`}
       >
         <Routes>
           {/* Main Dashboard Logic based on Role */}
@@ -736,11 +752,11 @@ function App() {
               user.role === 'admin' ? <AdminHome searchQuery={searchQuery} onSupportClick={() => setIsTechModalOpen(true)} /> :
                 user.role === 'finance' ? <FinanceDashboard searchQuery={searchQuery} /> :
                   user.role === 'transport_incharge' ? <TransportDashboard /> :
-                    user.role === 'librarian' ? <LibrarianDashboard/> :
-                      user.role === 'driver' ? <DriverHome/> :
-                        user.role === 'coordinator' ? <CoordinatorHome searchQuery={searchQuery} user={user}/> :
-                        user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
-                          <StudentHome user={user} searchQuery={searchQuery} />
+                    user.role === 'librarian' ? <LibrarianDashboard /> :
+                      user.role === 'driver' ? <DriverHome /> :
+                        user.role === 'coordinator' ? <CoordinatorHome searchQuery={searchQuery} user={user} /> :
+                          user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
+                            <StudentHome user={user} searchQuery={searchQuery} />
           } />
 
           <Route path="/dashboard" element={
@@ -749,10 +765,10 @@ function App() {
                 user.role === 'finance' ? <FinanceDashboard searchQuery={searchQuery} /> :
                   user.role === 'transport_incharge' ? <TransportDashboard /> :
                     user.role === 'librarian' ? <LibrarianDashboard /> :
-                    user.role === 'driver' ? <DriverHome /> :
-                    user.role === 'coordinator' ? <CoordinatorHome user={user} searchQuery={searchQuery} /> :
-                      user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
-                        <StudentHome user={user} searchQuery={searchQuery} />
+                      user.role === 'driver' ? <DriverHome /> :
+                        user.role === 'coordinator' ? <CoordinatorHome user={user} searchQuery={searchQuery} /> :
+                          user.role === 'teacher' ? <TeacherHome user={user} searchQuery={searchQuery} /> :
+                            <StudentHome user={user} searchQuery={searchQuery} />
           } />
 
           <Route path="/admin/dashboard" element={user.role === 'admin' ? <AdminHome searchQuery={searchQuery} /> : <Navigate to="/" />} />
@@ -789,7 +805,7 @@ function App() {
           <Route path="/driver/home" element={<DriverHome />} />
           <Route path="/admin/attendance-monitor" element={<AdminAttendanceMonitor />} />
           <Route path="/admin/academic-performance" element={<AdminAcademicPerformance />} />
-         <Route
+          <Route
             path="/teaching-planner"
             element={
               user.role === 'admin' || user.permissions?.manageTeachingPlans
@@ -921,6 +937,46 @@ function App() {
           />
         )}
       </AnimatePresence>
+
+      <AnimatePresence>
+     {livePushToast && (
+       <motion.div
+         initial={{ opacity: 0, y: -30, scale: 0.96 }}
+         animate={{ opacity: 1, y: 0, scale: 1 }}
+         exit={{ opacity: 0, y: -30, scale: 0.96 }}
+         onClick={() => {
+           const target = resolveWebPushRoute(livePushToast.route, user?.role);
+           setLivePushToast(null);
+           navigate(target);
+         }}
+         className="fixed top-5 right-5 z-[120] max-w-sm w-[calc(100%-2.5rem)] cursor-pointer bg-slate-900/95 text-white border border-sky-400/40 rounded-2xl p-4 shadow-2xl backdrop-blur-xl flex items-start gap-3"
+       >
+         <div className="p-2 rounded-xl bg-sky-500/20 text-sky-400 shrink-0 mt-0.5">
+           <Zap size={18} />
+         </div>
+         <div className="min-w-0 flex-1">
+           <p className="text-sm font-black leading-snug">{livePushToast.title}</p>
+           {livePushToast.body && (
+             <p className="text-xs text-slate-300 mt-0.5 line-clamp-3">{livePushToast.body}</p>
+           )}
+           <p className="text-[10px] font-bold text-sky-400 uppercase tracking-wider mt-1.5">
+             Click to open
+           </p>
+         </div>
+         <button
+           type="button"
+           onClick={(e) => {
+             e.stopPropagation();
+             setLivePushToast(null);
+           }}
+           className="text-slate-400 hover:text-white p-1"
+         >
+           <X size={16} />
+         </button>
+       </motion.div>
+     )}
+   </AnimatePresence>
+   
       {/* BottomNav sirf Student aur Teacher ke Home Page par dikhega */}
       {showBottomNav && (
         <div className="print:hidden fixed bottom-0 left-0 w-full z-40">

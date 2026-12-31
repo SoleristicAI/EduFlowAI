@@ -9,6 +9,8 @@ const Substitution = require('../models/Substitution');
 const Attendance = require('../models/Attendance');
 const Timetable = require('../models/Timetable');
 const AcademicEvent = require('../models/AcademicEvent');
+const { sendPushToUsers, sendPushToSchool } = require('../utils/pushService');
+
 const {
     protect,
     adminOnly,
@@ -391,6 +393,8 @@ router.post('/attendance/mark', protect, requirePermission('manageStaffAttendanc
         let updatedCount = 0;
         let skippedSelf = false;
 
+        const notifiedStaff = [];
+
         for (const item of records) {
             if (!item.staffId || !item.status || item.status === 'Not Marked') continue;
 
@@ -414,6 +418,24 @@ router.post('/attendance/mark', protect, requirePermission('manageStaffAttendanc
                 { upsert: true, new: true }
             );
             updatedCount++;
+            notifiedStaff.push({ staffId: item.staffId, status: item.status });
+        }
+
+        // 🔔 Notify staff when today's attendance is marked manually
+        if (targetDate === getTodayIST() && notifiedStaff.length > 0) {
+            const byStatus = {};
+            notifiedStaff.forEach(({ staffId, status }) => {
+                if (!byStatus[status]) byStatus[status] = [];
+                byStatus[status].push(staffId);
+            });
+            Object.entries(byStatus).forEach(([status, ids]) => {
+                sendPushToUsers(ids, {
+                    title: 'Staff Attendance Updated ✅',
+                    body: `Your attendance for today (${targetDate}) has been marked as ${status}.`,
+                    route: '/staff/my-attendance',
+                    type: 'STAFF_ATTENDANCE'
+                });
+            });
         }
 
         res.json({
@@ -498,6 +520,15 @@ router.post('/leaves/apply', protect, staffOnly, async (req, res) => {
             totalDays,
             reason: reason.trim(),
             requiresAdminApproval
+        });
+
+        const dateRange = end !== fromDate ? `${fromDate} to ${end}` : fromDate;
+        sendPushToSchool(req.user.schoolId, ['admin'], {
+            title: 'New Staff Leave Request 📄',
+            body: `${req.user.name} (${req.user.role}) applied for ${leaveType || 'Casual Leave'} (${dateRange}).`,
+            route: '/admin/staff-leaves',
+            type: 'STAFF_LEAVE_APPLIED',
+            data: { leaveId: leave._id }
         });
 
         res.status(201).json({
@@ -607,6 +638,18 @@ router.put('/leaves/review/:id', protect, adminOnly, async (req, res) => {
                 guard++;
             }
         }
+
+        const isApproved = status === 'Approved';
+        const dateRange = leave.toDate && leave.toDate !== leave.fromDate
+            ? `${leave.fromDate} to ${leave.toDate}`
+            : leave.fromDate;
+        sendPushToUsers([leave.staffId], {
+            title: isApproved ? 'Leave Approved ✅' : 'Leave Rejected ❌',
+            body: `Your ${leave.leaveType} (${dateRange}) has been ${status.toLowerCase()}.${reviewNote ? ` Note: ${String(reviewNote).slice(0, 90)}` : ''}`,
+            route: '/staff/leaves',
+            type: 'STAFF_LEAVE_REVIEWED',
+            data: { leaveId: leave._id, status }
+        });
 
         res.json({ message: `Leave ${status} successfully! ✅`, leave });
     } catch (err) {
@@ -797,6 +840,15 @@ router.post('/arrangements/assign', protect, requirePermission('manageArrangemen
             },
             { upsert: true, new: true }
         );
+
+        sendPushToUsers([substituteTeacherId], {
+            title: 'Arrangement Duty Assigned 🔔',
+            body: `Class ${grade}${subject ? ` (${subject})` : ''} at ${startTime}${endTime ? ` - ${endTime}` : ''}${absentTeacher?.name ? ` for ${absentTeacher.name}` : ''}${room ? ` • Room ${room}` : ''}.`,
+            route: '/staff/my-arrangements',
+            type: 'ARRANGEMENT_ASSIGNED',
+            channelId: 'eduflow_urgent',
+            data: { arrangementId: arrangement._id, date: targetDate }
+        });
 
         res.status(201).json({
             message: `Arrangement assigned to ${subTeacher?.name || 'Teacher'} for Class ${grade}! ✅`,

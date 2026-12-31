@@ -7,6 +7,7 @@ const multer = require('multer');
 const path = require('path');
 const csv = require('csvtojson');
 const crypto = require('crypto');
+const { sendPushToUsers } = require('../utils/pushService');
 const fs = require('fs');
 
 // 🔥 1. CLOUDINARY SETUP 🔥
@@ -73,6 +74,76 @@ router.get('/me', protect, async (req, res) => {
         res.json(user);
     } catch {
         res.status(500).json({ message: 'Failed to sync user profile' });
+    }
+});
+
+// 🔔 REGISTER / SYNC MULTI-DEVICE PUSH TOKEN (Android / iOS / Web)
+router.post('/fcm-token', protect, async (req, res) => {
+    try {
+        const token = String(req.body?.token || '').trim();
+        const platform = ['android', 'ios', 'web'].includes(req.body?.platform)
+            ? req.body.platform
+            : 'android';
+        const deviceName = String(req.body?.deviceName || '').slice(0, 80);
+
+        if (!token || token.length < 15) {
+            return res.status(400).json({ message: 'Valid FCM token is required' });
+        }
+
+        // Remove this device token from any previous account (handles account switching cleanly)
+        await User.updateMany(
+            { 'fcmTokens.token': token },
+            { $pull: { fcmTokens: { token } } }
+        );
+
+        // Attach to logged-in user (keep up to 6 active devices per user)
+        await User.updateOne(
+            { _id: req.user._id },
+            {
+                $push: {
+                    fcmTokens: {
+                        $each: [{ token, platform, deviceName, updatedAt: new Date() }],
+                        $slice: -6
+                    }
+                }
+            }
+        );
+
+        res.json({ success: true, message: 'Push token registered' });
+    } catch (err) {
+        console.error('FCM_REGISTER_ERR:', err.message);
+        res.status(500).json({ message: 'Failed to register push token' });
+    }
+});
+
+// 🔔 REMOVE PUSH TOKEN ON LOGOUT
+router.post('/fcm-token/remove', protect, async (req, res) => {
+    try {
+        const token = String(req.body?.token || '').trim();
+        if (!token) return res.json({ success: true });
+
+        await User.updateOne(
+            { _id: req.user._id },
+            { $pull: { fcmTokens: { token } } }
+        );
+        res.json({ success: true, message: 'Push token removed' });
+    } catch (err) {
+        res.status(500).json({ message: 'Failed to remove push token' });
+    }
+});
+
+// 🔔 TEST PUSH TO SELF (Quick verification from phone/browser)
+router.post('/fcm-token/test', protect, async (req, res) => {
+    try {
+        const result = await sendPushToUsers([req.user._id], {
+            title: 'EduFlowAI Notifications Active 🔔',
+            body: `Hi ${req.user.name}, live alerts are now connected on this device!`,
+            route: '/dashboard',
+            type: 'TEST_PUSH'
+        });
+        res.json({ success: true, result });
+    } catch (err) {
+        res.status(500).json({ message: err.message });
     }
 });
 

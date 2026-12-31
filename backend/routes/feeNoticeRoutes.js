@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { protect, financeOnly } = require('../middleware/authMiddleware');
 const FeeNotice = require('../models/FeeNotice');
+const { sendPushToSchool } = require('../utils/pushService');
 
 // 1. POST: accountant notice publish karega (http://localhost:5000/api/fee-notices/publish)
 router.post('/publish', protect, financeOnly, async (req, res) => {
@@ -18,6 +19,14 @@ router.post('/publish', protect, financeOnly, async (req, res) => {
             content: message,
             noticeType: type
         });
+
+        sendPushToSchool(req.user.schoolId, ['student'], {
+         title: newNotice.title,
+         body: String(message).trim().slice(0, 180),
+         route: '/student/fees',
+         type: 'FEE_NOTICE',
+         channelId: type === 'fee_alert' ? 'eduflow_urgent' : 'eduflow_general'
+     });
 
         res.status(201).json({ success: true, message: 'Notice Published Successfully!', notice: newNotice });
     } catch (error) {

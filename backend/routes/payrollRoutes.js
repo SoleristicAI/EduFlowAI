@@ -7,6 +7,8 @@ const StaffAttendance = require('../models/StaffAttendance');
 const StaffAdvance = require('../models/StaffAdvance');
 const SalaryProposal = require('../models/SalaryProposal');
 const Payroll = require('../models/Payroll');
+const { sendPushToUsers, sendPushToSchool } = require('../utils/pushService');
+
 const {
     protect,
     adminOnly,
@@ -169,6 +171,16 @@ router.put('/staff-salary/:staffId', protect, financeOnly, async (req, res) => {
             ? `Bank/UPI saved & salary proposal (₹${proposalCreated.proposedSalary.toLocaleString('en-IN')}) sent to Admin for approval!`
             : `Salary & payout details updated for ${target.name}!`;
 
+        if (proposalCreated) {
+            sendPushToSchool(req.user.schoolId, ['admin'], {
+                title: 'Salary Proposal Pending Approval 💼',
+                body: `${req.user.name} proposed ₹${proposalCreated.proposedSalary.toLocaleString('en-IN')}/month base salary for ${target.name}.`,
+                route: '/admin/payroll',
+                type: 'PAYROLL_PROPOSAL_PENDING',
+                data: { proposalId: proposalCreated._id }
+            });
+        }
+
         res.json({
             message: msg,
             requiresApproval: Boolean(proposalCreated),
@@ -223,6 +235,16 @@ router.post('/proposals', protect, financeOnly, async (req, res) => {
         if (isAdmin && proposalType === 'BaseSalaryChange') {
             staff.baseSalary = proposal.proposedSalary;
             await staff.save();
+        }
+
+        if (!isAdmin) {
+            sendPushToSchool(req.user.schoolId, ['admin'], {
+                title: `New ${proposalType} Proposal 💼`,
+                body: `${req.user.name} submitted a ${proposalType} request for ${staff.name}. Tap to review.`,
+                route: '/admin/payroll',
+                type: 'PAYROLL_PROPOSAL_PENDING',
+                data: { proposalId: proposal._id }
+            });
         }
 
         res.status(201).json({
@@ -281,6 +303,15 @@ router.put('/proposals/:id/review', protect, adminOnly, async (req, res) => {
             );
         }
 
+        if (proposal.proposedBy && String(proposal.proposedBy) !== String(req.user._id)) {
+            sendPushToUsers([proposal.proposedBy], {
+                title: `Salary Proposal ${status} ${status === 'Approved' ? '✅' : '❌'}`,
+                body: `Your ${proposal.proposalType} proposal has been ${status.toLowerCase()} by Admin.`,
+                route: '/finance/payroll',
+                type: 'PAYROLL_PROPOSAL_REVIEWED'
+            });
+        }
+
         res.json({ message: `Proposal ${status} successfully! ✅`, proposal });
     } catch (err) {
         console.error('PROPOSAL_REVIEW_ERROR:', err);
@@ -318,6 +349,22 @@ router.post('/advances', protect, financeOnly, async (req, res) => {
             recordedBy: req.user._id,
             approvedBy: status === 'Active' ? req.user._id : null
         });
+
+        if (status === 'Pending Approval') {
+            sendPushToSchool(req.user.schoolId, ['admin'], {
+                title: 'Salary Advance Approval Needed 🔒',
+                body: `${req.user.name} requested a ₹${advance.amount.toLocaleString('en-IN')} salary advance.`,
+                route: '/admin/payroll',
+                type: 'PAYROLL_ADVANCE_PENDING'
+            });
+        } else if (!isSelf) {
+            sendPushToUsers([staffId], {
+                title: 'Salary Advance Recorded 💵',
+                body: `An advance of ₹${advance.amount.toLocaleString('en-IN')} has been recorded (deducts in ${advance.deductInMonth}).`,
+                route: '/staff/my-payslips',
+                type: 'PAYROLL_ADVANCE_RECORDED'
+            });
+        }
 
         res.status(201).json({
             message: status === 'Pending Approval'
@@ -357,6 +404,12 @@ router.put('/advances/:id/approve', protect, adminOnly, async (req, res) => {
             { new: true }
         );
         if (!adv) return res.status(404).json({ message: 'Pending advance not found' });
+        sendPushToUsers([adv.staffId], {
+            title: 'Salary Advance Approved ✅',
+            body: `Your salary advance of ₹${adv.amount.toLocaleString('en-IN')} has been approved by Admin.`,
+            route: '/staff/my-payslips',
+            type: 'PAYROLL_ADVANCE_APPROVED'
+        });
         res.json({ message: 'Advance approved and activated! ✅', advance: adv });
     } catch (err) {
         res.status(500).json({ message: 'Failed to approve advance' });
@@ -477,31 +530,31 @@ router.post('/generate', protect, financeOnly, async (req, res) => {
             const otherDeductionNote = staffDeductions.map((p) => p.reason).join('; ');
 
             // Staff Transport Fee Auto-Deduction (Based on Admin Policy + Per-Staff Override + Exempt Months)
-         const [payYearNum, payMonthNum] = month.split('-').map(Number);
-         const isTransportExemptMonth = (school?.transportExemptMonths || []).some(
-             (ex) => Number(ex.year) === payYearNum && Number(ex.monthIndex) === (payMonthNum - 1)
-         );
-         let transportDeduction = 0;
-         let transportDeductionNote = '';
+            const [payYearNum, payMonthNum] = month.split('-').map(Number);
+            const isTransportExemptMonth = (school?.transportExemptMonths || []).some(
+                (ex) => Number(ex.year) === payYearNum && Number(ex.monthIndex) === (payMonthNum - 1)
+            );
+            let transportDeduction = 0;
+            let transportDeductionNote = '';
 
-         if (st.transportRoute && !isTransportExemptMonth) {
-             const startDt = st.transportStartDate ? new Date(st.transportStartDate) : null;
-             const monthEndDt = new Date(payYearNum, payMonthNum, 0, 23, 59, 59);
-             const activeInMonth = !startDt || startDt <= monthEndDt;
+            if (st.transportRoute && !isTransportExemptMonth) {
+                const startDt = st.transportStartDate ? new Date(st.transportStartDate) : null;
+                const monthEndDt = new Date(payYearNum, payMonthNum, 0, 23, 59, 59);
+                const activeInMonth = !startDt || startDt <= monthEndDt;
 
-             if (activeInMonth) {
-                 const policyMode = school?.transportSettings?.staffTransportMode || 'FREE';
-                 const ovMode = st.staffTransportFeeOverride?.mode || 'INHERIT';
+                if (activeInMonth) {
+                    const policyMode = school?.transportSettings?.staffTransportMode || 'FREE';
+                    const ovMode = st.staffTransportFeeOverride?.mode || 'INHERIT';
 
-                 if (ovMode === 'CUSTOM') {
-                     transportDeduction = Math.max(0, Math.round(Number(st.staffTransportFeeOverride?.customFee) || 0));
-                     transportDeductionNote = `Custom Staff Bus Fee (${st.transportStop?.stopName || 'Bus'})`;
-                 } else if (ovMode === 'INHERIT' && policyMode === 'PAID') {
-                     transportDeduction = Math.max(0, Math.round(Number(st.transportStop?.price) || 0));
-                     transportDeductionNote = `Staff Bus Fee (${st.transportStop?.stopName || 'Bus'})`;
-                 }
-             }
-         }
+                    if (ovMode === 'CUSTOM') {
+                        transportDeduction = Math.max(0, Math.round(Number(st.staffTransportFeeOverride?.customFee) || 0));
+                        transportDeductionNote = `Custom Staff Bus Fee (${st.transportStop?.stopName || 'Bus'})`;
+                    } else if (ovMode === 'INHERIT' && policyMode === 'PAID') {
+                        transportDeduction = Math.max(0, Math.round(Number(st.transportStop?.price) || 0));
+                        transportDeductionNote = `Staff Bus Fee (${st.transportStop?.stopName || 'Bus'})`;
+                    }
+                }
+            }
 
             const netPayable = Math.max(
                 0,
@@ -529,14 +582,14 @@ router.post('/generate', protect, financeOnly, async (req, res) => {
                         },
                         earnings: { baseSalary, bonus, bonusNote },
                         deductions: {
-                         attendanceDeduction,
-                         advanceDeduction,
-                         transportDeduction,
-                         transportDeductionNote,
-                         otherDeduction,
-                         otherDeductionNote,
-                         advanceIds
-                     },
+                            attendanceDeduction,
+                            advanceDeduction,
+                            transportDeduction,
+                            transportDeductionNote,
+                            otherDeduction,
+                            otherDeductionNote,
+                            advanceIds
+                        },
                         netPayable,
                         status: 'Draft',
                         generatedBy: req.user._id
@@ -618,14 +671,14 @@ router.get('/sheet', protect, financeOnly, async (req, res) => {
                 paidCount: rows.filter((r) => r.status === 'Paid').length,
                 totalBaseSalary: rows.reduce((s, r) => s + (Number(r.baseSalary) || 0), 0),
                 totalDeductions: rows.reduce(
-                 (s, r) =>
-                     s +
-                     (r.deductions?.attendanceDeduction || 0) +
-                     (r.deductions?.advanceDeduction || 0) +
-                     (r.deductions?.transportDeduction || 0) +
-                     (r.deductions?.otherDeduction || 0),
-                 0
-             ),
+                    (s, r) =>
+                        s +
+                        (r.deductions?.attendanceDeduction || 0) +
+                        (r.deductions?.advanceDeduction || 0) +
+                        (r.deductions?.transportDeduction || 0) +
+                        (r.deductions?.otherDeduction || 0),
+                    0
+                ),
                 totalNetPayable,
                 totalPaidOut,
                 pendingProposalsCount,
@@ -654,6 +707,16 @@ router.post('/submit-for-approval', protect, financeOnly, async (req, res) => {
             { schoolId: req.user.schoolId, month, status: 'Draft' },
             { $set: { status: 'Pending Approval', submittedAt: new Date() } }
         );
+
+        if (result.modifiedCount > 0) {
+            sendPushToSchool(req.user.schoolId, ['admin'], {
+                title: 'Monthly Payroll Ready for Approval 📋',
+                body: `${result.modifiedCount} payroll entries for ${month} have been submitted by Finance for your approval.`,
+                route: '/admin/payroll',
+                type: 'PAYROLL_SUBMITTED'
+            });
+        }
+
         res.json({
             message: `${result.modifiedCount} payroll entry(s) submitted to Admin for Approval! 📩`,
             submittedCount: result.modifiedCount
@@ -681,6 +744,14 @@ router.put('/approve', protect, adminOnly, async (req, res) => {
                 { new: true }
             );
             if (!row) return res.status(404).json({ message: 'Pending payroll entry not found' });
+
+            sendPushToSchool(req.user.schoolId, ['finance'], {
+                title: 'Payroll Row Approved ✅',
+                body: `Admin approved a payroll entry for ${row.month}. Ready for salary disbursement.`,
+                route: '/finance/payroll',
+                type: 'PAYROLL_APPROVED'
+            });
+
             return res.json({ message: 'Payroll approved & locked! Ready for disbursement. ✅', row });
         }
 
@@ -690,6 +761,15 @@ router.put('/approve', protect, adminOnly, async (req, res) => {
             { schoolId: req.user.schoolId, month, status: { $in: ['Draft', 'Pending Approval'] } },
             { $set: updateDoc }
         );
+
+        if (result.modifiedCount > 0) {
+            sendPushToSchool(req.user.schoolId, ['finance'], {
+                title: `Payroll Approved for ${month} ✅`,
+                body: `Admin approved ${result.modifiedCount} salary entries. You can now mark salaries as Paid.`,
+                route: '/finance/payroll',
+                type: 'PAYROLL_APPROVED'
+            });
+        }
 
         res.json({
             message: `${result.modifiedCount} payroll entry(s) approved & locked for ${month}! ✅`,
@@ -745,6 +825,15 @@ router.put('/pay/:id', protect, financeOnly, async (req, res) => {
                 { $set: { status: 'Deducted', deductedPayrollId: payroll._id } }
             );
         }
+
+        sendPushToUsers([payroll.staffId], {
+         title: 'Salary Credited & Payslip Ready 💰',
+         body: `Your salary of ₹${Number(payroll.netPayable || 0).toLocaleString('en-IN')} for ${payroll.month} has been paid (${paymentMode}). Tap to download payslip ${payslipNumber}.`,
+         route: '/staff/my-payslips',
+         type: 'PAYSLIP_PAID',
+         channelId: 'eduflow_urgent',
+         data: { payrollId: payroll._id, month: payroll.month, payslipNumber }
+     });
 
         res.json({
             message: `Salary marked Paid (${payslipNumber})! Payslip is now live for staff. ✅`,

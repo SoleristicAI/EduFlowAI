@@ -39,6 +39,7 @@ dotenv.config();
 
 // Database Connection
 connectDB();
+require('./utils/pushService').initFirebase();
 require('./utils/paymentCron');
 require('./utils/penaltyCron');
 

@@ -4,6 +4,7 @@ const AcademicEvent = require('../models/AcademicEvent');
 const School = require('../models/School');
 const { protect, requirePermission } = require('../middleware/authMiddleware');
 const canManageCalendar = requirePermission('manageCalendar');
+const { sendPushToQuery } = require('../utils/pushService');
 
 // Helper: DD-MM-YYYY, DD/MM/YYYY ya YYYY-MM-DD sabko DD-MM-YYYY + Date object mein convert karo
 const parseFlexibleDate = (raw) => {
@@ -62,6 +63,23 @@ router.post('/declare', protect, canManageCalendar, async (req, res) => {
             rawDate: parsed.rawDate,
             session: targetSession
         });
+
+        const titleMap = {
+         Holiday: 'School Holiday Declared 🎉',
+         PTM: 'Parent-Teacher Meeting (PTM) Scheduled 📅',
+         Exam: 'Exam Event Added 📅',
+         Event: 'New Campus Event Announced 📅'
+     };
+     sendPushToQuery(
+         { schoolId, _id: { $ne: req.user._id } },
+         {
+             title: titleMap[eventType] || 'Academic Calendar Update 📅',
+             body: `${newEvent.title} on ${newEvent.date}.${newEvent.description ? ` ${newEvent.description.slice(0, 110)}` : ''}`,
+             route: '/holidays',
+             type: 'ACADEMIC_CALENDAR',
+             data: { eventId: newEvent._id, eventType }
+         }
+     );
 
         res.status(201).json({ message: 'Event Declared Successfully! 📅', data: newEvent });
     } catch (error) {
@@ -147,6 +165,16 @@ router.post('/bulk-declare', protect, canManageCalendar, async (req, res) => {
         }
 
         await AcademicEvent.insertMany(docsToInsert);
+
+        sendPushToQuery(
+         { schoolId, _id: { $ne: req.user._id } },
+         {
+             title: 'Academic Calendar Updated 📅',
+             body: `${docsToInsert.length} new holidays and events have been added to the ${targetSession} school calendar.`,
+             route: '/holidays',
+             type: 'ACADEMIC_CALENDAR'
+         }
+     );
 
         res.status(201).json({
             message: `${docsToInsert.length} Events Imported for ${targetSession}! 📅` +

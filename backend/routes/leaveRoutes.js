@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/authMiddleware');
 const LeaveRequest = require('../models/LeaveRequest');
+const { sendPushToUsers, sendPushToQuery } = require('../utils/pushService');
 const multer = require('multer');
 
 const storage = multer.diskStorage({
@@ -29,9 +30,9 @@ router.post('/apply', protect, upload.single('document'), async (req, res) => {
         }
 
         if (!req.file) {
-        console.log("Multer failed to catch file!");
-        return res.status(400).json({ message: "Document upload is required" });
-    }
+            console.log("Multer failed to catch file!");
+            return res.status(400).json({ message: "Document upload is required" });
+        }
 
         // Date parsing
         const parsedFrom = new Date(fromDate);
@@ -61,6 +62,25 @@ router.post('/apply', protect, upload.single('document'), async (req, res) => {
             document: `/uploads/leaves/${req.file.filename}`
         });
 
+        if (req.user.grade) {
+            const escapedGrade = String(req.user.grade).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const dateRange = toDate && toDate !== fromDate ? `${fromDate} to ${toDate}` : fromDate;
+            sendPushToQuery(
+                {
+                    schoolId: req.user.schoolId,
+                    role: { $in: ['teacher', 'coordinator'] },
+                    assignedClass: new RegExp(`^${escapedGrade}$`, 'i')
+                },
+                {
+                    title: 'New Student Leave Request 📄',
+                    body: `${req.user.name} (Class ${req.user.grade}) applied for ${leaveType || 'leave'} (${dateRange}).`,
+                    route: '/teacher/leave-requests',
+                    type: 'STUDENT_LEAVE_APPLIED',
+                    data: { leaveId: newLeave._id }
+                }
+            );
+        }
+
         res.status(201).json({
             success: true,
             leave: newLeave
@@ -75,7 +95,7 @@ router.post('/apply', protect, upload.single('document'), async (req, res) => {
 // --- UPDATED PENDING COUNT ROUTE (With Time-Boundary Hide Logic) ---
 router.get('/pending-count', protect, async (req, res) => {
     try {
-        const teacherClass = req.user.assignedClass; 
+        const teacherClass = req.user.assignedClass;
         const School = require('../models/School');
         const school = await School.findById(req.user.schoolId).select('sessionStartDate');
 
@@ -148,6 +168,18 @@ router.put('/update-status/:id', protect, async (req, res) => {
             { status },
             { new: true }
         ).populate('student', 'name grade');
+
+        if (updatedRequest?.student) {
+            const studentId = updatedRequest.student._id || updatedRequest.student;
+            const isApproved = ['Approved', 'Confirmed'].includes(status);
+            sendPushToUsers([studentId], {
+                title: isApproved ? 'Leave Request Approved ✅' : 'Leave Request Rejected ❌',
+                body: `Your leave request has been ${isApproved ? 'approved' : 'rejected'} by the school.`,
+                route: '/leave',
+                type: 'STUDENT_LEAVE_STATUS',
+                data: { leaveId: updatedRequest._id, status }
+            });
+        }
 
         res.json(updatedRequest);
 

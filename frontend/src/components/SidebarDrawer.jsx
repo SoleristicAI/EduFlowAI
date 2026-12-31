@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import '../App.css';
 import { hasPermission } from '../utils/permissions';
+import { unregisterWebPush } from '../utils/webPushService';
 const SidebarDrawer = ({ isOpen, onClose, user }) => {
     const navigate = useNavigate();
     // --- DAY 134: BACKGROUND SCROLL LOCK PROTOCOL ---
@@ -37,7 +38,8 @@ const SidebarDrawer = ({ isOpen, onClose, user }) => {
         return `${BASE_URL}${path}`;
     };
 
-    const handleLogout = () => {
+    const handleLogout = async () => {
+        await unregisterWebPush();
         const backup = localStorage.getItem('superadmin_backup');
 
         if (backup) {
